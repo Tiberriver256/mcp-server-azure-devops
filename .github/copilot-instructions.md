@@ -167,5 +167,5 @@ Minimal runtime dependency surface (5 packages):
 
 | Skill Name | Use When... | Path |
 |------------|-------------|------|
-| skill-creator | Create new skills, modify and improve existing skills, and measure skill performance. | [skills/skill-creator/SKILL.md](skills/skill-creator/SKILL.md) |
+| skill-creator | Create new skills, modify and improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, edit, or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or optimize a skill's description for better triggering accuracy. | [skills/skill-creator/SKILL.md](skills/skill-creator/SKILL.md) |
 | azure-devops-rest-api | Implementing new Azure DevOps API integrations, exploring API capabilities, or referencing the official OpenAPI specs from vsts-rest-api-specs. | [skills/azure-devops-rest-api/SKILL.md](skills/azure-devops-rest-api/SKILL.md) |
