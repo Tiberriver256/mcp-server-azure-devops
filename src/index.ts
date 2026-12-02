@@ -13,7 +13,9 @@ import { createAzureDevOpsServer } from './server.ts';
 import type { AzureDevOpsConfig } from './shared/types/index.ts';
 import {
   AuthenticationMethod,
+  createEntraRequestAuthenticator,
   normalizeAuthMethod,
+  resolveEntraOboOptions,
 } from './shared/auth/index.ts';
 import { formatOrgUrlForLog } from './shared/azure-devops-url.ts';
 import {
@@ -41,6 +43,12 @@ import type {
 } from './transport/index.ts';
 
 export { normalizeAuthMethod };
+
+/**
+ * Tools that must not run under per-user (entra-obo) auth: the event tools read
+ * a buffer fed by shared webhooks/polling, which is not scoped to the caller.
+ */
+export const ENTRA_OBO_DISABLED_TOOLS = ['list_event_types', 'poll_events'];
 
 function describeDefaultProject(envValue: string | undefined): string {
   if (envValue === undefined) {
@@ -184,7 +192,31 @@ export function createHttpServerFactory(
   >,
   sharedEventEngine: EventEngine,
 ): (overrides: HttpServerFactoryOverrides) => HttpServerFactoryResult {
-  return ({ personalAccessToken, disabledTools, sessionId }) => {
+  return ({
+    personalAccessToken,
+    disabledTools,
+    sessionId,
+    authProvider,
+    user,
+  }) => {
+    if (authProvider) {
+      // entra-obo: one isolated server per request, acting as the caller.
+      logInfo(
+        `entra-obo request: oid=${user?.oid ?? 'unknown'} upn=${user?.upn ?? 'unknown'}`,
+      );
+      const requestEventEngine = new EventEngine({
+        bufferSize: runtime.eventBufferSize,
+        pollIntervalMs: runtime.eventPollIntervalMs,
+      });
+      const server = createAzureDevOpsServer(
+        buildEffectiveHttpSessionConfig(config, {
+          disabledTools: [...disabledTools, ...ENTRA_OBO_DISABLED_TOOLS],
+        }),
+        { eventEngine: requestEventEngine, sessionId, authProvider },
+      );
+      return { server, cleanup: () => requestEventEngine.close() };
+    }
+
     const effectiveConfig = buildEffectiveHttpSessionConfig(config, {
       personalAccessToken,
       disabledTools,
@@ -278,6 +310,12 @@ async function main() {
     // Load environment variables from .env if present (only on CLI startup, not on import)
     loadEnvFile();
     const { config, runtime } = getRuntimeConfig();
+    const entraObo = config.authMethod === AuthenticationMethod.EntraObo;
+    if (entraObo && runtime.transport !== 'http') {
+      throw new Error(
+        'AZURE_DEVOPS_AUTH_METHOD=entra-obo needs the HTTP transport (--transport http --http-mode stateless)',
+      );
+    }
 
     const eventEngine = new EventEngine({
       bufferSize: runtime.eventBufferSize,
@@ -323,9 +361,18 @@ async function main() {
         webhookSecret: runtime.webhookSecret,
         version: VERSION,
         createServer: createHttpServerFactory(config, runtime, eventEngine),
-        onWebhookRequest: runtime.webhookSecret
-          ? createHttpWebhookHandler(eventEngine, runtime.webhookSecret)
-          : undefined,
+        ...(entraObo
+          ? {
+              authenticateRequest: createEntraRequestAuthenticator(
+                resolveEntraOboOptions(),
+                config.organizationUrl,
+              ),
+            }
+          : {}),
+        onWebhookRequest:
+          !entraObo && runtime.webhookSecret
+            ? createHttpWebhookHandler(eventEngine, runtime.webhookSecret)
+            : undefined,
       });
 
       let shuttingDown = false;

@@ -12,6 +12,11 @@ import {
   redactSecrets,
 } from '../shared/errors/index.ts';
 import { logDebug, logError, logInfo, logWarn } from '../shared/logging.ts';
+import type {
+  AuthProvider,
+  EntraRequestAuthResult,
+  VerifiedEntraUser,
+} from '../shared/auth/index.ts';
 import { BoundedEventStore } from './bounded-event-store.ts';
 import {
   HTTP_LOCKED_OUT_TOOLS,
@@ -33,6 +38,16 @@ export interface HttpServerFactoryOverrides {
   personalAccessToken?: string;
   disabledTools: string[];
   sessionId?: string;
+  /** Azure DevOps credential bound to the authenticated caller (entra-obo). */
+  authProvider?: AuthProvider;
+  /** The authenticated caller (entra-obo), for audit logging. */
+  user?: VerifiedEntraUser;
+}
+
+/** Caller identity resolved by `authenticateRequest` for one stateless request. */
+interface RequestCaller {
+  readonly authProvider: AuthProvider;
+  readonly user: VerifiedEntraUser;
 }
 
 export interface HttpServerFactoryResult {
@@ -75,6 +90,15 @@ export interface StreamableHttpTransportOptions {
    * request omits `X-Azure-DevOps-PAT` (e.g. PAT auth mode started without a global PAT).
    */
   requirePerRequestPat?: boolean;
+  /**
+   * Per-request caller authentication (entra-obo). Replaces the shared
+   * `authToken` gate: every request must carry the caller's own token, and the
+   * MCP server for that request acts as that caller. Requires stateless mode
+   * and cannot be combined with `authToken` or per-request PATs.
+   */
+  authenticateRequest?: (
+    req: IncomingMessage,
+  ) => Promise<EntraRequestAuthResult>;
   /** Explicit unsafe opt-in allowing non-loopback binds without authToken (default: false). */
   allowUnauthenticated?: boolean;
   /** Maximum concurrent stateful MCP sessions (default: 100). */
@@ -450,11 +474,25 @@ export async function startStreamableHttpServer(
     healthRateLimitPerMinute,
     maxTrackedRateLimitKeys,
   });
-  validateHttpServerSecurityConfig({
-    host,
-    authToken,
-    allowUnauthenticated,
-  });
+  const authenticateRequest = options.authenticateRequest;
+  if (authenticateRequest) {
+    if (mode !== 'stateless') {
+      throw new AzureDevOpsValidationError(
+        "Per-user (entra-obo) authentication requires --http-mode stateless: a stateful session would pin the first request's user token past its expiry",
+      );
+    }
+    if (authToken || allowPerRequestPat) {
+      throw new AzureDevOpsValidationError(
+        'Per-user (entra-obo) authentication cannot be combined with --http-auth-token or per-request PATs',
+      );
+    }
+  } else {
+    validateHttpServerSecurityConfig({
+      host,
+      authToken,
+      allowUnauthenticated,
+    });
+  }
 
   if (!isLoopbackHost(host)) {
     logWarn(
@@ -664,6 +702,7 @@ export async function startStreamableHttpServer(
     req: IncomingMessage,
     res: ServerResponse,
     personalAccessToken: string | undefined,
+    caller?: RequestCaller,
   ): Promise<void> {
     const method = (req.method ?? 'GET').toUpperCase();
     if (method !== 'POST') {
@@ -728,6 +767,9 @@ export async function startStreamableHttpServer(
       const created = await options.createServer({
         personalAccessToken,
         disabledTools: [...HTTP_LOCKED_OUT_TOOLS],
+        ...(caller
+          ? { authProvider: caller.authProvider, user: caller.user }
+          : {}),
       });
 
       if (draining) {
@@ -1118,6 +1160,28 @@ export async function startStreamableHttpServer(
       return;
     }
 
+    // 3a. Per-user authentication (entra-obo) BEFORE reading body
+    let caller: RequestCaller | undefined;
+    if (authenticateRequest) {
+      const authResult = await authenticateRequest(req);
+      if (!authResult.ok) {
+        if (authResult.countsAsAuthFailure) {
+          mcpAuthFailLimiter.record(clientKey);
+        }
+        sendJsonRpcError(
+          res,
+          authResult.status,
+          -32000,
+          authResult.reason,
+          authResult.wwwAuthenticate
+            ? { 'WWW-Authenticate': authResult.wwwAuthenticate }
+            : undefined,
+        );
+        return;
+      }
+      caller = { authProvider: authResult.authProvider, user: authResult.user };
+    }
+
     // 3. Bearer / X-API-Key authentication BEFORE reading body
     if (authToken && !verifyHttpBearerAuth(req, authToken)) {
       mcpAuthFailLimiter.record(clientKey);
@@ -1150,7 +1214,7 @@ export async function startStreamableHttpServer(
     }
 
     if (mode === 'stateless') {
-      await handleStatelessMcp(req, res, patResult.pat);
+      await handleStatelessMcp(req, res, patResult.pat, caller);
     } else {
       await handleStatefulMcp(req, res, patResult.pat);
     }
