@@ -204,7 +204,16 @@ mcp-server-azure-devops --transport http --http-mode stateless \
   --host 0.0.0.0 --port 3000 --allowed-hosts <public-hostname>
 ```
 
-Terminate TLS in front of it (Azure Container Apps ingress does this). On Azure
+Terminate TLS in front of it (Azure Container Apps ingress does this).
+
+Behind a managed ingress, set `AZURE_DEVOPS_TRUSTED_PROXIES` (or
+`--trusted-proxies`) to the ingress address range. Otherwise every caller
+arrives from the same few proxy addresses and shares one rate-limit and
+auth-failure bucket, so one client sending bad tokens locks out every user.
+Entries may be exact addresses or CIDR ranges. On Azure Container Apps the
+ingress proxies were observed in `100.100.0.0/16`; confirm for your
+environment with `AZURE_DEVOPS_LOG_LEVEL=debug`, which logs the peer address
+of each authentication failure. On Azure
 Container Apps, assign the user-assigned managed identity to the app and set the
 variables above; the repository `Dockerfile` already exposes port 3000.
 

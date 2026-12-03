@@ -1167,6 +1167,11 @@ export async function startStreamableHttpServer(
       if (!authResult.ok) {
         if (authResult.countsAsAuthFailure) {
           mcpAuthFailLimiter.record(clientKey);
+          // Shows operators which peer the lockout is keyed on: if every caller
+          // shares one ingress address, set --trusted-proxies to its range.
+          logDebug(
+            `MCP auth failure: client key=${clientKey} peer=${req.socket.remoteAddress ?? 'unknown'}`,
+          );
         }
         sendJsonRpcError(
           res,
