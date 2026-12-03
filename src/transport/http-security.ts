@@ -652,8 +652,15 @@ export function normalizeTrustedProxies(
   for (const raw of proxies ?? []) {
     const entry = raw.trim();
     const slash = entry.indexOf('/');
-    if (slash > 0) {
-      const network = normalizeClientIp(entry.slice(0, slash));
+    if (slash >= 0) {
+      // Keep the written address family: an IPv4-mapped IPv6 range such as
+      // `::ffff:100.100.0.0/112` carries an IPv6 prefix, and BlockList
+      // matches IPv4 peers against it natively.
+      const network = entry
+        .slice(0, slash)
+        .trim()
+        .toLowerCase()
+        .replace(/^\[(.*)\]$/, '$1');
       const prefixText = entry.slice(slash + 1);
       const prefix = Number(prefixText);
       const family = isIP(network);

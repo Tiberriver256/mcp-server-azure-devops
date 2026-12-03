@@ -35,13 +35,26 @@ void describe('trusted proxies', () => {
   });
 
   void it('rejects malformed CIDR entries at startup', () => {
-    for (const bad of ['100.100.0.0/33', 'nope/16', '10.0.0.0/', '::/129']) {
+    for (const bad of [
+      '100.100.0.0/33',
+      'nope/16',
+      '10.0.0.0/',
+      '::/129',
+      '/16',
+      ' /8',
+    ]) {
       assert.throws(
         () => normalizeTrustedProxies([bad]),
         AzureDevOpsValidationError,
         bad,
       );
     }
+  });
+
+  void it('accepts IPv4-mapped IPv6 ranges and matches the IPv4 peers they cover', () => {
+    const trusted = normalizeTrustedProxies(['::ffff:100.100.0.0/112']);
+    assert.equal(trusted.has('100.100.1.1'), true);
+    assert.equal(trusted.has('100.101.0.1'), false);
   });
 
   void it('keys callers behind a trusted ingress range by their real address', () => {
