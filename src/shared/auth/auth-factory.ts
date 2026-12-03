@@ -353,6 +353,7 @@ export function createAuthProvider(
                 : 'Azure Identity';
           throw new AzureDevOpsAuthenticationError(
             `Failed to acquire ${label} token: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
           );
         } finally {
           inFlightToken = null;

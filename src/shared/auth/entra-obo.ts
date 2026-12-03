@@ -258,7 +258,8 @@ export function createOboCredentialFactory(
 }
 
 interface CachedProvider {
-  readonly provider: AuthProvider;
+  /** In-flight or settled creation, shared by concurrent requests with the same token. */
+  readonly provider: Promise<AuthProvider>;
   readonly expiresAt: number;
 }
 
@@ -289,7 +290,7 @@ export function createEntraRequestAuthenticator(
   const providers = new Map<string, CachedProvider>();
   const challenge = `Bearer error="invalid_token", scope="${options.audiences[0]}/${options.requiredScope}"`;
 
-  const getProvider = async (
+  const getProvider = (
     assertion: string,
     expiresAt: number,
   ): Promise<AuthProvider> => {
@@ -312,11 +313,16 @@ export function createEntraRequestAuthenticator(
         providers.delete(oldest);
       }
     }
-    const provider = createAuthProvider({
-      method: AuthenticationMethod.EntraObo,
-      organizationUrl,
-      credential: await createCredential(assertion),
-    });
+    // Stored before any await: the size check and the insert happen together,
+    // and concurrent requests with this token reuse the same creation.
+    const provider = createCredential(assertion).then((credential) =>
+      createAuthProvider({
+        method: AuthenticationMethod.EntraObo,
+        organizationUrl,
+        credential,
+      }),
+    );
+    provider.catch(() => providers.delete(key));
     providers.set(key, { provider, expiresAt });
     return provider;
   };

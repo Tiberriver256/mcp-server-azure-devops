@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
@@ -201,6 +202,47 @@ void describe('HTTP transport with per-user (entra-obo) authentication', () => {
         auth: `Bearer ado-token-${name}`,
       });
     }
+  });
+});
+
+void describe('HTTP transport entra-obo concurrency', () => {
+  void it('holds a stateless slot while authenticating, so slow token exchanges cannot exceed the limit', async (t) => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      enableJsonResponse: true,
+      maxConcurrentStatelessRequests: 1,
+      version: '1.0.0',
+      authenticateRequest: async (req) => {
+        await gate;
+        return await fakeAuthenticator(req);
+      },
+      createServer: (o) => ({ server: createWhoAmIServer(o) }),
+    });
+    t.after(() => started.close());
+    const baseUrl = `http://127.0.0.1:${started.port}`;
+
+    const first = callWhoAmI(baseUrl, 'Bearer user-alice');
+    await delay(50);
+    const second = callWhoAmI(baseUrl, 'Bearer user-bob');
+    const outcome = await Promise.race([
+      second.then(({ res }) => res.status),
+      delay(500, 'still waiting'),
+    ]);
+    release();
+    await second;
+    assert.equal(
+      outcome,
+      503,
+      'second request must be refused while the first holds the only slot',
+    );
+    const { res } = await first;
+    assert.equal(res.status, 200);
   });
 });
 

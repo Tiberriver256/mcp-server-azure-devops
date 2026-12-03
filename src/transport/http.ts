@@ -1163,7 +1163,24 @@ export async function startStreamableHttpServer(
     // 3a. Per-user authentication (entra-obo) BEFORE reading body
     let caller: RequestCaller | undefined;
     if (authenticateRequest) {
-      const authResult = await authenticateRequest(req);
+      // Token validation and the OBO exchange call Entra, so they count
+      // against the stateless concurrency limit like the request itself.
+      if (activeStatelessRequests >= maxConcurrentStatelessRequests) {
+        sendJsonRpcError(
+          res,
+          503,
+          -32000,
+          'Service Unavailable: concurrent stateless request limit reached',
+        );
+        return;
+      }
+      activeStatelessRequests += 1;
+      let authResult: EntraRequestAuthResult;
+      try {
+        authResult = await authenticateRequest(req);
+      } finally {
+        activeStatelessRequests -= 1;
+      }
       if (!authResult.ok) {
         if (authResult.countsAsAuthFailure) {
           mcpAuthFailLimiter.record(clientKey);

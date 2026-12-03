@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
 import { describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AzureDevOpsValidationError } from '../errors/index.ts';
 import {
   createEntraRequestAuthenticator,
@@ -299,5 +300,61 @@ void describe('mapOboFailure', () => {
     const result = mapOboFailure(new Error('ETIMEDOUT'), user, challenge);
     assert.ok(!result.ok);
     assert.equal(result.status, 502);
+  });
+});
+
+void describe('createEntraRequestAuthenticator (review follow-ups)', () => {
+  void it('keeps the Conditional Access claims challenge through the auth provider', async () => {
+    const { sign, getKey } = await makeSigner();
+    const claims = '{"access_token":{"acrs":{"essential":true,"value":"c1"}}}';
+    const authenticate = createEntraRequestAuthenticator(OPTIONS, ORG_URL, {
+      verifyToken: createEntraUserTokenVerifier(OPTIONS, { getKey }),
+      createCredential: () =>
+        Promise.resolve({
+          getToken: () =>
+            Promise.reject(
+              Object.assign(
+                new Error('interaction_required: AADSTS50076 MFA required'),
+                { claims },
+              ),
+            ),
+        }),
+    });
+    const result = await authenticate(fakeRequest(`Bearer ${await sign({})}`));
+    assert.ok(!result.ok);
+    assert.equal(result.status, 401);
+    assert.equal(
+      result.wwwAuthenticate,
+      `Bearer error="insufficient_claims", claims="${Buffer.from(claims, 'utf8').toString('base64')}"`,
+    );
+  });
+
+  void it('exchanges a token once when concurrent requests carry it', async () => {
+    const { sign, getKey } = await makeSigner();
+    let credentials = 0;
+    let exchanges = 0;
+    const authenticate = createEntraRequestAuthenticator(OPTIONS, ORG_URL, {
+      verifyToken: createEntraUserTokenVerifier(OPTIONS, { getKey }),
+      createCredential: async () => {
+        credentials += 1;
+        await delay(20);
+        return {
+          getToken: () => {
+            exchanges += 1;
+            return Promise.resolve({
+              token: 'ado-token',
+              expiresOnTimestamp: Date.now() + 3_600_000,
+            });
+          },
+        };
+      },
+    });
+    const token = await sign({});
+    const results = await Promise.all(
+      [1, 2, 3, 4].map(() => authenticate(fakeRequest(`Bearer ${token}`))),
+    );
+    assert.ok(results.every((r) => r.ok));
+    assert.equal(credentials, 1);
+    assert.equal(exchanges, 1);
   });
 });
