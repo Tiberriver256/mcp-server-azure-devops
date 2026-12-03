@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { BlockList, isIP } from 'node:net';
 import { AzureDevOpsValidationError } from '../shared/errors/index.ts';
 
 export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
@@ -632,20 +633,62 @@ function normalizeClientIp(raw: string): string {
  * Normalizes a list of operator-declared trusted reverse-proxy IP addresses
  * into a lookup set (`::ffff:127.0.0.1` -> `127.0.0.1`, lowercase trimmed).
  */
+export interface TrustedProxyMatcher {
+  readonly size: number;
+  has(ip: string): boolean;
+}
+
+/**
+ * Entries may be exact addresses or CIDR ranges (e.g. `100.100.0.0/16`), since
+ * managed ingress tiers such as Azure Container Apps forward from a pool of
+ * internal addresses rather than one fixed IP.
+ */
 export function normalizeTrustedProxies(
   proxies?: readonly string[],
-): ReadonlySet<string> {
-  const set = new Set<string>();
-  if (!proxies) {
-    return set;
-  }
-  for (const raw of proxies) {
-    const normalized = normalizeClientIp(raw);
+): TrustedProxyMatcher {
+  const exact = new Set<string>();
+  const ranges = new BlockList();
+  let rangeCount = 0;
+  for (const raw of proxies ?? []) {
+    const entry = raw.trim();
+    const slash = entry.indexOf('/');
+    if (slash > 0) {
+      const network = normalizeClientIp(entry.slice(0, slash));
+      const prefixText = entry.slice(slash + 1);
+      const prefix = Number(prefixText);
+      const family = isIP(network);
+      if (
+        family === 0 ||
+        !/^\d{1,3}$/.test(prefixText) ||
+        prefix > (family === 4 ? 32 : 128)
+      ) {
+        throw new AzureDevOpsValidationError(
+          `Invalid trusted proxy CIDR "${entry}"`,
+        );
+      }
+      ranges.addSubnet(network, prefix, family === 4 ? 'ipv4' : 'ipv6');
+      rangeCount += 1;
+      continue;
+    }
+    const normalized = normalizeClientIp(entry);
     if (normalized.length > 0) {
-      set.add(normalized);
+      exact.add(normalized);
     }
   }
-  return set;
+  return {
+    size: exact.size + rangeCount,
+    has(ip: string): boolean {
+      if (exact.has(ip)) {
+        return true;
+      }
+      const family = isIP(ip);
+      return (
+        rangeCount > 0 &&
+        family !== 0 &&
+        ranges.check(ip, family === 4 ? 'ipv4' : 'ipv6')
+      );
+    },
+  };
 }
 
 /**
@@ -660,7 +703,7 @@ export function normalizeTrustedProxies(
  */
 export function resolveClientRateLimitKey(
   req: IncomingMessage,
-  trustedProxies?: ReadonlySet<string>,
+  trustedProxies?: TrustedProxyMatcher,
 ): string {
   const rawRemote = req.socket?.remoteAddress;
   const remoteIp = rawRemote ? normalizeClientIp(rawRemote) : 'unknown';
