@@ -297,6 +297,12 @@ export function verifyHttpBearerAuth(
 }
 
 /**
+ * A declared body up to this multiple of the limit is read and discarded before
+ * the 413 is sent, so the client can finish uploading and read the response.
+ */
+const MAX_DRAINED_BODY_FACTOR = 4;
+
+/**
  * Streams an HTTP request body up to `maxBytes` without buffering unbounded memory.
  * Returns `{ ok: false, status: 413, reason }` if the declared `Content-Length`
  * or streamed byte count exceeds `maxBytes`.
@@ -317,11 +323,30 @@ export function readBoundedBody(
   if (typeof contentLengthHeader === 'string') {
     const declaredLength = Number(contentLengthHeader.trim());
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-      req.pause();
-      return Promise.resolve({
+      const tooLarge: ReadBoundedBodyResult = {
         ok: false,
         status: 413,
         reason: `Payload Too Large: request body exceeds limit of ${maxBytes} bytes`,
+      };
+      // Replying while the client is still uploading lets the connection close
+      // under it (EPIPE/ECONNRESET) before it reads the 413. Discard a modestly
+      // oversized body first so the client finishes and sees the response; a
+      // body far over the limit is refused immediately instead of being read.
+      if (declaredLength > maxBytes * MAX_DRAINED_BODY_FACTOR) {
+        req.pause();
+        return Promise.resolve(tooLarge);
+      }
+      return new Promise<ReadBoundedBodyResult>((resolve) => {
+        const finish = () => {
+          req.off('end', finish);
+          req.off('close', finish);
+          req.off('error', finish);
+          resolve(tooLarge);
+        };
+        req.on('end', finish);
+        req.on('close', finish);
+        req.on('error', finish);
+        req.resume();
       });
     }
   }
