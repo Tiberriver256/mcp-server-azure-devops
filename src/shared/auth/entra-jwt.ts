@@ -142,7 +142,7 @@ export function createJwksKeyResolver(
     }
     if (!key) {
       // The keys are available; this token names none of them.
-      throw new Error(`no signing key matches kid "${kid}"`);
+      throw new Error(`no signing key matches kid ${JSON.stringify(kid)}`);
     }
     return key;
   };

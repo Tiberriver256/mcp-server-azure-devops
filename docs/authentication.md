@@ -213,7 +213,9 @@ auth-failure bucket, so one client sending bad tokens locks out every user.
 Entries may be exact addresses or CIDR ranges. On Azure Container Apps the
 ingress proxies were observed in `100.100.0.0/16`; confirm for your
 environment with `AZURE_DEVOPS_LOG_LEVEL=debug`, which logs the peer address
-of each authentication failure. On Azure
+of each authentication failure. Trust the narrowest addresses or ranges that
+cover the real proxies: any host inside a trusted range controls its own
+`X-Forwarded-For` and can pick its rate-limit and lockout key. On Azure
 Container Apps, assign the user-assigned managed identity to the app and set the
 variables above; the repository `Dockerfile` already exposes port 3000.
 

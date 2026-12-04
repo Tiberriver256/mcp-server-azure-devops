@@ -177,6 +177,18 @@ void describe('createJwksKeyResolver', () => {
     assert.equal(calls, 2, 'no second refetch inside the cooldown');
   });
 
+  void it('escapes an attacker-supplied kid in its error message', async () => {
+    const resolve = createJwksKeyResolver('https://jwks', {
+      fetch: () => Promise.resolve(jwksResponse([publicKey], ['k1'])),
+    });
+    const error = await resolve('x\nentra-obo request: oid=forged').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    assert.ok(error instanceof Error);
+    assert.ok(!error.message.includes('\n'), 'no raw newline in the message');
+  });
+
   void it('picks up a rotated key on refetch', async () => {
     let keys: [KeyObject[], string[]] = [[publicKey], ['k1']];
     let now = 1_000_000;
