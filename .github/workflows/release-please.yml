@@ -33,17 +33,17 @@ jobs:
           FALLBACK_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          if [ -n "$RELEASE_PAT" ] && curl -sf -H "Authorization: Bearer $RELEASE_PAT" "https://api.github.com/repos/$REPO" >/dev/null; then
+          if [ -n "$RELEASE_PAT" ] && curl -sf -H "Authorization: Bearer $RELEASE_PAT" "https://api.github.com/repos/$REPO" | jq -e '.permissions.push == true' >/dev/null; then
             echo "::add-mask::$RELEASE_PAT"
             echo "token=$RELEASE_PAT" >> "$GITHUB_OUTPUT"
           else
             if [ -n "$RELEASE_PAT" ]; then
-              echo "::warning::RELEASE_PAT failed repository auth; falling back to GITHUB_TOKEN (release PR CI may require manual approval)."
+              echo "::warning::RELEASE_PAT lacks push access or failed auth; falling back to GITHUB_TOKEN (release PR CI may require manual approval)."
             fi
             echo "token=$FALLBACK_TOKEN" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: google-github-actions/release-please-action@v4
+      - uses: google-github-actions/release-please-action@e4dc86ba9405554aeba3c6bb2d169500e7d3b4ee # v4.1.1
         id: release
         with:
           token: ${{ steps.rp-token.outputs.token }}
