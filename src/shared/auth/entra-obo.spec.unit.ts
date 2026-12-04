@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AzureDevOpsValidationError } from '../errors/index.ts';
+import { SigningKeyServiceError } from './entra-jwt.ts';
+import { signJwt } from '../test/jwt.ts';
 import {
   createEntraRequestAuthenticator,
   createEntraUserTokenVerifier,
@@ -27,30 +30,39 @@ const OPTIONS: EntraOboOptions = {
 };
 
 async function makeSigner() {
-  const jose = await import('jose');
-  const { publicKey, privateKey } = await jose.generateKeyPair('RS256');
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+  });
   const sign = async (
     claims: Record<string, unknown>,
     overrides: { iss?: string; aud?: string; exp?: number } = {},
   ): Promise<string> => {
     const now = Math.floor(Date.now() / 1000);
-    return await new jose.SignJWT({
-      tid: TENANT,
-      oid: 'oid-alice',
-      upn: 'alice@contoso.com',
-      scp: 'Mcp.Invoke',
-      ...claims,
-    })
-      .setProtectedHeader({ alg: 'RS256' })
-      .setIssuer(
-        overrides.iss ?? `https://login.microsoftonline.com/${TENANT}/v2.0`,
-      )
-      .setAudience(overrides.aud ?? CLIENT)
-      .setIssuedAt(now)
-      .setExpirationTime(overrides.exp ?? now + 3600)
-      .sign(privateKey);
+    return await Promise.resolve(
+      signJwt(
+        privateKey,
+        { alg: 'RS256', typ: 'JWT', kid: 'test-kid' },
+        {
+          tid: TENANT,
+          oid: 'oid-alice',
+          upn: 'alice@contoso.com',
+          scp: 'Mcp.Invoke',
+          iss:
+            overrides.iss ?? `https://login.microsoftonline.com/${TENANT}/v2.0`,
+          aud: overrides.aud ?? CLIENT,
+          iat: now,
+          exp: overrides.exp ?? now + 3600,
+          ...claims,
+        },
+      ),
+    );
   };
-  return { sign, getKey: async () => publicKey };
+  return {
+    sign,
+    publicKey,
+    privateKey,
+    getKey: async () => await Promise.resolve(publicKey),
+  };
 }
 
 function fakeRequest(authorization?: string): IncomingMessage {
@@ -362,17 +374,13 @@ void describe('createEntraRequestAuthenticator (review follow-ups)', () => {
 void describe('createEntraRequestAuthenticator signing-key failures', () => {
   const keyServiceFailures: Array<[string, Error]> = [
     [
-      'a JWKS timeout',
-      Object.assign(new Error('timed out'), { code: 'ERR_JWKS_TIMEOUT' }),
+      'a signing-key fetch timeout',
+      new SigningKeyServiceError('could not fetch signing keys: timed out'),
     ],
     [
-      'a non-200 JWKS response',
-      Object.assign(
-        new Error('Expected 200 OK from the JSON Web Key Set HTTP response'),
-        { code: 'ERR_JOSE_GENERIC' },
-      ),
+      'a non-200 signing-key response',
+      new SigningKeyServiceError('signing keys endpoint returned HTTP 503'),
     ],
-    ['a network failure', new TypeError('fetch failed')],
   ];
   for (const [label, error] of keyServiceFailures) {
     void it(`returns 502 without counting an auth failure for ${label}`, async () => {

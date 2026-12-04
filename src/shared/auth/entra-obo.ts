@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import type { JWTPayload, JWTVerifyGetKey } from 'jose' with {
-  'resolution-mode': 'import',
-};
 import { AzureDevOpsValidationError, redactSecrets } from '../errors/index.ts';
 import { logDebug, logWarn } from '../logging.ts';
 import { AuthenticationMethod, createAuthProvider } from './auth-factory.ts';
 import type { AuthProvider, TokenCredentialLike } from './auth-factory.ts';
+import {
+  SigningKeyServiceError,
+  createJwksKeyResolver,
+  verifyRs256Jwt,
+} from './entra-jwt.ts';
+import type { JwtPayload, SigningKeyResolver } from './entra-jwt.ts';
 
 /**
  * Entra ID on-behalf-of (OBO) support for the Streamable HTTP transport.
@@ -137,9 +140,9 @@ export function extractBearerToken(req: IncomingMessage): string | undefined {
 
 export interface EntraTokenVerifierDeps {
   /** Key resolver override (tests). Defaults to the tenant's JWKS endpoint. */
-  readonly getKey?: JWTVerifyGetKey;
-  /** Clock override in seconds since epoch (tests). */
-  readonly currentDate?: () => Date;
+  readonly getKey?: SigningKeyResolver;
+  /** Clock override in milliseconds since the epoch (tests). */
+  readonly now?: () => number;
 }
 
 /**
@@ -152,38 +155,35 @@ export function createEntraUserTokenVerifier(
   options: EntraOboOptions,
   deps: EntraTokenVerifierDeps = {},
 ): (token: string) => Promise<VerifiedEntraUser> {
-  // jose is ESM-only and this package compiles to CommonJS: load it lazily.
-  const jose = import('jose');
-  let getKey: JWTVerifyGetKey | undefined = deps.getKey;
+  const getKey =
+    deps.getKey ??
+    createJwksKeyResolver(
+      `${ENTRA_AUTHORITY}/${options.tenantId}/discovery/v2.0/keys`,
+    );
+  const now = deps.now ?? Date.now;
   const issuers = [
     `${ENTRA_AUTHORITY}/${options.tenantId}/v2.0`,
     `https://sts.windows.net/${options.tenantId}/`,
   ];
 
   return async (token: string): Promise<VerifiedEntraUser> => {
-    const { createRemoteJWKSet, jwtVerify } = await jose;
-    getKey ??= createRemoteJWKSet(
-      new URL(`${ENTRA_AUTHORITY}/${options.tenantId}/discovery/v2.0/keys`),
-    );
-    const { payload } = await jwtVerify(token, getKey, {
-      algorithms: ['RS256'],
-      issuer: issuers,
-      audience: [...options.audiences],
-      clockTolerance: CLOCK_TOLERANCE_SECONDS,
-      requiredClaims: ['exp', 'oid', 'tid'],
-      ...(deps.currentDate ? { currentDate: deps.currentDate() } : {}),
+    const payload = await verifyRs256Jwt(token, getKey, {
+      issuers,
+      audiences: options.audiences,
+      clockToleranceSeconds: CLOCK_TOLERANCE_SECONDS,
+      nowSeconds: Math.floor(now() / 1000),
     });
     return assertDelegatedUser(payload, options);
   };
 }
 
-function claimString(payload: JWTPayload, name: string): string | undefined {
+function claimString(payload: JwtPayload, name: string): string | undefined {
   const value = payload[name];
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 function assertDelegatedUser(
-  payload: JWTPayload,
+  payload: JwtPayload,
   options: EntraOboOptions,
 ): VerifiedEntraUser {
   const tid = claimString(payload, 'tid')?.toLowerCase();
@@ -382,25 +382,11 @@ export function createEntraRequestAuthenticator(
 
 /**
  * True when token validation failed because the tenant's signing keys could
- * not be fetched (JWKS timeout, non-200 or unparseable response, network
- * error) rather than because the caller's token is bad. jose reports these as
- * JWKSTimeout, a generic JOSEError about the JWKS response, or fetch's TypeError.
+ * not be obtained (timeout, network error, non-200 or unusable JWKS response)
+ * rather than because the caller's token is bad.
  */
 export function isSigningKeyServiceFailure(error: unknown): boolean {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-  const code = 'code' in error ? error.code : undefined;
-  if (code === 'ERR_JWKS_TIMEOUT') {
-    return true;
-  }
-  if (
-    code === 'ERR_JOSE_GENERIC' &&
-    /JSON Web Key Set HTTP response/.test(error.message)
-  ) {
-    return true;
-  }
-  return error instanceof TypeError && /fetch failed/i.test(error.message);
+  return error instanceof SigningKeyServiceError;
 }
 
 function readExpiry(token: string): number {
