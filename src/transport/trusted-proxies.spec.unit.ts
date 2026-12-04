@@ -37,8 +37,10 @@ void describe('trusted proxies', () => {
   void it('rejects malformed CIDR entries at startup', () => {
     for (const bad of [
       '100.100.0.0/33',
+      '0.0.0.0/0',
       'nope/16',
       '10.0.0.0/',
+      '::/0',
       '::/129',
       '/16',
       ' /8',
@@ -49,6 +51,13 @@ void describe('trusted proxies', () => {
         bad,
       );
     }
+  });
+
+  void it('normalizes the address passed to has() before matching', () => {
+    const trusted = normalizeTrustedProxies(['10.0.0.5', 'fd00::1']);
+    assert.equal(trusted.has('::ffff:10.0.0.5'), true);
+    assert.equal(trusted.has('FD00::1'), true);
+    assert.equal(trusted.has(' 10.0.0.5 '), true);
   });
 
   void it('accepts IPv4-mapped IPv6 ranges and matches the IPv4 peers they cover', () => {

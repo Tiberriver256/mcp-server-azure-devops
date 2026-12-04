@@ -630,8 +630,7 @@ function normalizeClientIp(raw: string): string {
 }
 
 /**
- * Normalizes a list of operator-declared trusted reverse-proxy IP addresses
- * into a lookup set (`::ffff:127.0.0.1` -> `127.0.0.1`, lowercase trimmed).
+ * Lookup matcher for operator-declared trusted reverse-proxy addresses and CIDRs.
  */
 export interface TrustedProxyMatcher {
   readonly size: number;
@@ -639,6 +638,8 @@ export interface TrustedProxyMatcher {
 }
 
 /**
+ * Normalizes a list of operator-declared trusted reverse-proxy entries into a
+ * lookup matcher (`::ffff:127.0.0.1` -> `127.0.0.1`, lowercase trimmed).
  * Entries may be exact addresses or CIDR ranges (e.g. `100.100.0.0/16`), since
  * managed ingress tiers such as Azure Container Apps forward from a pool of
  * internal addresses rather than one fixed IP.
@@ -667,6 +668,7 @@ export function normalizeTrustedProxies(
       if (
         family === 0 ||
         !/^\d{1,3}$/.test(prefixText) ||
+        prefix < 1 ||
         prefix > (family === 4 ? 32 : 128)
       ) {
         throw new AzureDevOpsValidationError(
@@ -685,14 +687,15 @@ export function normalizeTrustedProxies(
   return {
     size: exact.size + rangeCount,
     has(ip: string): boolean {
-      if (exact.has(ip)) {
+      const normalized = normalizeClientIp(ip);
+      if (exact.has(normalized)) {
         return true;
       }
-      const family = isIP(ip);
+      const family = isIP(normalized);
       return (
         rangeCount > 0 &&
         family !== 0 &&
-        ranges.check(ip, family === 4 ? 'ipv4' : 'ipv6')
+        ranges.check(normalized, family === 4 ? 'ipv4' : 'ipv6')
       );
     },
   };
