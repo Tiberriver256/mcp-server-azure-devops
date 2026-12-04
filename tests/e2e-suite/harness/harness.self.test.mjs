@@ -2320,28 +2320,28 @@ process.stdin.on('data', (chunk) => {
   });
 
   it('cleans up auto-created temp cwd on synchronous spawn throw while preserving caller cwd', () => {
-    const beforeTempDirs = new Set(
-      fs
-        .readdirSync(os.tmpdir())
-        .filter((name) => name.startsWith('ado-mcp-stdio-')),
-    );
-
-    assert.throws(
-      () =>
-        createStdioMcpClient({
-          command: 'bad\0cmd',
-          spawnArgs: [],
-        }),
-      (err) => err.code === 'ERR_INVALID_ARG_VALUE',
-    );
-
-    const leakedTempDirs = fs
-      .readdirSync(os.tmpdir())
-      .filter(
-        (name) =>
-          name.startsWith('ado-mcp-stdio-') && !beforeTempDirs.has(name),
+    // A private TMPDIR, so stdio clients started by test files running in
+    // parallel cannot show up here as leaks.
+    const isolatedTmp = fs.mkdtempSync(path.join(tmpDir, 'isolated-tmp-'));
+    const savedTmpdir = process.env.TMPDIR;
+    process.env.TMPDIR = isolatedTmp;
+    try {
+      assert.throws(
+        () =>
+          createStdioMcpClient({
+            command: 'bad\0cmd',
+            spawnArgs: [],
+          }),
+        (err) => err.code === 'ERR_INVALID_ARG_VALUE',
       );
-    assert.deepEqual(leakedTempDirs, []);
+    } finally {
+      if (savedTmpdir === undefined) {
+        delete process.env.TMPDIR;
+      } else {
+        process.env.TMPDIR = savedTmpdir;
+      }
+    }
+    assert.deepEqual(fs.readdirSync(isolatedTmp), []);
 
     const callerCwd = fs.mkdtempSync(path.join(tmpDir, 'caller-stdio-cwd-'));
     assert.throws(
@@ -3376,8 +3376,11 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
           'Content-Type': 'application/json',
           Connection: 'close',
         });
-        res.end(JSON.stringify({ error: 'Payload Too Large' }));
-        req.destroy();
+        // Close only after the 413 is flushed, so the client parses it before
+        // its body write fails (on macOS an immediate destroy races it).
+        res.end(JSON.stringify({ error: 'Payload Too Large' }), () => {
+          setTimeout(() => req.destroy(), 20);
+        });
         return;
       }
 

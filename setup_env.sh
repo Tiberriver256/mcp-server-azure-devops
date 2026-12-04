@@ -63,11 +63,11 @@ extract_org_name() {
     local visualstudio_name
     input=$(echo "$1" | xargs)
     input="${input%/}"
-    devops_name=$(echo "$input" | sed -n 's#^https\?://dev\.azure\.com/\([^/]*\).*#\1#p')
+    devops_name=$(echo "$input" | sed -nE 's#^https?://dev\.azure\.com/([^/]*).*#\1#p')
     if [ -z "$devops_name" ]; then
         devops_name=$(echo "$input" | sed -n 's#^dev\.azure\.com/\([^/]*\).*#\1#p')
     fi
-    visualstudio_name=$(echo "$input" | sed -n 's#^https\?://\([^./]*\)\.visualstudio\.com.*#\1#p')
+    visualstudio_name=$(echo "$input" | sed -nE 's#^https?://([^./]*)\.visualstudio\.com.*#\1#p')
     if [ -z "$visualstudio_name" ]; then
         visualstudio_name=$(echo "$input" | sed -n 's#^\([^./]*\)\.visualstudio\.com.*#\1#p')
     fi
@@ -169,7 +169,7 @@ if [ -n "$SETUP_ENV_NONINTERACTIVE" ]; then
     fi
 
     if [ -z "$org_name" ] && [ -n "$org_url" ]; then
-        org_name=$(echo "$org_url" | sed -n 's#https\?://dev\.azure\.com/\([^/]*\).*#\1#p')
+        org_name=$(echo "$org_url" | sed -nE 's#https?://dev\.azure\.com/([^/]*).*#\1#p')
     fi
 
     if [ -n "$org_name" ]; then
