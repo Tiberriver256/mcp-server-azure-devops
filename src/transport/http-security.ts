@@ -42,7 +42,7 @@ export interface HttpServerSecurityConfig {
 
 export type ReadBoundedBodyResult =
   | { readonly ok: true; readonly rawBody: Buffer; readonly text: string }
-  | { readonly ok: false; readonly status: 413; readonly reason: string };
+  | { readonly ok: false; readonly status: 400 | 413; readonly reason: string };
 
 function stripIpv6Brackets(hostname: string): string {
   return hostname.startsWith('[') && hostname.endsWith(']')
@@ -317,6 +317,15 @@ export function readBoundedBody(
         `maxBytes must be a non-negative integer, got ${maxBytes}`,
       ),
     );
+  }
+
+  // A closed request will never emit 'end' again; waiting for it would hang.
+  if (req.destroyed || req.readableEnded) {
+    return Promise.resolve({
+      ok: false,
+      status: 400,
+      reason: 'Bad Request: the client closed the connection',
+    });
   }
 
   const contentLengthHeader = req.headers['content-length'];

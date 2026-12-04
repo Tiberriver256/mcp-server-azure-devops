@@ -345,6 +345,18 @@ export function createEntraRequestAuthenticator(
       user = await verifyToken(token);
       expiresAt = readExpiry(token);
     } catch (error) {
+      if (isSigningKeyServiceFailure(error)) {
+        logWarn(
+          `Entra signing keys unavailable: ${redactSecrets(error instanceof Error ? error.message : String(error))}`,
+        );
+        return {
+          ok: false,
+          status: 502,
+          reason:
+            'Bad Gateway: could not fetch Entra ID signing keys to validate the token',
+          countsAsAuthFailure: false,
+        };
+      }
       logDebug(
         `Entra token rejected: ${redactSecrets(error instanceof Error ? error.message : String(error))}`,
       );
@@ -366,6 +378,29 @@ export function createEntraRequestAuthenticator(
       return mapOboFailure(error, user, challenge);
     }
   };
+}
+
+/**
+ * True when token validation failed because the tenant's signing keys could
+ * not be fetched (JWKS timeout, non-200 or unparseable response, network
+ * error) rather than because the caller's token is bad. jose reports these as
+ * JWKSTimeout, a generic JOSEError about the JWKS response, or fetch's TypeError.
+ */
+export function isSigningKeyServiceFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const code = 'code' in error ? error.code : undefined;
+  if (code === 'ERR_JWKS_TIMEOUT') {
+    return true;
+  }
+  if (
+    code === 'ERR_JOSE_GENERIC' &&
+    /JSON Web Key Set HTTP response/.test(error.message)
+  ) {
+    return true;
+  }
+  return error instanceof TypeError && /fetch failed/i.test(error.message);
 }
 
 function readExpiry(token: string): number {

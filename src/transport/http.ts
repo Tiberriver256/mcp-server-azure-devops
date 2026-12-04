@@ -1202,6 +1202,11 @@ export async function startStreamableHttpServer(
         return;
       }
       caller = { authProvider: authResult.authProvider, user: authResult.user };
+      // The caller may have gone away while Entra was being called; its body
+      // events have already fired, so reading it would never settle.
+      if (req.destroyed) {
+        return;
+      }
     }
 
     // 3. Bearer / X-API-Key authentication BEFORE reading body
@@ -1290,7 +1295,11 @@ export async function startStreamableHttpServer(
         sendJson(res, 405, { error: 'Method Not Allowed' }, { Allow: 'GET' });
         return;
       }
-      sendJson(res, 200, { status: 'ok', version });
+      sendJson(
+        res,
+        200,
+        authenticateRequest ? { status: 'ok' } : { status: 'ok', version },
+      );
       return;
     }
 
@@ -1302,19 +1311,25 @@ export async function startStreamableHttpServer(
         sendJson(res, 405, { error: 'Method Not Allowed' }, { Allow: 'GET' });
         return;
       }
+      // In per-user mode the server is reachable without a shared token, so
+      // anonymous health probes get only the status.
       if (draining) {
-        sendJson(res, 503, {
-          status: 'draining',
-          mode,
-          activeSessions: sessions.size,
-        });
+        sendJson(
+          res,
+          503,
+          authenticateRequest
+            ? { status: 'draining' }
+            : { status: 'draining', mode, activeSessions: sessions.size },
+        );
         return;
       }
-      sendJson(res, 200, {
-        status: 'ready',
-        mode,
-        activeSessions: sessions.size,
-      });
+      sendJson(
+        res,
+        200,
+        authenticateRequest
+          ? { status: 'ready' }
+          : { status: 'ready', mode, activeSessions: sessions.size },
+      );
       return;
     }
 

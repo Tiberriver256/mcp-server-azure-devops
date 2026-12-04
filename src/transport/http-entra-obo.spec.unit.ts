@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -243,6 +244,79 @@ void describe('HTTP transport entra-obo concurrency', () => {
     );
     const { res } = await first;
     assert.equal(res.status, 200);
+  });
+});
+
+void describe('HTTP transport entra-obo hardening', () => {
+  void it('releases the slot when a caller disconnects during authentication', async (t) => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const started = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      enableJsonResponse: true,
+      maxConcurrentStatelessRequests: 1,
+      version: '1.0.0',
+      authenticateRequest: async (req) => {
+        calls += 1;
+        if (calls === 1) {
+          await gate;
+        }
+        return await fakeAuthenticator(req);
+      },
+      createServer: (o) => ({ server: createWhoAmIServer(o) }),
+    });
+    t.after(() => started.close());
+
+    // First caller sends headers only, then disconnects while authentication waits.
+    const dropped = http.request({
+      host: '127.0.0.1',
+      port: started.port,
+      path: '/mcp',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        Authorization: 'Bearer user-alice',
+        'Content-Length': '64',
+      },
+    });
+    dropped.on('error', () => undefined);
+    dropped.flushHeaders();
+    await delay(50);
+    dropped.destroy();
+    await delay(50);
+    release();
+    await delay(100);
+
+    const outcome = await Promise.race([
+      callWhoAmI(`http://127.0.0.1:${started.port}`, 'Bearer user-bob').then(
+        ({ res }) => res.status,
+      ),
+      delay(1000, 'still waiting'),
+    ]);
+    assert.equal(outcome, 200, 'the slot must be free after the dropped request');
+  });
+
+  void it('serves bare health responses in entra-obo mode', async (t) => {
+    const started = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      version: '9.9.9',
+      authenticateRequest: fakeAuthenticator,
+      createServer: (o) => ({ server: createWhoAmIServer(o) }),
+    });
+    t.after(() => started.close());
+    const base = `http://127.0.0.1:${started.port}`;
+    const healthz = (await (await fetch(`${base}/healthz`)).json()) as Record<string, unknown>;
+    const readyz = (await (await fetch(`${base}/readyz`)).json()) as Record<string, unknown>;
+    assert.deepEqual(healthz, { status: 'ok' });
+    assert.deepEqual(readyz, { status: 'ready' });
   });
 });
 

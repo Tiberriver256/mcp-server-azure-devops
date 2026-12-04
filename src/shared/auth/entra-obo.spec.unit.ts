@@ -358,3 +358,48 @@ void describe('createEntraRequestAuthenticator (review follow-ups)', () => {
     assert.equal(exchanges, 1);
   });
 });
+
+void describe('createEntraRequestAuthenticator signing-key failures', () => {
+  const keyServiceFailures: Array<[string, Error]> = [
+    [
+      'a JWKS timeout',
+      Object.assign(new Error('timed out'), { code: 'ERR_JWKS_TIMEOUT' }),
+    ],
+    [
+      'a non-200 JWKS response',
+      Object.assign(
+        new Error('Expected 200 OK from the JSON Web Key Set HTTP response'),
+        { code: 'ERR_JOSE_GENERIC' },
+      ),
+    ],
+    ['a network failure', new TypeError('fetch failed')],
+  ];
+  for (const [label, error] of keyServiceFailures) {
+    void it(`returns 502 without counting an auth failure for ${label}`, async () => {
+      const authenticate = createEntraRequestAuthenticator(OPTIONS, ORG_URL, {
+        verifyToken: () => Promise.reject(error),
+        createCredential: recordingCredentialFactory().factory,
+      });
+      const result = await authenticate(fakeRequest('Bearer x.y.z'));
+      assert.ok(!result.ok);
+      assert.equal(result.status, 502);
+      assert.equal(result.countsAsAuthFailure, false);
+    });
+  }
+
+  void it('still treats a bad token as the caller’s auth failure', async () => {
+    const authenticate = createEntraRequestAuthenticator(OPTIONS, ORG_URL, {
+      verifyToken: () =>
+        Promise.reject(
+          Object.assign(new Error('"exp" claim timestamp check failed'), {
+            code: 'ERR_JWT_EXPIRED',
+          }),
+        ),
+      createCredential: recordingCredentialFactory().factory,
+    });
+    const result = await authenticate(fakeRequest('Bearer x.y.z'));
+    assert.ok(!result.ok);
+    assert.equal(result.status, 401);
+    assert.equal(result.countsAsAuthFailure, true);
+  });
+});
