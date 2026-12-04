@@ -1,12 +1,9 @@
 name: CI
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
-    paths-ignore:
-      - '.agents/**'
-      - 'skills-lock.json'
 
 permissions:
   contents: read
@@ -30,7 +27,7 @@ jobs:
 
   test:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.head.repo.fork
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -39,8 +36,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
       - name: Use Node ${{ matrix.node-version }}
         uses: actions/setup-node@v7
         with:
@@ -67,7 +62,7 @@ jobs:
 
   integration:
     needs: [changes, test]
-    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.head.repo.fork
+    if: needs.changes.outputs.code == 'true' && !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     environment: external-pr-check
     concurrency:
@@ -76,8 +71,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
       - name: Use Node 24
         uses: actions/setup-node@v7
         with:
@@ -118,12 +111,16 @@ jobs:
             exit 1
           fi
           if [[ "${{ needs.changes.outputs.code }}" != "true" ]]; then
-            echo "Markdown-only change; skipping CI."
+            echo "Docs or metadata-only change; skipping CI."
             exit 0
           fi
-          if [[ "${{ github.event.pull_request.head.repo.fork }}" == "true" ]]; then
-            echo "Fork pull request; skipping trusted-context tests."
-            exit 0
+          if [[ "${{ github.event.pull_request.head.repo.fork }}" == "true" || "${{ github.actor }}" == "dependabot[bot]" ]]; then
+            if [[ "${{ needs.test.result }}" == "success" ]]; then
+              echo "Offline CI passed; skipping secret-backed integration tests for fork or Dependabot PR."
+              exit 0
+            fi
+            echo "CI failed (test: ${{ needs.test.result }})"
+            exit 1
           fi
           if [[ "${{ needs.test.result }}" == "success" && "${{ needs.integration.result }}" == "success" ]]; then
             exit 0
