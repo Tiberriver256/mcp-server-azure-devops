@@ -204,6 +204,7 @@ npx -y @tiberriver256/mcp-server-azure-devops --transport http --port 3000 --htt
 - **Toolset aliases:** Common aliases are accepted: `repos` (`repositories`), `prs`/`pull_requests`/`pullrequests` (`pull-requests`), `work_items`/`workitems` (`work-items`), `test_plans`/`testplans` (`test-plans`), `sprints`/`iterations` (`work`), and `odata` (`analytics`).
 - **Evaluation order:** `toolsets` → `enabled-tools` (intersection) → `disabled-tools` → `read-only` (fail-closed: write tools cannot be re-enabled when `--read-only` / `AZURE_DEVOPS_READ_ONLY=true` is set).
 - **Read-only scope:** `--read-only` / `AZURE_DEVOPS_READ_ONLY=true` prevents all Azure DevOps state mutations as well as local file writes (`get_work_item_attachment` is classified as a write/destructive tool and is excluded in read-only mode).
+- **Behind a reverse proxy or managed ingress:** set `--trusted-proxies` / `AZURE_DEVOPS_TRUSTED_PROXIES` to the proxy addresses so rate limits and the auth-failure lockout key on each caller's real address (rightmost untrusted `X-Forwarded-For` hop) instead of the shared proxy address. Entries may be exact IPs or CIDR ranges (for example `100.100.0.0/16` for the Azure Container Apps ingress observed in testing).
 - **Spotlighting:** Enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) to delimit untrusted Azure DevOps tool output with per-call 128-bit cryptographic nonces; opt out with `--no-spotlighting` or `AZURE_DEVOPS_SPOTLIGHTING=false`.
 - Disabled tools are both omitted from `tools/list` and rejected if invoked via `tools/call`.
 

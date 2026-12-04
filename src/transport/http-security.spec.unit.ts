@@ -477,6 +477,21 @@ void describe('http-security', () => {
       }
     });
 
+    void it('drains a modestly oversized declared body before answering 413', async () => {
+      // Answering while the client still uploads can reset the connection
+      // before it reads the 413 (EPIPE/ECONNRESET on the client).
+      const req = makeMockRequest({ 'content-length': '25' }, [
+        'x'.repeat(10),
+        'x'.repeat(15),
+      ]);
+      const res = await readBoundedBody(req, 10);
+      assert.equal(res.ok, false);
+      if (!res.ok) {
+        assert.equal(res.status, 413);
+      }
+      assert.equal(req.readableEnded, true, 'the body must be fully read');
+    });
+
     void it('rejects mid-stream with 413 when chunked body exceeds maxBytes', async () => {
       const req = makeMockRequest({}, ['12345', '67890', 'x']);
       const res = await readBoundedBody(req, 10);

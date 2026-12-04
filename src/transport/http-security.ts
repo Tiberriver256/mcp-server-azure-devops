@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { BlockList, isIP } from 'node:net';
 import { AzureDevOpsValidationError } from '../shared/errors/index.ts';
 
 export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
@@ -296,6 +297,12 @@ export function verifyHttpBearerAuth(
 }
 
 /**
+ * A declared body up to this multiple of the limit is read and discarded before
+ * the 413 is sent, so the client can finish uploading and read the response.
+ */
+const MAX_DRAINED_BODY_FACTOR = 4;
+
+/**
  * Streams an HTTP request body up to `maxBytes` without buffering unbounded memory.
  * Returns `{ ok: false, status: 413, reason }` if the declared `Content-Length`
  * or streamed byte count exceeds `maxBytes`.
@@ -316,11 +323,30 @@ export function readBoundedBody(
   if (typeof contentLengthHeader === 'string') {
     const declaredLength = Number(contentLengthHeader.trim());
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-      req.pause();
-      return Promise.resolve({
+      const tooLarge: ReadBoundedBodyResult = {
         ok: false,
         status: 413,
         reason: `Payload Too Large: request body exceeds limit of ${maxBytes} bytes`,
+      };
+      // Replying while the client is still uploading lets the connection close
+      // under it (EPIPE/ECONNRESET) before it reads the 413. Discard a modestly
+      // oversized body first so the client finishes and sees the response; a
+      // body far over the limit is refused immediately instead of being read.
+      if (declaredLength > maxBytes * MAX_DRAINED_BODY_FACTOR) {
+        req.pause();
+        return Promise.resolve(tooLarge);
+      }
+      return new Promise<ReadBoundedBodyResult>((resolve) => {
+        const finish = () => {
+          req.off('end', finish);
+          req.off('close', finish);
+          req.off('error', finish);
+          resolve(tooLarge);
+        };
+        req.on('end', finish);
+        req.on('close', finish);
+        req.on('error', finish);
+        req.resume();
       });
     }
   }
@@ -629,23 +655,75 @@ function normalizeClientIp(raw: string): string {
 }
 
 /**
- * Normalizes a list of operator-declared trusted reverse-proxy IP addresses
- * into a lookup set (`::ffff:127.0.0.1` -> `127.0.0.1`, lowercase trimmed).
+ * Lookup matcher for operator-declared trusted reverse-proxy addresses and CIDRs.
+ */
+export interface TrustedProxyMatcher {
+  readonly size: number;
+  has(ip: string): boolean;
+}
+
+/**
+ * Normalizes a list of operator-declared trusted reverse-proxy entries into a
+ * lookup matcher (`::ffff:127.0.0.1` -> `127.0.0.1`, lowercase trimmed).
+ * Entries may be exact addresses or CIDR ranges (e.g. `100.100.0.0/16`), since
+ * managed ingress tiers such as Azure Container Apps forward from a pool of
+ * internal addresses rather than one fixed IP.
  */
 export function normalizeTrustedProxies(
   proxies?: readonly string[],
-): ReadonlySet<string> {
-  const set = new Set<string>();
-  if (!proxies) {
-    return set;
-  }
-  for (const raw of proxies) {
-    const normalized = normalizeClientIp(raw);
+): TrustedProxyMatcher {
+  const exact = new Set<string>();
+  const ranges = new BlockList();
+  let rangeCount = 0;
+  for (const raw of proxies ?? []) {
+    const entry = raw.trim();
+    const slash = entry.indexOf('/');
+    if (slash >= 0) {
+      // Keep the written address family: an IPv4-mapped IPv6 range such as
+      // `::ffff:100.100.0.0/112` carries an IPv6 prefix, and BlockList
+      // matches IPv4 peers against it natively.
+      const network = entry
+        .slice(0, slash)
+        .trim()
+        .toLowerCase()
+        .replace(/^\[(.*)\]$/, '$1');
+      const prefixText = entry.slice(slash + 1);
+      const prefix = Number(prefixText);
+      const family = isIP(network);
+      if (
+        family === 0 ||
+        !/^\d{1,3}$/.test(prefixText) ||
+        prefix < 1 ||
+        prefix > (family === 4 ? 32 : 128)
+      ) {
+        throw new AzureDevOpsValidationError(
+          `Invalid trusted proxy CIDR "${entry}"`,
+        );
+      }
+      ranges.addSubnet(network, prefix, family === 4 ? 'ipv4' : 'ipv6');
+      rangeCount += 1;
+      continue;
+    }
+    const normalized = normalizeClientIp(entry);
     if (normalized.length > 0) {
-      set.add(normalized);
+      exact.add(normalized);
     }
   }
-  return set;
+  return {
+    size: exact.size + rangeCount,
+    has(ip: string): boolean {
+      const normalized = normalizeClientIp(ip);
+      if (exact.has(normalized)) {
+        return true;
+      }
+      const family = isIP(normalized);
+      return (
+        rangeCount > 0 &&
+        family !== 0 &&
+        ranges.check(normalized, family === 4 ? 'ipv4' : 'ipv6')
+      );
+    },
+  };
 }
 
 /**
@@ -660,7 +738,7 @@ export function normalizeTrustedProxies(
  */
 export function resolveClientRateLimitKey(
   req: IncomingMessage,
-  trustedProxies?: ReadonlySet<string>,
+  trustedProxies?: TrustedProxyMatcher,
 ): string {
   const rawRemote = req.socket?.remoteAddress;
   const remoteIp = rawRemote ? normalizeClientIp(rawRemote) : 'unknown';
