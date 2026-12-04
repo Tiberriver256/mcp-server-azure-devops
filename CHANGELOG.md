@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.1](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.0...mcp-server-azure-devops-v0.2.1) (2026-12-04)
+
+
+### Features
+
+* **auth:** entra-obo per-user authentication for the HTTP transport ([#429](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/429)) ([8849857](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/8849857b42bb44d3d25b31472d6fdc2bddd875fd))
+
+
+### Bug Fixes
+
+* **ci:** run offline CI on fork PRs and patch cross-spawn ([#430](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/430)) ([77cc8cb](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/77cc8cb890f72ad7c8803c277a98f4d9a75468d4))
+* **ci:** use validated RELEASE_PAT in Release Please so release PRs run CI ([#433](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/433)) ([a3bd970](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/a3bd9700c98b1351ad65b82aa746202106a79183))
+* **http:** accept CIDR ranges in trusted proxies ([#428](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/428)) ([72e448c](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/72e448cd31672157c843985521bf8f6b3728077e))
+
 ## [0.2.0](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.1.56...mcp-server-azure-devops-v0.2.0) (2026-11-25)
 
 
