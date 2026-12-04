@@ -299,7 +299,11 @@ void describe('HTTP transport entra-obo hardening', () => {
       ),
       delay(1000, 'still waiting'),
     ]);
-    assert.equal(outcome, 200, 'the slot must be free after the dropped request');
+    assert.equal(
+      outcome,
+      200,
+      'the slot must be free after the dropped request',
+    );
   });
 
   void it('serves bare health responses in entra-obo mode', async (t) => {
@@ -313,8 +317,14 @@ void describe('HTTP transport entra-obo hardening', () => {
     });
     t.after(() => started.close());
     const base = `http://127.0.0.1:${started.port}`;
-    const healthz = (await (await fetch(`${base}/healthz`)).json()) as Record<string, unknown>;
-    const readyz = (await (await fetch(`${base}/readyz`)).json()) as Record<string, unknown>;
+    const healthz = (await (await fetch(`${base}/healthz`)).json()) as Record<
+      string,
+      unknown
+    >;
+    const readyz = (await (await fetch(`${base}/readyz`)).json()) as Record<
+      string,
+      unknown
+    >;
     assert.deepEqual(healthz, { status: 'ok' });
     assert.deepEqual(readyz, { status: 'ready' });
   });
