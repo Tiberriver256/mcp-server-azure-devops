@@ -38,6 +38,12 @@ export const AuthenticationMethod = {
    * Azure CLI authentication (AzureCliCredential)
    */
   AzureCli: 'azure-cli',
+
+  /**
+   * Entra ID on-behalf-of: the caller's own token is exchanged per request
+   * (HTTP transport only), so Azure DevOps sees the signed-in end user.
+   */
+  EntraObo: 'entra-obo',
 } as const;
 
 export type AuthenticationMethod =
@@ -61,6 +67,12 @@ export interface AuthConfig {
    * Personal Access Token for Azure DevOps (required for PAT authentication)
    */
   personalAccessToken?: string;
+
+  /**
+   * Pre-built credential (required for `entra-obo`, where it wraps the
+   * caller's user assertion). Ignored by the other methods.
+   */
+  credential?: TokenCredentialLike;
 }
 
 /**
@@ -119,6 +131,9 @@ export function normalizeAuthMethod(
   }
   if (normalized === AuthenticationMethod.AzureCli.toLowerCase()) {
     return AuthenticationMethod.AzureCli;
+  }
+  if (normalized === AuthenticationMethod.EntraObo.toLowerCase()) {
+    return AuthenticationMethod.EntraObo;
   }
 
   logWarn(
@@ -272,10 +287,17 @@ export function createAuthProvider(
   if (
     config.method !== AuthenticationMethod.PersonalAccessToken &&
     config.method !== AuthenticationMethod.AzureIdentity &&
-    config.method !== AuthenticationMethod.AzureCli
+    config.method !== AuthenticationMethod.AzureCli &&
+    config.method !== AuthenticationMethod.EntraObo
   ) {
     throw new AzureDevOpsAuthenticationError(
       `Unsupported authentication method: ${String(config.method)}`,
+    );
+  }
+
+  if (config.method === AuthenticationMethod.EntraObo && !config.credential) {
+    throw new AzureDevOpsAuthenticationError(
+      'entra-obo authentication needs a per-request user credential; it is only available over the HTTP transport',
     );
   }
 
@@ -285,6 +307,10 @@ export function createAuthProvider(
 
   const getCredential = async (): Promise<TokenCredentialLike> => {
     if (credentialInstance) {
+      return credentialInstance;
+    }
+    if (config.credential) {
+      credentialInstance = config.credential;
       return credentialInstance;
     }
 
@@ -322,9 +348,12 @@ export function createAuthProvider(
           const label =
             config.method === AuthenticationMethod.AzureCli
               ? 'Azure CLI'
-              : 'Azure Identity';
+              : config.method === AuthenticationMethod.EntraObo
+                ? 'Entra on-behalf-of'
+                : 'Azure Identity';
           throw new AzureDevOpsAuthenticationError(
             `Failed to acquire ${label} token: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
           );
         } finally {
           inFlightToken = null;

@@ -10,4 +10,21 @@ export {
   isLocationLookupFailure,
   normalizeAuthMethod,
 } from './auth-factory.ts';
-export type { AuthConfig, AuthProvider } from './auth-factory.ts';
+export type {
+  AuthConfig,
+  AuthProvider,
+  TokenCredentialLike,
+} from './auth-factory.ts';
+export {
+  createEntraRequestAuthenticator,
+  createEntraUserTokenVerifier,
+  createOboCredentialFactory,
+  extractBearerToken,
+  mapOboFailure,
+  resolveEntraOboOptions,
+} from './entra-obo.ts';
+export type {
+  EntraOboOptions,
+  EntraRequestAuthResult,
+  VerifiedEntraUser,
+} from './entra-obo.ts';
