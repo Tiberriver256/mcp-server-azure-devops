@@ -30,5 +30,5 @@ If you run from a local source checkout instead of `npx`, compile first with `np
 ## Related Guides
 
 - [Authentication Guide](../authentication.md) for Personal Access Token (PAT) scopes, Azure Identity setup, Microsoft Entra ID On-Behalf-Of (`entra-obo`), and troubleshooting.
-- [Configuration Reference](../configuration.md) for all 37 environment variables, 21 CLI flags, and toolset presets.
+- [Configuration Reference](../configuration.md) for all 38 environment variables, 22 CLI flags, and toolset presets.
 - [HTTP and Docker Runbook](../deployment/http-and-docker.md) for Streamable HTTP, Docker, reverse-proxy Classless Inter-Domain Routing (CIDR) ranges, rate limits, and webhooks.

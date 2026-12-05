@@ -9,6 +9,12 @@ import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { getCallSites } from 'util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import {
+  PromptCancelledError,
+  PromptEofError,
+  runDoctorCli,
+  runInitCli,
+} from './cli/index.ts';
 import { createAzureDevOpsServer } from './server.ts';
 import type { AzureDevOpsConfig } from './shared/types/index.ts';
 import {
@@ -305,11 +311,79 @@ export function createHttpWebhookHandler(
   };
 }
 
+function formatRootHelp(): string {
+  return [
+    `Azure DevOps MCP Server (v${VERSION})`,
+    '',
+    'Usage:',
+    '  npx -y @tiberriver256/mcp-server-azure-devops init [options]    Interactive setup wizard',
+    '  npx -y @tiberriver256/mcp-server-azure-devops doctor [options]  Verify configuration and connectivity',
+    '  npx -y @tiberriver256/mcp-server-azure-devops [server flags]    Start MCP server (stdio or HTTP)',
+    '',
+    'Common server flags:',
+    '  --config <path>          Load environment variables from a custom ado-mcp.env file',
+    '  --toolsets <csv>         Scope toolsets or presets (pr-review, ci-debug, boards, core)',
+    '  --read-only              Expose read-only tools only (fail-closed)',
+    '  --transport <stdio|http> Select transport mode (default: stdio)',
+    '  -h, --help               Show this help message',
+    '  -v, --version            Show server version',
+    '',
+    'Run `init --help` or `doctor --help` for subcommand options.',
+    '',
+  ].join('\n');
+}
+
 async function main() {
   try {
-    // Load environment variables from .env if present (only on CLI startup, not on import)
-    loadEnvFile();
-    const { config, runtime } = getRuntimeConfig();
+    const rawArgv = process.argv.slice(2);
+    const subcommand = rawArgv[0];
+    if (subcommand === '--help' || subcommand === '-h') {
+      process.stdout.write(formatRootHelp());
+      process.exit(0);
+      return;
+    }
+    if (subcommand === '--version' || subcommand === '-v') {
+      process.stdout.write(`${VERSION}\n`);
+      process.exit(0);
+      return;
+    }
+    if (subcommand === 'init' || subcommand === 'doctor') {
+      try {
+        const exitCode =
+          subcommand === 'init'
+            ? await runInitCli(rawArgv.slice(1))
+            : await runDoctorCli(rawArgv.slice(1));
+        process.exit(exitCode);
+      } catch (err) {
+        if (err instanceof PromptCancelledError) {
+          process.stderr.write('\nSetup cancelled.\n');
+          process.exit(130);
+        }
+        if (err instanceof PromptEofError) {
+          process.stderr.write(`Error: ${err.message}\n`);
+          process.exit(1);
+        }
+        const safeMsg = redactSecrets(
+          err instanceof Error ? err.message : String(err),
+        );
+        process.stderr.write(`Error: ${safeMsg}\n`);
+        process.exit(1);
+      }
+      return;
+    }
+
+    // Load explicit --config / AZURE_DEVOPS_ENV_FILE (required) or default .env (optional)
+    // before resolving runtime config so CLI > process.env > env-file > defaults.
+    const preParsedCli = parseCliRuntimeArgs(rawArgv);
+    const explicitEnvFile =
+      preParsedCli.envFile ??
+      (process.env.AZURE_DEVOPS_ENV_FILE?.trim() || undefined);
+    if (explicitEnvFile) {
+      loadEnvFile(explicitEnvFile, { required: true });
+    } else {
+      loadEnvFile();
+    }
+    const { config, runtime } = getRuntimeConfig(rawArgv, process.env);
     const entraObo = config.authMethod === AuthenticationMethod.EntraObo;
     if (entraObo && runtime.transport !== 'http') {
       throw new Error(

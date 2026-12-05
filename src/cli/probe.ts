@@ -1,0 +1,379 @@
+import { execFileSync } from 'node:child_process';
+import {
+  isAzureDevOpsServicesUrl,
+  resolveAzureDevOpsBaseUrls,
+} from '../shared/azure-devops-url.ts';
+
+export interface DetectedGitRemote {
+  readonly orgUrl: string;
+  readonly project?: string;
+  readonly isCloud: boolean;
+}
+
+/**
+ * Parse an Azure DevOps Git remote URL (HTTPS or SSH, Cloud Services or
+ * on-premises Server with or without `/tfs`) into a clean organization or
+ * collection URL with any embedded userinfo credentials stripped.
+ */
+export function parseAzureDevOpsGitRemote(
+  rawRemote: string,
+): DetectedGitRemote | undefined {
+  const trimmed = rawRemote.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  // Cloud SSH: git@ssh.dev.azure.com:v3/{org}/{project}/{repo}
+  const cloudSsh =
+    /^(?:git@)?ssh\.dev\.azure\.com:v3\/([^/]+)\/([^/]+)\/[^/]+$/i.exec(
+      trimmed,
+    );
+  if (cloudSsh) {
+    return {
+      orgUrl: `https://dev.azure.com/${cloudSsh[1]}`,
+      project: decodeSafe(cloudSsh[2]),
+      isCloud: true,
+    };
+  }
+
+  // Legacy Cloud SSH: {org}@vs-ssh.visualstudio.com:v3/{org}/{project}/{repo}
+  const legacySsh =
+    /^[^@]+@vs-ssh\.visualstudio\.com:v3\/([^/]+)\/([^/]+)\/[^/]+$/i.exec(
+      trimmed,
+    );
+  if (legacySsh) {
+    return {
+      orgUrl: `https://dev.azure.com/${legacySsh[1]}`,
+      project: decodeSafe(legacySsh[2]),
+      isCloud: true,
+    };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+
+  if (
+    parsed.protocol !== 'https:' &&
+    parsed.protocol !== 'http:' &&
+    parsed.protocol !== 'ssh:'
+  ) {
+    return undefined;
+  }
+
+  // Always strip embedded credentials (`user:pass@host`)
+  const protocol = parsed.protocol === 'http:' ? 'http:' : 'https:';
+  const host = parsed.hostname.toLowerCase();
+  const portSuffix =
+    parsed.port &&
+    parsed.protocol !== 'ssh:' &&
+    !(
+      (protocol === 'https:' && parsed.port === '443') ||
+      (protocol === 'http:' && parsed.port === '80')
+    )
+      ? `:${parsed.port}`
+      : '';
+  const origin = `${protocol}//${parsed.hostname}${portSuffix}`;
+
+  const segments = parsed.pathname
+    .split('/')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+
+  // Cloud dev.azure.com/{org}/{project}/_git/{repo}
+  if (host === 'dev.azure.com') {
+    if (segments.length < 1) {
+      return undefined;
+    }
+    const org = segments[0];
+    const gitIdx = segments.findIndex((s) => s.toLowerCase() === '_git');
+    const project = gitIdx >= 2 ? decodeSafe(segments[1]) : undefined;
+    return {
+      orgUrl: `https://dev.azure.com/${org}`,
+      project,
+      isCloud: true,
+    };
+  }
+
+  // Legacy {org}.visualstudio.com/{project}/_git/{repo}
+  if (host.endsWith('.visualstudio.com')) {
+    const org = host.slice(0, -'.visualstudio.com'.length);
+    if (!org || org.includes('.')) {
+      return undefined;
+    }
+    const gitIdx = segments.findIndex((s) => s.toLowerCase() === '_git');
+    const project =
+      gitIdx >= 1 && segments[0].toLowerCase() !== 'defaultcollection'
+        ? decodeSafe(segments[0])
+        : gitIdx >= 2
+          ? decodeSafe(segments[1])
+          : undefined;
+    return {
+      orgUrl: `https://dev.azure.com/${org}`,
+      project,
+      isCloud: true,
+    };
+  }
+
+  // On-premises Azure DevOps Server: must contain `/_git/`
+  const gitIdx = segments.findIndex((s) => s.toLowerCase() === '_git');
+  if (gitIdx < 2) {
+    return undefined;
+  }
+  const project = decodeSafe(segments[gitIdx - 1]);
+  const collectionSegments = segments.slice(0, gitIdx - 1);
+  if (collectionSegments.length === 0) {
+    return undefined;
+  }
+  const orgUrl = `${origin}/${collectionSegments.join('/')}`;
+  return {
+    orgUrl,
+    project,
+    isCloud: isAzureDevOpsServicesUrl(orgUrl),
+  };
+}
+
+function decodeSafe(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/**
+ * Inspect `git remote get-url origin` in the current working directory.
+ * Returns `undefined` cleanly when not inside a git repo or when origin is not Azure DevOps.
+ */
+export function detectAzureDevOpsFromGitCwd(
+  cwd: string = process.cwd(),
+): DetectedGitRemote | undefined {
+  try {
+    const remote = execFileSync('git', ['remote', 'get-url', 'origin'], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3_000,
+    }).trim();
+    return parseAzureDevOpsGitRemote(remote);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Probe whether Azure CLI (`az`) currently has an active signed-in session.
+ */
+export function probeAzureCliLogin(): {
+  readonly loggedIn: boolean;
+  readonly accountName?: string;
+} {
+  try {
+    const raw = execFileSync(
+      'az',
+      ['account', 'show', '--query', 'user.name', '-o', 'tsv'],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 5_000,
+      },
+    ).trim();
+    return raw.length > 0
+      ? { loggedIn: true, accountName: raw }
+      : { loggedIn: false };
+  } catch {
+    return { loggedIn: false };
+  }
+}
+
+export interface ProbeProjectItem {
+  readonly id: string;
+  readonly name: string;
+}
+
+export type ConnectionProbeResult =
+  | {
+      readonly ok: true;
+      readonly apiVersion: string;
+      readonly serverLabel: string;
+      readonly projects: readonly ProbeProjectItem[];
+    }
+  | {
+      readonly ok: false;
+      readonly status?: number;
+      readonly reason: string;
+      readonly hint: string;
+    };
+
+export interface ConnectionProbeInput {
+  readonly orgUrl: string;
+  readonly pat: string;
+  readonly preferredApiVersion?: string;
+  readonly fetchImpl?: typeof fetch;
+  readonly timeoutMs?: number;
+}
+
+function labelForApiVersion(version: string, isCloud: boolean): string {
+  if (isCloud) {
+    return 'Azure DevOps Services';
+  }
+  switch (version) {
+    case '7.0':
+      return 'Azure DevOps Server 2022';
+    case '6.0':
+      return 'Azure DevOps Server 2020';
+    case '5.0':
+      return 'Azure DevOps Server 2019';
+    default:
+      return `Azure DevOps Server (API ${version})`;
+  }
+}
+
+/**
+ * Probe `_apis/projects` live with PAT Basic authentication to verify reachability,
+ * credentials, TLS trust, and highest supported GA REST `api-version`
+ * (`7.1` on Cloud; `7.0` -> `6.0` -> `5.0` on Azure DevOps Server).
+ */
+export async function probeAzureDevOpsWithPat(
+  input: ConnectionProbeInput,
+): Promise<ConnectionProbeResult> {
+  const fetchFn = input.fetchImpl ?? globalThis.fetch;
+  const timeoutMs = input.timeoutMs ?? 10_000;
+  const base = resolveAzureDevOpsBaseUrls(input.orgUrl);
+  const isCloud = base.type === 'services';
+
+  const versions = input.preferredApiVersion
+    ? [input.preferredApiVersion]
+    : isCloud
+      ? ['7.1']
+      : ['7.0', '6.0', '5.0'];
+
+  const authHeader = `Basic ${Buffer.from(`:${input.pat}`, 'utf8').toString('base64')}`;
+  let lastError: ConnectionProbeResult | undefined;
+
+  for (const version of versions) {
+    const url = `${base.coreBaseUrl}/_apis/projects?api-version=${encodeURIComponent(version)}&$top=10`;
+    let res: Response;
+    try {
+      res = await fetchFn(url, {
+        method: 'GET',
+        headers: {
+          Authorization: authHeader,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const cleanMsg = msg.endsWith('.') ? msg : `${msg}.`;
+      const isTls = /cert|tls|ssl|self-signed|unable to verify/i.test(msg);
+      return {
+        ok: false,
+        reason: `Network error contacting ${base.coreBaseUrl}: ${cleanMsg}`,
+        hint: isTls
+          ? 'If your server uses an internal corporate CA, export NODE_EXTRA_CA_CERTS=/path/to/ca-bundle.pem.'
+          : 'Check your URL, VPN connection, and firewall access to the Azure DevOps host.',
+      };
+    }
+
+    if (res.status === 203 || res.status === 401) {
+      return {
+        ok: false,
+        status: res.status,
+        reason: `Authentication rejected with HTTP ${res.status}.`,
+        hint: 'Check that your PAT is active, not expired, and belongs to this organization or collection.',
+      };
+    }
+
+    if (res.status === 403) {
+      return {
+        ok: false,
+        status: 403,
+        reason: 'Permission denied with HTTP 403.',
+        hint: 'Ensure your PAT includes the Project and Team (Read) scope.',
+      };
+    }
+
+    if (res.status === 400) {
+      const bodyText = await res.text().catch(() => '');
+      if (/VssVersionOutOfRangeException|api-version/i.test(bodyText)) {
+        lastError = {
+          ok: false,
+          status: 400,
+          reason: `Server rejected api-version=${version} (HTTP 400 VssVersionOutOfRangeException).`,
+          hint: 'Use a lower AZURE_DEVOPS_API_VERSION (7.0 for Server 2022, 6.0 for 2020, or 5.0 for 2019).',
+        };
+        continue;
+      }
+      return {
+        ok: false,
+        status: 400,
+        reason: `Server returned HTTP 400 for ${url}.`,
+        hint: 'Verify the organization or collection URL path (for example /tfs/DefaultCollection).',
+      };
+    }
+
+    if (res.status === 404) {
+      return {
+        ok: false,
+        status: 404,
+        reason: `Endpoint not found (HTTP 404) at ${base.coreBaseUrl}.`,
+        hint: 'Check your organization name or Azure DevOps Server collection path (with or without /tfs).',
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        reason: `Unexpected HTTP ${res.status} from ${base.coreBaseUrl}.`,
+        hint: 'Inspect server health and retry with AZURE_DEVOPS_LOG_LEVEL=debug.',
+      };
+    }
+
+    let payload: unknown;
+    try {
+      payload = await res.json();
+    } catch {
+      return {
+        ok: false,
+        status: res.status,
+        reason: 'Server returned non-JSON content (often a sign-in redirect).',
+        hint: 'Verify the PAT and ensure the URL points directly to your Azure DevOps collection.',
+      };
+    }
+
+    const rawValue: unknown =
+      typeof payload === 'object' && payload !== null && 'value' in payload
+        ? payload.value
+        : undefined;
+    const rawItems: unknown[] = Array.isArray(rawValue) ? rawValue : [];
+    const projects: ProbeProjectItem[] = rawItems
+      .filter(
+        (item): item is { id: string; name: string } =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as { id?: unknown }).id === 'string' &&
+          typeof (item as { name?: unknown }).name === 'string',
+      )
+      .map((item) => ({ id: item.id, name: item.name }));
+
+    return {
+      ok: true,
+      apiVersion: version,
+      serverLabel: labelForApiVersion(version, isCloud),
+      projects,
+    };
+  }
+
+  return (
+    lastError ?? {
+      ok: false,
+      reason: 'Could not negotiate a supported REST api-version.',
+      hint: 'Set AZURE_DEVOPS_API_VERSION explicitly in ado-mcp.env.',
+    }
+  );
+}

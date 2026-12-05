@@ -4,7 +4,8 @@
 
 ## Onboarding and Operations
 
-- [README.md](README.md): Project overview, audience routing, quickstart setup for Azure DevOps Services and Server, and MCP client configurations.
+- [README.md](README.md): Concise overview, immediate quickstart snippet, highlights, and documentation map.
+- [docs/quickstart.md](docs/quickstart.md): Step-by-step Cloud and Server setup plus Claude Desktop, Cursor, and VS Code client configurations.
 - [docs/authentication.md](docs/authentication.md): Setup and troubleshooting for all four authentication methods (`pat`, `azure-identity`, `azure-cli`, and `entra-obo`).
 - [docs/configuration.md](docs/configuration.md): Complete reference for all runtime environment variables, CLI flags, precedence rules, tool filtering presets, and security defaults.
 - [docs/deployment/http-and-docker.md](docs/deployment/http-and-docker.md): Operator runbook for Streamable HTTP, Docker, `--trusted-proxies`, `entra-obo`, health probes, and `/webhooks/ado`.

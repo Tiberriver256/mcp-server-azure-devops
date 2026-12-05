@@ -103,11 +103,11 @@ Applies to `USER` and `OPS` documentation including [README.md](../../README.md)
 | ID | Level | Audience | Enforcement | Rule |
 | --- | --- | --- | --- | --- |
 | `USER-01` | MUST | `USER`, `OPS` | `REVIEW-RUBRIC` | State on page one how this community server relates to Microsoft's official Azure DevOps MCP server and emphasize on-premises support. |
-| `USER-02` | MUST | `USER` | `CI-LINT` | Keep [README.md](../../README.md) at or under 250 lines and link out to deep reference and operator guides. |
+| `USER-02` | MUST | `USER` | `CI-LINT` | Keep [README.md](../../README.md) concise (at or under 50 visible lines) and link out to deep guides. |
 | `USER-03` | MUST | `USER`, `OPS`, `CONTRIB`, `AGENT-REPO` | `REVIEW-RUBRIC` | Route all five audiences from [README.md](../../README.md) to their canonical entry point in one click using plain role names. |
 | `USER-04` | MUST | `USER` | `CI-PARITY` | State the exact Node.js runtime requirement from `package.json` (`>=24.0.0`) and exact npm package name (`@tiberriver256/mcp-server-azure-devops`). |
-| `USER-05` | MUST | `USER` | `REVIEW-RUBRIC` | Separate Azure DevOps Services and Azure DevOps Server quickstart instructions at step one. |
-| `USER-06` | MUST | `USER` | `REVIEW-RUBRIC` | Provide copy-pasteable MCP client JSON snippets for Claude Desktop, Cursor, and VS Code using `npx -y @tiberriver256/mcp-server-azure-devops`. |
+| `USER-05` | MUST | `USER` | `REVIEW-RUBRIC` | Separate Azure DevOps Services and Azure DevOps Server quickstart instructions at step one in [docs/quickstart.md](../quickstart.md). |
+| `USER-06` | MUST | `USER` | `REVIEW-RUBRIC` | Provide copy-pasteable MCP client JSON snippets for Claude Desktop, Cursor, and VS Code in [docs/quickstart.md](../quickstart.md) using `npx -y @tiberriver256/mcp-server-azure-devops`. |
 | `USER-07` | MUST | `USER` | `REVIEW-RUBRIC` | End every quickstart and authentication guide with one concrete verification step and its expected success signal. |
 | `USER-08` | MUST | `USER`, `OPS` | `REVIEW-RUBRIC` | Document tool filtering evaluation order (`toolsets`, then `enabled-tools`, then `disabled-tools`, then `read-only`) and list all named presets accurately. |
 | `USER-09` | MUST | `USER`, `OPS` | `REVIEW-RUBRIC` | State explicitly that `--read-only` blocks `get_work_item_attachment` because that tool writes to local disk. |
@@ -219,10 +219,10 @@ Overall score equals the arithmetic mean of the 20 item scores. Hard-fail veto g
 | 1 | Information Architecture (IA) and Audience | Clear audience routing | All 5 audiences reach their entry doc in 1 click from [README.md](../../README.md). |
 | 2 | IA and Audience | Diátaxis mode purity | Core docs separate tutorials, how-tos, reference, and explanation cleanly. |
 | 3 | IA and Audience | Single source of truth | The repository deletes duplicate guides (`azure-identity-authentication.md`, `testing/setup.md`, and the full README tool list). |
-| 4 | IA and Audience | Concise README focus | [README.md](../../README.md) is at or under 250 lines with clear cloud versus on-premises positioning. |
+| 4 | IA and Audience | Concise README focus | [README.md](../../README.md) stays at or under 50 rendered visible lines (175 raw lines) with clear cloud versus on-premises positioning and progressive-disclosure quickstarts. |
 | 5 | IA and Audience | Zero orphan docs | An index, `AGENTS.md`, or `llms.txt` links every `.md` file under `docs/`. |
 | 6 | Accuracy and Parity | 100% tool and schema parity | All 77 tools have detail pages matching live Zod parameters, enums, and annotations. |
-| 7 | Accuracy and Parity | 100% environment variable and CLI flag parity | All 34 runtime environment variables, 3 Azure Identity environment variables, and 21 CLI flags match `src/` in [docs/configuration.md](../configuration.md). |
+| 7 | Accuracy and Parity | 100% environment variable and CLI flag parity | All 35 runtime environment variables, 3 Azure Identity environment variables, and 22 CLI flags match `src/` in [docs/configuration.md](../configuration.md). |
 | 8 | Accuracy and Parity | 100% resource URI and events parity | All 9 `ado://` templates and SEP-3415 `events/*` handlers match `src/server.ts`. |
 | 9 | Accuracy and Parity | Cloud versus on-premises compatibility accuracy | Product badges and `AZURE_DEVOPS_API_VERSION` guidance match server profiles and REST research. |
 | 10 | Accuracy and Parity | Contributor, script, and roadmap accuracy | Every `npm run` command, directory tree, TypeScript rule, test count, and roadmap item matches code. |

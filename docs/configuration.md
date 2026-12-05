@@ -9,9 +9,11 @@ Look up every runtime environment variable, Microsoft Entra ID service principal
 The server resolves settings in strict order from highest priority to lowest priority:
 
 1. Command-line flags passed to the binary override all other sources.
-2. Process environment variables override values stored in a `.env` file.
-3. Values in `.env` load through Node.js `process.loadEnvFile()` on CLI startup only.
+2. Process environment variables override values stored in an environment file.
+3. Values in `--config` (or `AZURE_DEVOPS_ENV_FILE`, defaulting to `.env`) load through Node.js `process.loadEnvFile()` on CLI startup only.
 4. Built-in code defaults apply when no higher source defines a value.
+
+Run `npx -y @tiberriver256/mcp-server-azure-devops init` to generate a self-documenting `ado-mcp.env` file with active settings at the top and every optional variable documented below the divider. Run `npx -y @tiberriver256/mcp-server-azure-devops doctor` to verify your active settings and connectivity.
 
 Boolean options accept `true`, `1`, `yes`, or `on` for enabled, and `false`, `0`, `no`, or `off` for disabled. Invalid boolean, integer, port, or flag values fail fast at startup with `AzureDevOpsValidationError`.
 
@@ -26,6 +28,7 @@ Boolean options accept `true`, `1`, `yes`, or `on` for enabled, and `false`, `0`
 | `AZURE_DEVOPS_PAT` | String | None | Non-empty Personal Access Token (PAT) | Required when `AZURE_DEVOPS_AUTH_METHOD=pat` unless per-request PATs are enabled |
 | `AZURE_DEVOPS_DEFAULT_PROJECT` | String | None | Azure DevOps project name or Globally Unique Identifier (GUID) | Optional |
 | `AZURE_DEVOPS_API_VERSION` | String | `7.1` | Azure DevOps REST `api-version` such as `7.1`, `7.0`, `6.0`, or `5.0` | Optional (set lower for Azure DevOps Server) |
+| `AZURE_DEVOPS_ENV_FILE` | String | `.env` | Path to a custom `.env` file (fails fast if missing when set explicitly) | Optional |
 
 ### Azure Identity Service Principal Credentials
 
@@ -99,12 +102,13 @@ These variables apply only when `AZURE_DEVOPS_AUTH_METHOD=entra-obo` over statel
 
 ## CLI Flags Reference
 
-All 21 CLI flags accept `--flag value` and `--flag=value` syntax. Boolean flags also work bare (`--read-only` equals `--read-only=true`), except `--no-spotlighting`, which rejects any value. Unknown flags terminate startup with a validation error listing all 21 supported flags.
+All 22 CLI flags accept `--flag value` and `--flag=value` syntax. Boolean flags also work bare (`--read-only` equals `--read-only=true`), except `--no-spotlighting`, which rejects any value. Unknown flags terminate startup with a validation error listing all 22 supported flags.
 
 > **Secret exposure warning:** Avoid passing `--http-auth-token` or `--webhook-secret` on the command line in shared-host deployments. Other local users can read command-line arguments through `ps` and `/proc/<pid>/cmdline`. Pass `AZURE_DEVOPS_HTTP_AUTH_TOKEN` and `AZURE_DEVOPS_WEBHOOK_SECRET` through environment variables or a secret store instead.
 
 | CLI Flag | Syntax | Default | Environment Variable Equivalent |
 | --- | --- | --- | --- |
+| `--config` | `--config <path>` | `.env` (optional) | `AZURE_DEVOPS_ENV_FILE` |
 | `--toolsets` | `--toolsets <csv>` | `all` | `AZURE_DEVOPS_TOOLSETS` |
 | `--enabled-tools` | `--enabled-tools <csv>` | All selected | `AZURE_DEVOPS_ENABLED_TOOLS` |
 | `--disabled-tools` | `--disabled-tools <csv>` | None | `AZURE_DEVOPS_DISABLED_TOOLS` |
