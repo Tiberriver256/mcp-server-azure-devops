@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.2](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.1...mcp-server-azure-devops-v0.2.2) (2026-12-05)
+
+
+### Features
+
+* **cli:** add init and doctor setup wizard, --config loading, and concise README ([#441](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/441)) ([b941a8b](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/b941a8b4230422f725c03b1571f1afa60215fbfe))
+
 ## [0.2.1](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.0...mcp-server-azure-devops-v0.2.1) (2026-12-04)
 
 
