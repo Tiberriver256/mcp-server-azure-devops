@@ -75,7 +75,7 @@ function slugifyGitHubHeading(headingText: string): string {
     .toLowerCase()
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[*_~]/g, '')
+    .replace(/[*~]/g, '')
     .replace(/[^\p{L}\p{N}\s_-]/gu, '')
     .replace(/\s+/g, '-');
 }
@@ -120,12 +120,15 @@ function extractMarkdownLinks(
     if (inFence) {
       continue;
     }
-    // Strip inline code before scanning links
-    const withoutCode = rawLine.replace(/`[^`]*`/g, '');
-    const regex = /(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+    // Match inline code spans first so code examples containing `[a](b)` are skipped,
+    // while markdown links with code-formatted labels such as `[`get_me`](./user-tools.md#get_me)` are preserved.
+    const tokenRegex =
+      /`[^`]*`|(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
     let match: RegExpExecArray | null;
-    while ((match = regex.exec(withoutCode)) !== null) {
-      links.push({ line: i + 1, text: match[1], target: match[2] });
+    while ((match = tokenRegex.exec(rawLine)) !== null) {
+      if (match[1] !== undefined && match[2] !== undefined) {
+        links.push({ line: i + 1, text: match[1], target: match[2] });
+      }
     }
   }
   return links;
@@ -1158,6 +1161,19 @@ void describe('Documentation Integrity Suite', () => {
         optionASection.includes('`AZURE_DEVOPS_PAT`'),
         'README.md Option A (Cloud) quickstart must instruct PAT users to set AZURE_DEVOPS_PAT',
       );
+    });
+
+    void it('preserves code-formatted link labels, skips inline-code examples, and keeps underscores in heading slugs [LANG-22]', () => {
+      const sample = [
+        '### `get_me`',
+        '- [`get_me`](./user-tools.md#get_me) and `[ignored](./broken.md#nope)`',
+      ].join('\n');
+      const links = extractMarkdownLinks(sample);
+      assert.deepEqual(links, [
+        { line: 2, text: '`get_me`', target: './user-tools.md#get_me' },
+      ]);
+      const slugs = extractHeadingSlugs(sample);
+      assert.ok(slugs.has('get_me'), 'heading slug must preserve underscores');
     });
   });
 

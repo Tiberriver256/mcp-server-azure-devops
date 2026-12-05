@@ -192,7 +192,7 @@ Disable Spotlighting only when a trusted local client cannot parse the wrapper b
 
 ### REST API Version Matrix
 
-Both `azure-devops-node-api` (`VsoClient`) and direct-HTTP tools (`pipelines`, `search`, `wikis`, and build timeline or log endpoints) negotiate API versions through `OPTIONS /_apis/<area>`. They use `AZURE_DEVOPS_API_VERSION` as the requested cap and fall back to it when `OPTIONS` is unavailable or blocked. On Azure DevOps Server, identity lookups (`/_apis/identities` in `vote_pull_request` and `manage_pull_request_reviewers`) send `AZURE_DEVOPS_API_VERSION` directly. Set `AZURE_DEVOPS_API_VERSION` to `7.0`, `6.0`, or `5.0` for Server because sending a version above your server's maximum triggers HTTP `400 VssVersionOutOfRangeException`.
+`azure-devops-node-api` (`VsoClient`) negotiates its own API versions via `OPTIONS /_apis/<area>` without reading `AZURE_DEVOPS_API_VERSION`. Direct-HTTP tools (`pipelines`, `search`, `wikis`, and build timeline or log endpoints) also negotiate via `OPTIONS /_apis/<area>`. They use `AZURE_DEVOPS_API_VERSION` as their requested cap and fallback when `OPTIONS` is blocked. On Azure DevOps Server, identity lookups (`/_apis/identities` in `vote_pull_request` and `manage_pull_request_reviewers`) send `AZURE_DEVOPS_API_VERSION` directly. Set `AZURE_DEVOPS_API_VERSION` to `7.0`, `6.0`, or `5.0` for Server because sending a version above your server's maximum triggers HTTP `400 VssVersionOutOfRangeException`.
 
 | Product | Recommended `AZURE_DEVOPS_API_VERSION` | Max Preview Version | Analytics Open Data Protocol (OData) Versions | Key Notes |
 | --- | --- | --- | --- | --- |
