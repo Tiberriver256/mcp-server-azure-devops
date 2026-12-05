@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { SELF_DOCUMENTING_ENV_VARS } from '../../src/cli/env-template.ts';
 import { getRegisteredToolRegistry } from '../../src/server.ts';
 import { AuthenticationMethod } from '../../src/shared/auth/auth-factory.ts';
 import { ADO_EVENT_RESOURCE_TEMPLATES } from '../../src/shared/events/event-uri.ts';
@@ -716,7 +717,7 @@ void describe('Documentation Integrity Suite', () => {
   });
 
   void describe('Configuration, CLI flag, auth method, and package parity', () => {
-    void it('documents 100% of runtime env vars in docs/configuration.md [USER-10]', () => {
+    void it('documents 100% of runtime env vars in docs/configuration.md and SELF_DOCUMENTING_ENV_VARS [USER-10]', () => {
       const configDoc = readRepoFile('docs/configuration.md');
       const envVars = collectRuntimeEnvVarsFromSource();
       const missing = envVars.filter((v) => !configDoc.includes(`\`${v}\``));
@@ -724,6 +725,14 @@ void describe('Documentation Integrity Suite', () => {
         missing,
         [],
         `docs/configuration.md missing environment variables:\n${missing.join('\n')}`,
+      );
+
+      const templateSet = new Set(SELF_DOCUMENTING_ENV_VARS);
+      const missingFromTemplate = envVars.filter((v) => !templateSet.has(v));
+      assert.deepEqual(
+        missingFromTemplate,
+        [],
+        `src/cli/env-template.ts SELF_DOCUMENTING_ENV_VARS missing runtime variables:\n${missingFromTemplate.join('\n')}`,
       );
     });
 
@@ -1137,29 +1146,34 @@ void describe('Documentation Integrity Suite', () => {
       );
 
       const readme = readRepoFile('README.md');
-      const contribRow = readme
+      const contribLine = readme
         .split(/\r?\n/)
-        .find((line) => line.startsWith('| **Contributors** |'));
+        .find((line) => line.includes('**Contributing:**'));
       assert.ok(
-        contribRow &&
-          contribRow.includes('./CONTRIBUTING.md') &&
-          contribRow.includes('./docs/testing/README.md'),
-        'README.md Contributors row must link both ./CONTRIBUTING.md and ./docs/testing/README.md [USER-03]',
+        contribLine &&
+          contribLine.includes('./CONTRIBUTING.md') &&
+          contribLine.includes('./docs/testing/README.md'),
+        'README.md Contributing entry must link both ./CONTRIBUTING.md and ./docs/testing/README.md [USER-03]',
       );
-      const optionAStart = readme.indexOf(
-        '### Option A: Azure DevOps Services (Cloud)',
+      assert.ok(
+        readme.includes('./docs/quickstart.md'),
+        'README.md must link ./docs/quickstart.md for client configs [USER-06]',
       );
-      const optionBStart = readme.indexOf(
-        '### Option B: Azure DevOps Server (On-Premises)',
+      const quickstart = readRepoFile('docs/quickstart.md');
+      const optionAStart = quickstart.indexOf(
+        '## Option A: Azure DevOps Services (Cloud)',
+      );
+      const optionBStart = quickstart.indexOf(
+        '## Option B: Azure DevOps Server (On-Premises)',
       );
       assert.ok(
         optionAStart !== -1 && optionBStart > optionAStart,
-        'README.md must separate Option A (Cloud) and Option B (On-Premises) quickstarts [USER-05]',
+        'docs/quickstart.md must separate Option A (Cloud) and Option B (On-Premises) quickstarts [USER-05]',
       );
-      const optionASection = readme.slice(optionAStart, optionBStart);
+      const optionASection = quickstart.slice(optionAStart, optionBStart);
       assert.ok(
         optionASection.includes('`AZURE_DEVOPS_PAT`'),
-        'README.md Option A (Cloud) quickstart must instruct PAT users to set AZURE_DEVOPS_PAT',
+        'docs/quickstart.md Option A (Cloud) quickstart must instruct PAT users to set AZURE_DEVOPS_PAT',
       );
     });
 
@@ -1180,11 +1194,36 @@ void describe('Documentation Integrity Suite', () => {
   void describe('Markdown structure and ASD-STE100 prose hygiene', () => {
     const managedDocs = getManagedDocFiles();
 
-    void it('keeps README.md <= 250 lines and every managed doc <= 45,000 chars [USER-02, LANG-24]', () => {
-      const readmeLines = readRepoFile('README.md').split(/\r?\n/).length;
+    void it('keeps README.md concise (<= 50 visible lines, <= 175 raw lines) and every managed doc <= 45,000 chars [USER-02, LANG-24]', () => {
+      const readmeLines = readRepoFile('README.md').split(/\r?\n/);
       assert.ok(
-        readmeLines <= 250,
-        `README.md has ${readmeLines} lines (limit is 250)`,
+        readmeLines.length <= 175,
+        `README.md has ${readmeLines.length} raw lines (limit is 175)`,
+      );
+
+      let inDetailsBody = false;
+      let visibleLines = 0;
+      for (const rawLine of readmeLines) {
+        const trimmed = rawLine.trim();
+        if (trimmed === '<details>') {
+          inDetailsBody = true;
+          continue;
+        }
+        if (trimmed === '</details>') {
+          inDetailsBody = false;
+          continue;
+        }
+        if (inDetailsBody && !trimmed.startsWith('<summary>')) {
+          continue;
+        }
+        if (trimmed.startsWith('<!--') && trimmed.endsWith('-->')) {
+          continue;
+        }
+        visibleLines += 1;
+      }
+      assert.ok(
+        visibleLines <= 50,
+        `README.md has ${visibleLines} rendered visible lines (limit is 50)`,
       );
 
       const oversized: string[] = [];
@@ -1402,8 +1441,8 @@ void describe('Documentation Integrity Suite', () => {
               );
             }
             if (
-              /\bThis (?:tutorial|how-to|reference|explanation|concise reference|runbook|guide)\b/i.test(
-                prose,
+              /^This (?:tutorial|how-to|reference|explanation|concise reference|runbook|guide)\b/.test(
+                prose.trim(),
               )
             ) {
               errors.push(
@@ -1420,6 +1459,7 @@ void describe('Documentation Integrity Suite', () => {
           }
 
           const proseWithoutLinks = prose
+            .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
             .replace(/\[[^\]]*\]\([^)]*\)/g, '')
             .replace(/<https?:\/\/[^>]+>/g, '');
           if (/\bhttps?:\/\/\S+/i.test(proseWithoutLinks)) {
@@ -1492,7 +1532,7 @@ void describe('Documentation Integrity Suite', () => {
           const hasDocMeta = lines
             .slice(0, 10)
             .some((l) =>
-              /^<!--\s*doc-meta:\s*mode=[a-z-]+(?:,\s*audience=[A-Z0-9,\s-]+)?\s*-->$/.test(
+              /^<!--\s*doc-meta:\s*mode=[a-z-]+,\s*audience=(?:USER|OPS|CONTRIB|AGENT-REPO|AGENT-MCP)(?:,\s*(?:USER|OPS|CONTRIB|AGENT-REPO|AGENT-MCP))*\s*-->$/.test(
                 l.trim(),
               ),
             );
@@ -1508,6 +1548,27 @@ void describe('Documentation Integrity Suite', () => {
         errors,
         [],
         `Markdown & prose violations (${errors.length}):\n${errors.slice(0, 60).join('\n')}${errors.length > 60 ? `\n... and ${errors.length - 60} more` : ''}`,
+      );
+    });
+
+    void it('requires non-empty audience in doc-meta and allows ordinary mid-sentence cross-references [LANG-18]', () => {
+      const docMetaRe =
+        /^<!--\s*doc-meta:\s*mode=[a-z-]+,\s*audience=(?:USER|OPS|CONTRIB|AGENT-REPO|AGENT-MCP)(?:,\s*(?:USER|OPS|CONTRIB|AGENT-REPO|AGENT-MCP))*\s*-->$/;
+      const metaOpenerRe =
+        /^This (?:tutorial|how-to|reference|explanation|concise reference|runbook|guide)\b/;
+
+      assert.equal(
+        docMetaRe.test('<!-- doc-meta: mode=reference, audience=USER -->'),
+        true,
+      );
+      assert.equal(docMetaRe.test('<!-- doc-meta: mode=reference -->'), false);
+      assert.equal(
+        metaOpenerRe.test('This reference document covers all tools.'),
+        true,
+      );
+      assert.equal(
+        metaOpenerRe.test('For setup steps, follow this guide.'),
+        false,
       );
     });
   });

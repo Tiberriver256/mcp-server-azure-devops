@@ -16,6 +16,7 @@ export const DEFAULT_EVENT_BUFFER_SIZE = 1_000;
 export const MAX_EVENT_BUFFER_SIZE = 10_000;
 
 export interface ParsedRuntimeCliOptions extends ToolFilterOptions {
+  envFile?: string;
   transport?: TransportKind;
   host?: string;
   port?: number;
@@ -34,6 +35,7 @@ export interface ParsedRuntimeCliOptions extends ToolFilterOptions {
 }
 
 export interface ResolvedServerRuntimeOptions {
+  readonly envFile?: string;
   readonly transport: TransportKind;
   readonly host: string;
   readonly port: number;
@@ -229,6 +231,17 @@ export function parseCliRuntimeArgs(argv: string[]): ParsedRuntimeCliOptions {
     }
 
     switch (flag) {
+      case '--config': {
+        const { value, nextIdx } = readRequiredStringFlag(
+          argv,
+          flag,
+          inlineValue,
+          i,
+        );
+        runtime.envFile = value;
+        i = nextIdx;
+        break;
+      }
       case '--transport': {
         const { value, nextIdx } = readRequiredStringFlag(
           argv,
@@ -414,7 +427,7 @@ export function parseCliRuntimeArgs(argv: string[]): ParsedRuntimeCliOptions {
       }
       default:
         throw new AzureDevOpsValidationError(
-          `Unknown flag '${flag}'. Supported flags: --toolsets, --enabled-tools, --disabled-tools, --read-only, --spotlighting, --no-spotlighting, --transport, --host, --port, --http-path, --http-mode, --enable-json-response, --allowed-hosts, --allowed-origins, --trusted-proxies, --http-auth-token, --allow-per-request-pat, --allow-unauthenticated, --webhook-secret, --event-poll-interval, --event-buffer-size`,
+          `Unknown flag '${flag}'. Supported flags: --config, --toolsets, --enabled-tools, --disabled-tools, --read-only, --spotlighting, --no-spotlighting, --transport, --host, --port, --http-path, --http-mode, --enable-json-response, --allowed-hosts, --allowed-origins, --trusted-proxies, --http-auth-token, --allow-per-request-pat, --allow-unauthenticated, --webhook-secret, --event-poll-interval, --event-buffer-size`,
         );
     }
   }
@@ -433,6 +446,9 @@ export function resolveServerRuntimeOptions(
   cli: ParsedRuntimeCliOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedServerRuntimeOptions {
+  const envFile =
+    cli.envFile ?? (env.AZURE_DEVOPS_ENV_FILE?.trim() || undefined);
+
   const transport =
     cli.transport ??
     (env.AZURE_DEVOPS_TRANSPORT?.trim()
@@ -518,6 +534,7 @@ export function resolveServerRuntimeOptions(
       : DEFAULT_EVENT_BUFFER_SIZE);
 
   return {
+    envFile,
     transport,
     host,
     port,

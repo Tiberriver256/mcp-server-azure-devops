@@ -54,7 +54,8 @@ The server combines declarative feature modules with deep shared infrastructure 
 
 ```text
 src/
- ├── index.ts              # CLI entry point, env loading, stdio and HTTP startup
+ ├── index.ts              # CLI entry point, init/doctor dispatch, env loading, stdio and HTTP startup
+ ├── cli/                  # Zero-dependency Node 24 init/doctor wizard, TUI prompts, probes, self-documenting env renderer
  ├── server.ts             # MCP Server setup, tool filtering, O(1) dispatch, resources, events
  ├── transport/            # Streamable HTTP transport, security headers, trusted proxies, Microsoft Entra ID OBO
  ├── shared/
