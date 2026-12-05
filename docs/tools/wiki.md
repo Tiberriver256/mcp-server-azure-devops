@@ -1,6 +1,8 @@
 # Wikis Toolset Reference
 
-This reference document covers the 6 tools in the `wikis` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The `wikis` Model Context Protocol (MCP) toolset exposes 6 tools for listing, creating, reading, and updating project and code wikis. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 

@@ -1,6 +1,8 @@
 # Repositories Toolset Reference
 
-This reference document covers the 10 tools in the `repositories` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The `repositories` Model Context Protocol (MCP) toolset exposes 10 tools for reading Git files, trees, branches, commits, and pushing commits. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 

@@ -1,6 +1,8 @@
 # Test Plans Toolset Reference
 
-This reference document covers the 10 tools in the `test-plans` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The `test-plans` Model Context Protocol (MCP) toolset exposes 10 tools for managing Azure Test Plans, suites, and test cases. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 

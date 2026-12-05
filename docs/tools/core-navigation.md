@@ -1,6 +1,8 @@
 # Core Navigation Tools for Azure DevOps
 
-This reference and workflow guide covers the core discovery tools in `mcp-server-azure-devops` for Model Context Protocol (MCP) users and runtime MCP client agents. Use these tools to navigate top-down from organizations to projects, repositories, and pull requests.
+<!-- doc-meta: mode=how-to, audience=USER, AGENT-MCP -->
+
+Use the core Model Context Protocol (MCP) discovery tools in `mcp-server-azure-devops` to navigate top-down from organizations to projects, repositories, and pull requests.
 
 ## Navigation Hierarchy
 

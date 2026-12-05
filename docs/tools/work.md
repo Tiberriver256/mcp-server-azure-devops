@@ -1,6 +1,8 @@
 # Work and Sprint Tools
 
-This reference documents the four read-only tools in the `work` toolset (aliases: `sprints`, `iterations`) for Model Context Protocol (MCP) users and runtime MCP client agents. Use these tools to inspect project iteration trees, team sprint schedules, team board settings, and work items assigned to a sprint.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The `work` Model Context Protocol (MCP) toolset (aliases: `sprints`, `iterations`) exposes four read-only tools. Use them to inspect project iteration trees, team sprint schedules, team board settings, and work items assigned to a sprint.
 
 All tools in this toolset support both **Azure DevOps Services** and **Azure DevOps Server** (2019, 2020, and 2022).
 

@@ -1,6 +1,8 @@
 # Environment Configuration Examples
 
-This reference and how-to index serves local Model Context Protocol (MCP) users (`USER`) and self-hosting operators (`OPS`). Copy one of the `.env` templates below to configure authentication and transport settings for `@tiberriver256/mcp-server-azure-devops`.
+<!-- doc-meta: mode=how-to, audience=USER, OPS -->
+
+Copy one of the `.env` templates below to configure authentication and transport settings for the Model Context Protocol (MCP) server `@tiberriver256/mcp-server-azure-devops`.
 
 ## Available Examples
 

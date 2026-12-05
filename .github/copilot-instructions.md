@@ -1,6 +1,8 @@
 # Azure DevOps MCP Server Development Instructions
 
-This concise reference is for GitHub Copilot and repository coding agents working on the Model Context Protocol (MCP) server `mcp-server-azure-devops`. Start with [AGENTS.md](../AGENTS.md) for non-negotiable agent rules and [CONTRIBUTING.md](../CONTRIBUTING.md) for the complete contributor walkthrough, directory layout, and pull request workflow.
+<!-- doc-meta: mode=reference, audience=AGENT-REPO -->
+
+Use these development instructions when working on the Model Context Protocol (MCP) server `mcp-server-azure-devops`. Start with [AGENTS.md](../AGENTS.md) for non-negotiable agent rules and [CONTRIBUTING.md](../CONTRIBUTING.md) for the complete contributor walkthrough, directory layout, and pull request workflow.
 
 ## Prerequisites and Environment
 

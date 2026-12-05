@@ -1,6 +1,8 @@
 # Researching Azure DevOps REST APIs (Cloud and Server)
 
-This reference guide is for repository coding agents (`AGENT-REPO`) and contributors (`CONTRIB`). Use it to verify Azure DevOps REST API specs, select `api-version` values, and check Azure DevOps Server compatibility.
+<!-- doc-meta: mode=reference, audience=AGENT-REPO, CONTRIB -->
+
+Verify Azure DevOps REST API specifications, select `api-version` values, and confirm Azure DevOps Server compatibility against checked-in server profiles.
 
 Source of truth: clone and browse the MicrosoftDocs REST API specs repository (Swagger 2.0 JSON).
 If docs and specs disagree, treat specs as primary for request shapes and versions.

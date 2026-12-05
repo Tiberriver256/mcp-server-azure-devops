@@ -1,20 +1,22 @@
 # Azure DevOps MCP Server
 
-This tutorial and navigation hub serves local Model Context Protocol (MCP) users (`USER`), self-hosting operators (`OPS`), contributors (`CONTRIB`), and AI agents (`AGENT-REPO`, `AGENT-MCP`). The server connects AI assistants to Azure DevOps Services and Azure DevOps Server over stdio or Streamable HTTP. It exposes 77 tools, `ado://` resource URIs, and MCP events.
+<!-- doc-meta: mode=tutorial, audience=USER, OPS, CONTRIB, AGENT-REPO, AGENT-MCP -->
+
+Connect AI assistants to Azure DevOps Services and Azure DevOps Server over stdio or Streamable HTTP. This Model Context Protocol (MCP) server exposes 77 tools, `ado://` resource URIs, and MCP events.
 
 > **Official server versus community server:** Microsoft maintains the official Azure DevOps MCP server at [microsoft/azure-devops-mcp](https://github.com/microsoft/azure-devops-mcp). If you only target Azure DevOps Services in the cloud, start with Microsoft's server. Use this community server when you need **Azure DevOps Server (on-premises)** compatibility (Server 2019, 2020, and 2022). It also adds Streamable HTTP with Microsoft Entra ID on-behalf-of (`entra-obo`), Open Data Protocol (OData) Analytics, and MCP event streams. Read [Discussion #237](https://github.com/Tiberriver256/mcp-server-azure-devops/discussions/237) and [ROADMAP.md](./ROADMAP.md) for context and planned work.
 
-## Audience Routing
+## Documentation
 
-Select your role to open the canonical guide in one click.
+Choose your starting point below.
 
-| Audience | Primary Goal | Canonical Documentation |
+| Role | What You Can Do | Start Here |
 | --- | --- | --- |
-| `USER` | Run locally over stdio, sign in, and filter tools | [Authentication Guide](./docs/authentication.md), [Configuration Reference](./docs/configuration.md), [Environment Examples](./docs/examples/README.md) |
-| `OPS` | Self-host Streamable HTTP, Docker, proxies, webhooks, and `entra-obo` | [HTTP and Docker Runbook](./docs/deployment/http-and-docker.md), [Configuration Reference](./docs/configuration.md) |
-| `CONTRIB` | Build from source, add tools, run tests, and follow repository standards | [Contributing Guide](./CONTRIBUTING.md), [Testing Guide](./docs/testing/README.md), [Technical Writing Standards](./docs/standards/technical-writing-standards.md), [Roadmap](./ROADMAP.md) |
-| `AGENT-REPO` | Load build commands, test rules, and REST API invariants fast | [AGENTS.md](./AGENTS.md), [llms.txt](./llms.txt), [Technical Writing Standards](./docs/standards/technical-writing-standards.md) |
-| `AGENT-MCP` | Pick tools, pass valid arguments, and read resource URIs | [Tools Reference](./docs/tools/README.md), [Resource URIs](./docs/tools/resources.md) |
+| **MCP Users** | Run locally over stdio, sign in, and filter tools | [Authentication Guide](./docs/authentication.md), [Configuration Reference](./docs/configuration.md), [Environment Examples](./docs/examples/README.md) |
+| **Platform Operators** | Self-host Streamable HTTP, Docker, proxies, webhooks, and `entra-obo` | [HTTP and Docker Runbook](./docs/deployment/http-and-docker.md), [Configuration Reference](./docs/configuration.md) |
+| **Contributors** | Build from source, add tools, run tests, and follow repository standards | [Contributing Guide](./CONTRIBUTING.md), [Testing Guide](./docs/testing/README.md), [Technical Writing Standards](./docs/standards/technical-writing-standards.md), [Roadmap](./ROADMAP.md) |
+| **AI Coding Agents** | Load build commands, test rules, and REST API invariants fast | [AGENTS.md](./AGENTS.md), [llms.txt](./llms.txt), [Technical Writing Standards](./docs/standards/technical-writing-standards.md) |
+| **Tool Reference** | Pick tools, pass valid arguments, and read resource URIs | [Tools Reference](./docs/tools/README.md), [Resource URIs](./docs/tools/resources.md) |
 
 ## Prerequisites
 

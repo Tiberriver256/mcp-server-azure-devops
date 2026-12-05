@@ -1,6 +1,8 @@
 # Configuration Reference
 
-This reference document serves local Model Context Protocol (MCP) users (`USER`) and self-hosting operators (`OPS`). It lists every runtime environment variable, Microsoft Entra ID service principal variable, CLI flag, toolset preset, and on-premises API version setting supported by `@tiberriver256/mcp-server-azure-devops`.
+<!-- doc-meta: mode=reference, audience=USER, OPS -->
+
+Look up every runtime environment variable, Microsoft Entra ID service principal variable, and CLI flag for `@tiberriver256/mcp-server-azure-devops`. Also check toolset presets and on-premises Model Context Protocol (MCP) API version settings below.
 
 ## Configuration Precedence
 

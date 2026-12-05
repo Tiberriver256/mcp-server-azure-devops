@@ -1,6 +1,8 @@
 # AGENTS.md instructions for mcp-server-azure-devops
 
-This concise reference and pointer index is the single canonical entry point for repository coding agents working in `mcp-server-azure-devops`. Read the linked documents on demand instead of bulk-loading large history files.
+<!-- doc-meta: mode=reference, audience=AGENT-REPO -->
+
+Use this file as the single canonical entry point for repository coding agents working in `mcp-server-azure-devops`. Read linked documents on demand instead of bulk-loading large history files.
 
 ## Core Commands
 

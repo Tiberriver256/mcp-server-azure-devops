@@ -1,6 +1,8 @@
 # Technical Writing Standards for `mcp-server-azure-devops`
 
-This reference document defines the audience taxonomy, verified style authorities, 100 documentation rules, and 20-item evaluation rubric for the Model Context Protocol (MCP) server `mcp-server-azure-devops`. Contributors, maintainers, and AI coding agents MUST follow these standards when adding or updating repository documentation.
+<!-- doc-meta: mode=reference, audience=CONTRIB, AGENT-REPO -->
+
+These standards define the audience taxonomy, verified style authorities, 100 documentation rules, and 20-item evaluation rubric for the Model Context Protocol (MCP) server `mcp-server-azure-devops`. Contributors, maintainers, and AI coding agents MUST follow these standards when adding or updating repository documentation.
 
 ## Audiences and Routing
 
@@ -85,7 +87,7 @@ Applies to all audiences across every managed Markdown file.
 | `LANG-15` | MUST | All | `REVIEW-RUBRIC` | Keep explicit articles (`a`, `the`) and relative pronouns (`that`, `which`) so non-native readers and Large Language Models (LLMs) parse clauses one way. |
 | `LANG-16` | MUST | All | `REVIEW-RUBRIC` | Break up noun stacks longer than three words into clear prepositional phrases. |
 | `LANG-17` | MUST | All | `REVIEW-RUBRIC` | Expand acronyms on first use per page except universally known developer terms like `URL`, `HTTP`, `JSON`, and `CLI`. |
-| `LANG-18` | MUST | All | `REVIEW-RUBRIC` | State the primary Diátaxis mode and target audience in the opening two sentences of every core document. |
+| `LANG-18` | MUST | All | `CI-LINT` | Record the Diátaxis mode and audience tags in a hidden HTML comment (`<!-- doc-meta: mode=..., audience=... -->`) and keep visible prose free of internal tags and meta-openers. |
 | `LANG-19` | MUST | All | `CI-LINT` | Include exactly one `#` heading per file, never skip heading levels, and stop at `###` depth in managed docs. |
 | `LANG-20` | MUST | All | `CI-LINT` | Tag every fenced code block with an explicit language identifier such as `bash`, `json`, `ts`, `dotenv`, or `text`. |
 | `LANG-21` | MUST | All | `CI-LINK` | Use relative links for internal repository files instead of hardcoded GitHub `blob/main` URLs. |
@@ -102,7 +104,7 @@ Applies to `USER` and `OPS` documentation including [README.md](../../README.md)
 | --- | --- | --- | --- | --- |
 | `USER-01` | MUST | `USER`, `OPS` | `REVIEW-RUBRIC` | State on page one how this community server relates to Microsoft's official Azure DevOps MCP server and emphasize on-premises support. |
 | `USER-02` | MUST | `USER` | `CI-LINT` | Keep [README.md](../../README.md) at or under 250 lines and link out to deep reference and operator guides. |
-| `USER-03` | MUST | `USER`, `OPS`, `CONTRIB`, `AGENT-REPO` | `REVIEW-RUBRIC` | Route all five audiences from [README.md](../../README.md) to their canonical entry point in one click. |
+| `USER-03` | MUST | `USER`, `OPS`, `CONTRIB`, `AGENT-REPO` | `REVIEW-RUBRIC` | Route all five audiences from [README.md](../../README.md) to their canonical entry point in one click using plain role names. |
 | `USER-04` | MUST | `USER` | `CI-PARITY` | State the exact Node.js runtime requirement from `package.json` (`>=24.0.0`) and exact npm package name (`@tiberriver256/mcp-server-azure-devops`). |
 | `USER-05` | MUST | `USER` | `REVIEW-RUBRIC` | Separate Azure DevOps Services and Azure DevOps Server quickstart instructions at step one. |
 | `USER-06` | MUST | `USER` | `REVIEW-RUBRIC` | Provide copy-pasteable MCP client JSON snippets for Claude Desktop, Cursor, and VS Code using `npx -y @tiberriver256/mcp-server-azure-devops`. |

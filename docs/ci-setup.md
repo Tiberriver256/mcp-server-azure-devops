@@ -1,6 +1,8 @@
 # CI Workflow and Integration Secrets Setup
 
-This how-to guide and reference is for repository maintainers and contributors who configure GitHub Actions Continuous Integration (CI) and live Azure DevOps integration tests. It mirrors the live workflow definition in `.github/workflows/main.yml`.
+<!-- doc-meta: mode=how-to, audience=CONTRIB -->
+
+Configure GitHub Actions Continuous Integration (CI) and live Azure DevOps integration tests using the steps below. Every job and secret requirement mirrors `.github/workflows/main.yml`.
 
 ## CI Workflow Architecture
 

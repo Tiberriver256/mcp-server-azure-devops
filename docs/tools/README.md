@@ -1,6 +1,8 @@
 # Azure DevOps MCP Server Tools Reference
 
-This reference guide covers all Model Context Protocol (MCP) tools and resources in `mcp-server-azure-devops` for local users and runtime MCP client agents. The server registers **77 tools** across **13 toolsets** (**51 read-only** and **26 write**).
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **77 tools** across **13 toolsets** (**51 read-only** and **26 write**), plus `ado://` resources and events.
 
 Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 51 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
 

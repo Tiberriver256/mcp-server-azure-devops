@@ -1,6 +1,8 @@
 # Streamable HTTP and Docker Deployment Runbook
 
-This how-to and reference runbook serves self-hosting platform and security operators (`OPS`). Follow it to build, harden, expose, monitor, and troubleshoot `@tiberriver256/mcp-server-azure-devops` as a Model Context Protocol (MCP) server over Streamable HTTP and Docker.
+<!-- doc-meta: mode=how-to, audience=OPS -->
+
+Build, harden, expose, monitor, and troubleshoot `@tiberriver256/mcp-server-azure-devops` as a Model Context Protocol (MCP) server over Streamable HTTP and Docker.
 
 ## Container Deployment with Docker
 

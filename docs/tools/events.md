@@ -1,6 +1,8 @@
 # Events Tools and SEP-3415 Protocol
 
-This reference documents the two read-only tools in the `events` toolset and Model Context Protocol (MCP) SEP-3415 `io.modelcontextprotocol/events` handlers. It serves users, operators, and runtime MCP client agents. All event tools, event streams, and event resource feeds share one bounded in-memory `EventEngine` ring buffer.
+<!-- doc-meta: mode=reference, audience=USER, OPS, AGENT-MCP -->
+
+The `events` toolset exposes two read-only tools alongside Model Context Protocol (MCP) SEP-3415 `io.modelcontextprotocol/events` protocol handlers. All event tools, event streams, and event resource feeds share one bounded in-memory `EventEngine` ring buffer.
 
 ## Compatibility, Security, and Webhook Ingestion
 
