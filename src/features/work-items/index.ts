@@ -44,7 +44,8 @@ export const workItemsFeature: FeatureModule = {
   tools: [
     defineTool({
       name: 'list_work_items',
-      description: 'List work items in a project',
+      description:
+        'List work items in a project using WIQL or a saved query (use search_work_items for full-text search across projects)',
       schema: ListWorkItemsSchema,
       readOnly: true,
       handler: async (ctx, args) => {
@@ -125,7 +126,8 @@ export const workItemsFeature: FeatureModule = {
     }),
     defineTool({
       name: 'manage_work_item_link',
-      description: 'Add or remove links between work items',
+      description:
+        'Add, remove, or update relationship links between work items',
       schema: ManageWorkItemLinkSchema,
       readOnly: false,
       destructive: true,

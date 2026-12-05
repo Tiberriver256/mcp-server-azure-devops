@@ -36,7 +36,7 @@ export const pipelineNameField = z
   .optional()
   .describe(
     'Pipeline (build definition) name, as shown in the Azure DevOps UI. Alternative to pipelineId. ' +
-      'Prefix it with its folder path to disambiguate pipelines that share a name (e.g. "Backend/Deploy"; "/Deploy" for the root folder).',
+      'Prefix it with its folder path to disambiguate pipelines that share a name (for example, "Backend/Deploy" or "/Deploy" for the root folder).',
   );
 
 export const buildNumberField = z
@@ -45,8 +45,8 @@ export const buildNumberField = z
   .min(1)
   .optional()
   .describe(
-    'Build number / run name as shown in the Azure DevOps UI (e.g. "20240115.3"). Alternative to runId; ' +
-      'combine with pipelineName or pipelineId to make it unambiguous.',
+    'Build number or run name as shown in the Azure DevOps UI (for example, "20240115.3"). Alternative to runId. ' +
+      'Combine with pipelineName or pipelineId to make it unambiguous.',
   );
 
 /**

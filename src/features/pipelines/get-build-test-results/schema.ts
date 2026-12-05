@@ -58,13 +58,13 @@ export const GetBuildTestResultsSchema = z
       .int()
       .min(1)
       .optional()
-      .describe('Optional pipeline numeric ID; scopes buildNumber lookups'),
+      .describe('Optional pipeline numeric ID that scopes buildNumber lookups'),
     pipelineName: pipelineNameField,
     outcomes: z
       .union([z.literal('all'), z.array(TestOutcomeValueSchema).min(1)])
       .optional()
       .describe(
-        'Test outcome filter: array of TestOutcome names (e.g. ["Failed", "Aborted", "Timeout", "Error"], ["Passed"]), numeric outcome codes (0-14), or "all". Defaults to failure-focused outcomes: ["Failed", "Aborted", "Timeout", "Error"].',
+        `Test outcome filter: array of TestOutcome names (${TEST_OUTCOME_NAMES.map((name) => `"${name}"`).join(', ')}), numeric outcome codes (0-14), or "all". Defaults to failure-focused outcomes: ["Failed", "Aborted", "Timeout", "Error"].`,
       ),
     detailsToInclude: z
       .enum(RESULT_DETAILS_VALUES)

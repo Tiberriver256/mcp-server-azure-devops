@@ -34,7 +34,7 @@ export const DownloadPipelineArtifactSchema = z
       .min(1)
       .optional()
       .describe(
-        'Optional pipeline numeric ID; scopes buildNumber lookups and validates the run belongs to this pipeline',
+        'Optional pipeline numeric ID that scopes buildNumber lookups and validates the run belongs to this pipeline',
       ),
     pipelineName: pipelineNameField,
   })

@@ -5,7 +5,7 @@ const projectIdField = z
   .string()
   .optional()
   .describe(
-    'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT; required if unset)',
+    'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT and required if unset)',
   );
 
 const positiveIntId = z.number().int().positive();
@@ -59,7 +59,7 @@ export const CreateTestPlanSchema = z
       .min(1)
       .optional()
       .describe(
-        'Iteration path for the test plan (e.g., "MyProject\\\\Sprint 1"). Defaults to projectId when omitted (specify explicitly if projectId is a project GUID).',
+        'Iteration path for the test plan (for example, "MyProject\\\\Sprint 1"). Defaults to projectId when omitted (specify explicitly if projectId is a project GUID).',
       ),
     areaPath: z
       .string()
@@ -70,16 +70,16 @@ export const CreateTestPlanSchema = z
     description: z.string().optional().describe('Description of the test plan'),
     startDate: isoDateString
       .optional()
-      .describe('Start date in ISO 8601 format (e.g., "2026-06-01")'),
+      .describe('Start date in ISO 8601 format (for example, "2026-06-01")'),
     endDate: isoDateString
       .optional()
-      .describe('End date in ISO 8601 format (e.g., "2026-06-30")'),
+      .describe('End date in ISO 8601 format (for example, "2026-06-30")'),
     state: z
       .string()
       .trim()
       .min(1)
       .optional()
-      .describe('State of the test plan (e.g., "Active", "Inactive")'),
+      .describe('State of the test plan (for example, "Active" or "Inactive")'),
     ownerId: z
       .string()
       .trim()
@@ -199,7 +199,7 @@ export const ListSuiteTestCasesSchema = z.object({
     .array(z.string().trim().min(1))
     .optional()
     .describe(
-      'Optional work item fields to include (e.g., ["System.Title", "System.State", "Microsoft.VSTS.TCM.Steps"])',
+      'Optional work item fields to include (for example, ["System.Title", "System.State", "Microsoft.VSTS.TCM.Steps"])',
     ),
   expand: z
     .boolean()
@@ -211,7 +211,7 @@ export const ListSuiteTestCasesSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'Include test cases from child suites recursively (Azure DevOps Services / Server 7.1+)',
+      'Include test cases from child suites recursively (Azure DevOps Services REST API 7.1+ only)',
     ),
   continuationToken: z
     .string()

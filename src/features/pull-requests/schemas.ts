@@ -3,7 +3,7 @@ import { z } from 'zod';
 const defaultProjectDesc =
   'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)';
 const defaultOrgDesc =
-  'The ID or name of the organization (defaults to configured organization)';
+  'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)';
 
 /**
  * Schema for creating a pull request
@@ -19,10 +19,12 @@ export const CreatePullRequestSchema = z.object({
     .describe('The description of the pull request (markdown is supported)'),
   sourceRefName: z
     .string()
-    .describe('The source branch name (e.g., refs/heads/feature-branch)'),
+    .describe(
+      'The source branch name (for example, refs/heads/feature-branch)',
+    ),
   targetRefName: z
     .string()
-    .describe('The target branch name (e.g., refs/heads/main)'),
+    .describe('The target branch name (for example, refs/heads/main)'),
   reviewers: z
     .array(z.string())
     .optional()
@@ -64,7 +66,9 @@ export const ListPullRequestsSchema = z.object({
   status: z
     .enum(['all', 'active', 'completed', 'abandoned'])
     .optional()
-    .describe('Filter by pull request status'),
+    .describe(
+      'Filter by pull request status: "all", "active", "completed", or "abandoned"',
+    ),
   creatorId: z
     .string()
     .optional()
@@ -73,8 +77,14 @@ export const ListPullRequestsSchema = z.object({
     .string()
     .optional()
     .describe('Filter by reviewer ID (must be a UUID string)'),
-  sourceRefName: z.string().optional().describe('Filter by source branch name'),
-  targetRefName: z.string().optional().describe('Filter by target branch name'),
+  sourceRefName: z
+    .string()
+    .optional()
+    .describe('Filter by source branch ref name (format: refs/heads/<branch>)'),
+  targetRefName: z
+    .string()
+    .optional()
+    .describe('Filter by target branch ref name (format: refs/heads/<branch>)'),
   top: z
     .number()
     .default(10)
@@ -118,7 +128,7 @@ export const AddPullRequestCommentSchema = z
       .string()
       .optional()
       .describe(
-        'The ID or name of the repository (optional; derived from pullRequestId when omitted)',
+        'The ID or name of the repository (optional, derived from pullRequestId when omitted)',
       ),
     pullRequestId: z.number().describe('The ID of the pull request'),
     content: z.string().describe('The content of the comment in markdown'),
@@ -148,7 +158,7 @@ export const AddPullRequestCommentSchema = z
       .positive()
       .optional()
       .describe(
-        'The last line of the commented range (default: lineNumber; requires filePath and lineNumber). The thread covers the lines in full, so a suggestion replaces exactly these lines',
+        'The last line of the commented range (defaults to lineNumber and requires filePath and lineNumber). The thread covers the lines in full, so a suggestion replaces exactly these lines',
       ),
     status: z
       .enum([
@@ -161,7 +171,9 @@ export const AddPullRequestCommentSchema = z
         'unknown',
       ])
       .optional()
-      .describe('The status to set for a new thread'),
+      .describe(
+        'The status to set for a new thread: "active", "fixed", "wontFix", "closed", "pending", "byDesign", or "unknown"',
+      ),
   })
   .superRefine((data, ctx) => {
     // If we're creating a new thread (no threadId), status is required
@@ -209,7 +221,9 @@ export const UpdatePullRequestSchema = z.object({
   status: z
     .enum(['active', 'abandoned', 'completed'])
     .optional()
-    .describe('The updated status of the pull request'),
+    .describe(
+      'The updated status of the pull request: "active", "abandoned", or "completed"',
+    ),
   isDraft: z
     .boolean()
     .optional()
@@ -289,7 +303,7 @@ export const UpdatePullRequestThreadStatusSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the repository (optional; derived from pullRequestId when omitted)',
+      'The ID or name of the repository (optional, derived from pullRequestId when omitted)',
     ),
   pullRequestId: z.number().describe('The ID of the pull request'),
   threadId: z.number().describe('The ID of the thread to update'),
@@ -303,7 +317,9 @@ export const UpdatePullRequestThreadStatusSchema = z.object({
       'byDesign',
       'unknown',
     ])
-    .describe('The status to set on the thread'),
+    .describe(
+      'The status to set on the thread: "active", "fixed", "wontFix", "closed", "pending", "byDesign", or "unknown"',
+    ),
 });
 
 /**
@@ -315,13 +331,13 @@ export const MergePullRequestSchema = z
       .string()
       .optional()
       .describe(
-        'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT; derived from pullRequestId when omitted and no default project is configured)',
+        'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT, or derived from pullRequestId when omitted and no default project is configured)',
       ),
     repositoryId: z
       .string()
       .optional()
       .describe(
-        'The ID or name of the repository (optional; derived from pullRequestId when omitted)',
+        'The ID or name of the repository (optional, derived from pullRequestId when omitted)',
       ),
     pullRequestId: z
       .number()
@@ -332,7 +348,7 @@ export const MergePullRequestSchema = z
       .enum(['noFastForward', 'squash', 'rebase', 'rebaseMerge'])
       .optional()
       .describe(
-        'Merge strategy: noFastForward (standard merge commit), squash, rebase, or rebaseMerge (optional; defaults to repository policy when omitted)',
+        'Merge strategy: noFastForward (standard merge commit), squash, rebase, or rebaseMerge (optional, defaults to repository policy when omitted)',
       ),
     deleteSourceBranch: z
       .boolean()
@@ -370,7 +386,7 @@ export const MergePullRequestSchema = z
       .array(z.number().int().positive())
       .optional()
       .describe(
-        'Optional policy configuration IDs that auto-complete should not wait for (requires autoComplete: true; only applies to optional policies)',
+        'Optional policy configuration IDs that auto-complete should not wait for (requires autoComplete: true and applies only to optional policies)',
       ),
     lastMergeSourceCommitId: z
       .string()
@@ -378,7 +394,7 @@ export const MergePullRequestSchema = z
       .min(1)
       .optional()
       .describe(
-        'Optional expected source head commit SHA for optimistic concurrency; if omitted during immediate completion, fetched automatically from the pull request',
+        'Optional expected source head commit SHA for optimistic concurrency. When omitted during immediate completion, the server fetches it from the pull request.',
       ),
   })
   .superRefine((data, ctx) => {
@@ -416,14 +432,14 @@ export const VotePullRequestSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT; derived from pullRequestId when omitted and no default project is configured)',
+      'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT, or derived from pullRequestId when omitted and no default project is configured)',
     ),
   organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z
     .string()
     .optional()
     .describe(
-      'The ID or name of the repository (optional; derived from pullRequestId when omitted)',
+      'The ID or name of the repository (optional, derived from pullRequestId when omitted)',
     ),
   pullRequestId: z
     .number()
@@ -454,13 +470,13 @@ export const VotePullRequestSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      'Reviewer GUID, email, uniqueName, or display name (optional; defaults to the authenticated caller)',
+      'Reviewer GUID, email, uniqueName, or display name (optional, defaults to the authenticated caller)',
     ),
   isRequired: z
     .boolean()
     .optional()
     .describe(
-      'Whether the reviewer is required (optional; preserves existing required status when omitted)',
+      'Whether the reviewer is required (optional, preserves existing required status when omitted)',
     ),
   isReapprove: z
     .boolean()
@@ -515,14 +531,14 @@ export const ManagePullRequestReviewersSchema = z
       .string()
       .optional()
       .describe(
-        'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT; derived from pullRequestId when omitted and no default project is configured)',
+        'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT, or derived from pullRequestId when omitted and no default project is configured)',
       ),
     organizationId: z.string().optional().describe(defaultOrgDesc),
     repositoryId: z
       .string()
       .optional()
       .describe(
-        'The ID or name of the repository (optional; derived from pullRequestId when omitted)',
+        'The ID or name of the repository (optional, derived from pullRequestId when omitted)',
       ),
     pullRequestId: z
       .number()
@@ -531,7 +547,9 @@ export const ManagePullRequestReviewersSchema = z
       .describe('The ID of the pull request'),
     action: z
       .enum(['list', 'add', 'update', 'remove'])
-      .describe('Action to perform on pull request reviewers'),
+      .describe(
+        'Action to perform on pull request reviewers: "list", "add", "update", or "remove"',
+      ),
     reviewers: z
       .array(ReviewerEntrySchema)
       .optional()

@@ -14,6 +14,7 @@ export default defineConfig({
     'dist/**/*',
     'project-management/**/*',
     '.pi/**/*',
+    '.bb/**/*',
   ],
   rules: {
     ...cloudflare.rules,

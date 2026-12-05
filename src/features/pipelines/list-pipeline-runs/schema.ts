@@ -33,7 +33,9 @@ export const ListPipelineRunsSchema = z
     branch: z
       .string()
       .optional()
-      .describe('Branch to filter by (e.g., "main" or "refs/heads/main")'),
+      .describe(
+        'Branch to filter by (for example, "main" or "refs/heads/main")',
+      ),
     state: z
       .enum([
         'notStarted',
@@ -43,11 +45,15 @@ export const ListPipelineRunsSchema = z
         'postponed',
       ])
       .optional()
-      .describe('Filter by current run state'),
+      .describe(
+        'Filter by current run state: "notStarted", "inProgress", "completed", "cancelling", or "postponed"',
+      ),
     result: z
       .enum(['succeeded', 'partiallySucceeded', 'failed', 'canceled', 'none'])
       .optional()
-      .describe('Filter by final run result'),
+      .describe(
+        'Filter by final run result: "succeeded", "partiallySucceeded", "failed", "canceled", or "none"',
+      ),
     createdFrom: z
       .string()
       .datetime()
@@ -61,6 +67,8 @@ export const ListPipelineRunsSchema = z
     orderBy: z
       .enum(['createdDate desc', 'createdDate asc'])
       .default('createdDate desc')
-      .describe('Sort order for run creation date'),
+      .describe(
+        'Sort order for run creation date: "createdDate desc" or "createdDate asc"',
+      ),
   })
   .superRefine(refinePipelineReference);

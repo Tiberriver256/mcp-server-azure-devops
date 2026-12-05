@@ -46,7 +46,7 @@ export const analyticsTools: readonly RegisteredTool[] = [
   defineTool({
     name: 'get_analytics_schema',
     description:
-      'Inspect Azure DevOps Analytics OData $metadata schema to list available entity sets or inspect exact properties, Custom_* fields, and navigation properties of a chosen entity set (supports Cloud and on-prem Server).',
+      'Inspect Azure DevOps Analytics OData $metadata schema to list available entity sets or inspect exact properties, Custom_* fields, and navigation properties of a chosen entity set (supports Azure DevOps Services and Azure DevOps Server).',
     schema: GetAnalyticsSchemaSchema,
     readOnly: true,
     handler: (ctx, args) => getAnalyticsSchema(ctx, args),
@@ -54,7 +54,7 @@ export const analyticsTools: readonly RegisteredTool[] = [
   defineTool({
     name: 'query_analytics',
     description:
-      'Execute guarded read-only Azure DevOps Analytics OData v4 queries and $apply aggregations across Work Tracking, Pipelines, and Test entities (supports Cloud and on-prem Server). IMPORTANT CAVEATS: (1) Analytics has no area-path-level security — users with View analytics permission see work items across all area paths in the project; (2) Analytics data has eventual consistency lag (seconds to minutes behind real-time state) — use REST APIs for real-time checks and OData Analytics for historical trends and aggregations.',
+      'Execute guarded read-only Azure DevOps Analytics OData v4 queries and $apply aggregations across Work Tracking, Pipelines, and Test entities (supports Azure DevOps Services and Azure DevOps Server). IMPORTANT CAVEATS: (1) Analytics has no area-path-level security, so users with View analytics permission see work items across all area paths in the project. (2) Analytics data has eventual consistency lag (seconds to minutes behind real-time state). Use REST APIs for real-time checks and OData Analytics for historical trends and aggregations.',
     schema: QueryAnalyticsSchema,
     readOnly: true,
     handler: (ctx, args) => queryAnalytics(ctx, args),

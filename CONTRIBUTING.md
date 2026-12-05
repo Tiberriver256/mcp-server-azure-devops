@@ -1,57 +1,79 @@
 # Contributing to Azure DevOps MCP Server
 
-We love your input! We want to make contributing to Azure DevOps MCP Server as easy and transparent as possible, whether it's:
-
-- Reporting a bug
-- Discussing the current state of the code
-- Submitting a fix
-- Proposing new features
-- Becoming a maintainer
+This how-to guide and contributor reference is for TypeScript contributors and maintainers who extend, test, or release the Model Context Protocol (MCP) server `mcp-server-azure-devops`. Follow these conventions to keep tools, tests, and documentation synchronized with the codebase.
 
 ## Prerequisites
 
-- **Node.js `>=24.0.0`** (tested on Node 24/26 LTS; uses native TypeScript execution, `node:test` + V8 coverage, `node --watch`, `fetch`, `process.loadEnvFile`, `path.posix.matchesGlob`, and `zlib`)
-- **npm**
+- **Node.js `>=24.0.0`**: Tested on Node 24 and Node 26 Long-Term Support (LTS). The project uses native TypeScript execution, `node:test`, V8 coverage, `node --watch`, `fetch`, `process.loadEnvFile`, `path.posix.matchesGlob`, and `zlib`.
+- **npm**: Matches the version bundled with Node.js 24 or later.
 
-## Development Process
+## Local Setup
 
-We use GitHub to host code, track issues and feature requests, and accept pull requests.
+Clone the repository and install dependencies before running the server locally.
 
-## Pull Requests
+```bash
+npm ci
+```
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (see Commit Message Guidelines below)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+Configure a local `.env` file using one of two methods:
 
-## Development Practices
+- Copy `.env.example` to `.env` and fill in your Azure DevOps settings:
 
-This project follows Test-Driven Development practices. Each new feature or bug fix should:
+```bash
+cp .env.example .env
+```
 
-1. Begin with a failing test (unit, property-based, or differential as appropriate)
-2. Implement the minimal clean code to make the test pass
-3. Refactor while keeping tests, linting, and type-checking green
+- Run the interactive Azure CLI helper script to generate `.env` for Azure DevOps Services:
+
+```bash
+./setup_env.sh
+```
+
+Run the compiled server to match the published package, or start watch mode during active development:
+
+```bash
+npm run build
+npm start
+```
+
+```bash
+npm run dev
+```
+
+To inspect tools interactively with MCP Inspector, run:
+
+```bash
+npm run inspector
+```
 
 ## Project Structure
 
-The server is organized into declarative feature modules backed by deep shared seams:
+The server combines declarative feature modules with deep shared infrastructure modules:
 
-```
+```text
 src/
- ├── index.ts          # CLI entry point, env loading, stdio transport
- ├── server.ts         # MCP Server setup, tool filtering, O(1) dispatch, resources
+ ├── index.ts              # CLI entry point, env loading, stdio and HTTP startup
+ ├── server.ts             # MCP Server setup, tool filtering, O(1) dispatch, resources, events
+ ├── transport/            # Streamable HTTP transport, security headers, trusted proxies, Microsoft Entra ID OBO
  ├── shared/
- │   ├── auth/         # Lazy-loaded auth providers & refreshable bearer handler
- │   ├── config/       # Env loading, version, tool filtering
- │   ├── enums/        # Prototype-safe bidirectional enum mappers
- │   ├── errors/       # Typed AzureDevOpsError hierarchy & secret redaction
- │   ├── http/         # Zero-dependency native fetch HttpClient
- │   ├── registry/     # Declarative defineTool() & FeatureModule contract
- │   ├── resources/    # ado:// resource URI parser & builder
- │   ├── session/      # Single cached AzureDevOpsSession (ToolContext)
- │   └── utils/        # Streams, bounded concurrency, globs, ZIP reader, JSON Schema
+ │   ├── auth/             # Lazy-loaded auth providers, Microsoft Entra ID JWT validation, Microsoft Entra ID OBO exchange
+ │   ├── azure-devops-url.ts # Cloud and Azure DevOps Server URL normalization
+ │   ├── config/           # Env loading, CLI option parsing, version, tool filtering
+ │   ├── enums/            # Prototype-safe bidirectional enum mappers
+ │   ├── errors/           # Typed AzureDevOpsError hierarchy and secret redaction
+ │   ├── events/           # SEP-3415 event engine, ring buffer, polling watcher, webhook normalizer
+ │   ├── http/             # Zero-dependency native fetch HttpClient
+ │   ├── logging.ts        # Stdio-safe stderr logger
+ │   ├── registry/         # Declarative defineTool() and FeatureModule contract
+ │   ├── resources/        # ado:// resource URI parser and builder
+ │   ├── security/         # Spotlighting untrusted-data wrapper
+ │   ├── session/          # Cached AzureDevOpsSession (ToolContext) and identity resolver
+ │   ├── test/             # Shared test helpers, JWT builders, and ZIP fixtures
+ │   ├── types/            # Shared config and MCP tool definition types
+ │   └── utils/            # Streams, bounded concurrency, globs, git diffs, ZIP reader, JSON Schema
  └── features/
+     ├── analytics/
+     ├── events/
      ├── organizations/
      ├── pipelines/
      ├── projects/
@@ -61,151 +83,120 @@ src/
      ├── test-plans/
      ├── users/
      ├── wikis/
+     ├── work/
      └── work-items/
 ```
 
-Each feature module exports a `FeatureModule` (`{ toolset, tools }`) whose tools are declared with `defineTool({ name, description, schema, readOnly, handler })`. Every handler receives the shared `ToolContext` session (`ctx.getWebApi()`, `ctx.requestAzureDevOps()`, `ctx.resolveProjectId()`, `ctx.config`, etc.).
+## TypeScript 7 and Node 24 Conventions
 
-### Adding a New Tool or Feature
+Follow these language and runtime rules across all code under `src/` and `tests/`:
 
-When adding a tool to an existing feature module:
+- **Native erasable TypeScript**: `tsconfig.json` enforces `erasableSyntaxOnly: true` for native Node 24 execution. Use `as const` objects instead of TypeScript `enum`, and avoid parameter properties or namespaces.
+- **Explicit relative imports**: Always include `.ts` or `/index.ts` extensions on relative imports. Never use `@/` path aliases.
+- **Software Development Kit (SDK) subpath imports**: Include explicit `.js` extensions on deep subpaths from `azure-devops-node-api` and `typed-rest-client`.
+- **Stdio safety**: Never call `console.log`, `console.warn`, or `console.error` in `src/`. Oxlint enforces `no-console` on `src/` because stdout carries MCP JSON-RPC frames. Write structured logs through `src/shared/logging.ts`.
 
-1. Add the Zod input schema to the feature's `schemas.ts`
-2. Implement the core logic in `src/features/<toolset>/<tool-name>/feature.ts`
-3. Register the tool in the feature's `index.ts` using `defineTool(...)` with an explicit `readOnly: true | false`
-4. Add focused `node:test` + `node:assert/strict` tests (`*.spec.unit.ts`, and `*.spec.prop.ts` / `*.spec.diff.ts` for pure parsers, validators, or algorithms)
-5. Update `README.md` and `docs/tools/` to document the tool
+## Adding a New Tool or Feature
 
-When adding a brand-new toolset, also add its name to `TOOLSET_NAMES` in `src/shared/config/tool-filter.ts` and register the module in `src/server.ts`.
+Each feature module exports a `FeatureModule` (`{ toolset, tools }`) that registers its tools with `defineTool()`. Every handler receives the shared `ToolContext` session (`ctx.getWebApi()`, `ctx.requestAzureDevOps()`, `ctx.resolveProjectId()`, and `ctx.config`).
 
-Use explicit `.ts` / `/index.ts` relative imports (no `@/` path aliases), explicit `.js` extensions on `azure-devops-node-api` / `typed-rest-client` deep subpaths, and `as const` objects instead of TypeScript `enum` (`erasableSyntaxOnly: true` for native Node TypeScript execution).
+Write tools (`readOnly: false`) MUST explicitly declare both `destructive` and `idempotent` booleans so `ToolAnnotations` stay accurate. Read-only tools (`readOnly: true`) automatically set `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`.
 
-## Local Setup (run the server from source)
+Follow these steps to add a tool to an existing feature module:
+
+1. Add the Zod input schema to `src/features/<toolset>/schemas.ts`.
+2. Implement the core logic in `src/features/<toolset>/<tool-name>/feature.ts`.
+3. Register the tool in `src/features/<toolset>/index.ts` with `defineTool()`.
+4. Add co-located `node:test` suites (`*.spec.unit.ts`, plus `*.spec.prop.ts` or `*.spec.diff.ts` for pure logic).
+5. Update [docs/tools/README.md](docs/tools/README.md) and the matching toolset page under `docs/tools/`.
+6. Run `npm run docs:check` and the offline verification scripts before opening a pull request.
+
+When you add a brand-new toolset, add it to both `TOOLSET_NAMES` and `TOOLSET_ALIASES` in `src/shared/config/tool-filter.ts`. Also register the `FeatureModule` and registry entries in `src/server.ts`, and map `docs/tools/<toolset>.md` in `TOOLSET_DOC_FILES` inside `tests/docs/docs-integrity.spec.ts`.
+
+## npm Scripts Reference
+
+All contributor scripts run with Node.js `>=24.0.0` and zero third-party test runners:
+
+| Script | Purpose |
+| --- | --- |
+| `npm run build` | Clean `dist/` and compile TypeScript 7 output to `dist/`. |
+| `npm run typecheck` | Type-check `src/` via `tsconfig.json` and all test suites via `tsconfig.test.json`. |
+| `npm run typecheck:tests` | Type-check test suites only (`tsconfig.test.json`). |
+| `npm run lint` | Run type-aware Oxlint across the repository (`oxlint.config.mts`). |
+| `npm run lint:fix` | Auto-fix safe Oxlint issues. |
+| `npm run format` | Format TypeScript files in `src/` and `tests/` with `oxfmt`. |
+| `npm run format:check` | Verify TypeScript formatting without writing changes. |
+| `npm test` | Alias for `npm run test:unit` (offline unit, property, and differential suites). |
+| `npm run test:unit` | Run `src/**/*.spec.{unit,prop,diff}.ts` using `node:test`. |
+| `npm run test:coverage` | Run offline suites with V8 coverage thresholds (lines >=70%, branches >=50%, functions >=60%). |
+| `npm run test:prop` | Run `fast-check` property-based suites only (`*.spec.prop.ts`). |
+| `npm run test:diff` | Run differential oracle suites only (`*.spec.diff.ts`). |
+| `npm run test:matrix` | Run the offline Azure DevOps Server 2019, 2020, 2022, and Services matrix tests. |
+| `npm run test:e2e:offline` | Run the offline multi-tier end-to-end (E2E) suite against the mock Azure DevOps harness. |
+| `npm run test:watch` | Run offline unit, property, and differential suites in watch mode. |
+| `npm run test:int` | Run live integration suites against a real Azure DevOps instance configured in `.env`. |
+| `npm run test:e2e` | Run the live stdio E2E test against a real Azure DevOps instance configured in `.env`. |
+| `npm run docs:check` | Verify tool parity, configuration parity, relative links, and prose rules in managed docs. |
+| `npm run dev` | Run `src/index.ts` directly with native Node TypeScript watch mode. |
+| `npm start` | Run the compiled server from `dist/index.js`. |
+| `npm run inspector` | Build the server and launch MCP Inspector against `dist/index.js`. |
+| `npm run commit` | Launch the interactive Conventional Commits prompt (`@commitlint/prompt-cli`). |
+
+## Testing and Quality Standards
+
+This project follows Test-Driven Development and the Testing Trophy with property-based and differential suites. Read [docs/testing/README.md](docs/testing/README.md) for layer guidelines, file naming conventions, and live test setup.
+
+Run these offline commands before submitting a pull request:
 
 ```bash
-npm ci
-cp .env.example .env   # then edit values
-
-# option A: run compiled output (matches what gets published)
+npm run format:check
+npm run lint
 npm run build
-npm start
-
-# option B: dev mode (auto-reload)
-npm run dev
+npm run typecheck
+npm run test:coverage
+npm run test:matrix
+npm run test:e2e:offline
+npm run docs:check
 ```
 
-## Testing & Quality Checks
+When you update documentation, follow [docs/standards/technical-writing-standards.md](docs/standards/technical-writing-standards.md). For Continuous Integration (CI) workflow jobs and secrets setup, see [docs/ci-setup.md](docs/ci-setup.md).
 
-### Offline Verification (no Azure DevOps credentials required)
+## Pull Request and Commit Workflow
 
-```bash
-npm run test:unit      # Runs unit, property-based, and differential tests via node:test (alias: npm test)
-npm run test:coverage  # Runs offline suites with native V8 coverage (lines >=70%, branches >=50%, functions >=60%)
-npm run test:prop      # Runs fast-check property-based suites only (*.spec.prop.ts)
-npm run test:diff      # Runs differential oracle suites only (*.spec.diff.ts)
-npm run test:watch     # Runs offline suites in watch mode (node --test --watch)
-npm run typecheck      # Type-checks src/ and all test suites (tsconfig.test.json) with TypeScript 7
-npm run lint           # Runs Oxlint (type-aware)
-npm run format:check   # Checks formatting with oxfmt
-npm run build          # Cleans dist/ and compiles TypeScript to dist/
-```
-
-### Integration & E2E Tests
-
-Integration and E2E tests require a connection to a real Azure DevOps instance:
-
-1. Configure `.env` with valid Azure DevOps credentials:
-
-   ```
-   AZURE_DEVOPS_ORG_URL=https://dev.azure.com/your-organization
-   AZURE_DEVOPS_AUTH_METHOD=pat
-   AZURE_DEVOPS_PAT=your-personal-access-token
-   AZURE_DEVOPS_DEFAULT_PROJECT=your-project-name
-   ```
-
-2. Run the integration or E2E suites:
-
-   ```bash
-   npm run test:int
-   npm run test:e2e
-   ```
-
-For details on our testing strategy (including property-based and differential testing), see [docs/testing/README.md](docs/testing/README.md). For CI secrets setup, see [docs/ci-setup.md](docs/ci-setup.md).
-
-## Commit Message Guidelines
-
-We follow the [Conventional Commits](https://www.conventionalcommits.org/) specification for our commit messages. This leads to more readable messages that are easy to follow when looking through the project history and enables automatic versioning and changelog generation.
+1. Fork the repository and create a feature branch (`git checkout -b feat/my-change`).
+2. Write a failing test first, implement the minimal fix, and refactor while keeping checks green.
+3. Update relevant documentation in the same pull request whenever code changes tools, flags, or environment variables.
+4. Commit changes using Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
+5. Push your branch and open a pull request against `main`.
 
 ### Commit Message Format
 
-Each commit message consists of a **header**, a **body**, and a **footer**. The header has a special format that includes a **type**, a **scope**, and a **subject**:
+Use the [Conventional Commits](https://www.conventionalcommits.org/) specification enforced by `commitlint.config.js` and Husky `commit-msg` hooks:
 
-```
+```text
 <type>(<scope>): <subject>
-<BLANK LINE>
+
 <body>
-<BLANK LINE>
+
 <footer>
 ```
 
-The **header** is mandatory, while the **scope** of the header is optional.
+Write the subject in imperative present tense with a lowercase first letter and no trailing period. For breaking changes, start a footer line with `BREAKING CHANGE: ` or append `!` after the type.
 
-### Type
-
-Must be one of the following:
-
-- **feat**: A new feature
-- **fix**: A bug fix
-- **docs**: Documentation only changes
-- **style**: Changes that do not affect the meaning of the code (white-space, formatting, etc)
-- **refactor**: A code change that neither fixes a bug nor adds a feature
-- **perf**: A code change that improves performance
-- **test**: Adding missing tests or correcting existing tests
-- **build**: Changes that affect the build system or external dependencies
-- **ci**: Changes to our CI configuration files and scripts
-- **chore**: Other changes that don't modify src or test files
-
-### Subject
-
-The subject contains a succinct description of the change:
-
-- Use the imperative, present tense: "change" not "changed" nor "changes"
-- Don't capitalize the first letter
-- No period (.) at the end
-
-### Body
-
-The body should include the motivation for the change and contrast this with previous behavior.
-
-### Footer
-
-The footer should contain any information about **Breaking Changes** and is also the place to reference GitHub issues that this commit closes.
-
-Breaking Changes should start with the word `BREAKING CHANGE:` with a space or two newlines. The rest of the commit message is then used for this.
-
-### Using the Interactive Tool
-
-To simplify the process of creating correctly formatted commit messages, run:
-
-```bash
-npm run commit
-```
-
-This starts the interactive [`@commitlint/prompt-cli`](https://commitlint.js.org/reference/prompt.html) prompt, driven by the repo's `commitlint.config.js`, and then runs `git commit` with the generated message (stage your changes first). The `commit-msg` hook also validates every commit with commitlint.
+Run `npm run commit` after staging files to use the guided commit prompt.
 
 ## Release Process
 
-This project uses [Conventional Commits](https://www.conventionalcommits.org/) and [Release Please](https://github.com/googleapis/release-please) to automate semantic versioning, changelog generation, GitHub Releases, and npm publishing via Trusted Publishers (OIDC).
+This repository uses [Release Please](https://github.com/googleapis/release-please) (configured in `.github/release-please-config.json`) and npm Trusted Publishers via OpenID Connect (OIDC) for automated releases:
 
-1. Release Please analyzes commit messages pushed to `main`
-2. If releasable changes are detected, it creates or updates a Release PR:
-   - `feat:` commits trigger a minor version bump
-   - `fix:` commits trigger a patch version bump
-   - `feat!:` or `fix!:` commits with breaking changes trigger a major version bump
-3. Merging the Release PR updates `package.json` and `CHANGELOG.md`, tags the release, and publishes to npm.
+1. Push Conventional Commits to `main`.
+2. Wait for Release Please to open or update the release pull request.
+3. Merge the release pull request to update `package.json` and `CHANGELOG.md`, create a tag, and publish to npm.
 
-If you encounter issues with the release process (e.g., failed npm publish, need to re-release), see the [Release Troubleshooting Guide](docs/release-troubleshooting.md).
+Before `1.0.0`, `fix:` and `feat:` commits bump patch, while `!` bumps minor. Starting at `1.0.0`, `feat:` bumps minor and `!` bumps major.
+
+If a release or npm publish fails, follow [docs/release-troubleshooting.md](docs/release-troubleshooting.md).
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the project's license.
+By contributing, you agree that your contributions are licensed under the project MIT license.

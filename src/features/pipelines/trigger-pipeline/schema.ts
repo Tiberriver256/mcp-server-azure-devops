@@ -31,7 +31,7 @@ export const TriggerPipelineSchema = z
       .string()
       .optional()
       .describe(
-        'The branch to run the pipeline on (e.g., "main", "feature/my-branch"). If left empty, the default branch will be used',
+        'The branch to run the pipeline on (for example, "main" or "feature/my-branch"). Defaults to the repository default branch when omitted.',
       ),
     // Variables to pass to the pipeline run
     variables: z

@@ -1,153 +1,131 @@
 # Release Troubleshooting Guide
 
-This guide helps you resolve common issues with the release-please automation and npm publishing.
-
-## Table of Contents
-
-- [Understanding the Release Process](#understanding-the-release-process)
-- [Common Issues](#common-issues)
-  - [Failed npm Publish](#failed-npm-publish)
-  - [Release Already Exists](#release-already-exists)
-  - [Manual Release Needed](#manual-release-needed)
-- [Solutions](#solutions)
-  - [Re-publishing an Existing Release](#re-publishing-an-existing-release)
-  - [Force a New Release](#force-a-new-release)
+This how-to runbook is for repository maintainers who operate the automated Release Please and npm publishing workflow. It reflects the current workflow configuration in `.github/workflows/release-please.yml`.
 
 ## Understanding the Release Process
 
-The release process uses [release-please](https://github.com/googleapis/release-please) to automate releases:
+The repository uses [Release Please](https://github.com/googleapis/release-please) and npm Trusted Publishers via OpenID Connect (OIDC) to automate versioning and publishing:
 
-1. **Automated PR Creation**: When commits are pushed to `main`, release-please analyzes conventional commits and creates/updates a release PR
-2. **Release Creation**: When the release PR is merged, release-please:
-   - Creates a GitHub release with the new version tag
-   - Updates `CHANGELOG.md`, `package.json`, and `.github/release-please-manifest.json`
-3. **npm Publishing**: After a release is created, the workflow automatically:
-   - Checks out the tagged version
-   - Installs dependencies
-   - Builds the package
-   - Publishes to npm using [NPM Trusted Publishers](https://docs.npmjs.com/generating-provenance-statements) with provenance (no NPM_TOKEN needed)
+1. Push Conventional Commits to `main` (Release Please ignores changes under `.agents/**` and `skills-lock.json`).
+2. Wait for Release Please to open or update a release pull request using `RELEASE_PAT` or fallback `GITHUB_TOKEN`.
+3. Merge the release pull request to update version files, create the GitHub release tag, and publish to npm.
 
-## Common Issues
+Merging updates `CHANGELOG.md`, `package.json`, and `.github/release-please-manifest.json`, creates a tag such as `mcp-server-azure-devops-v0.2.1`, and publishes with npm provenance.
+
+## Troubleshooting Common Issues
 
 ### Failed npm Publish
 
-**Symptom**: GitHub release exists, but the package is not on npm.
+- **Symptom**: A GitHub release and tag exist (for example `mcp-server-azure-devops-v0.2.1`), but the package version is missing on npm.
+- **Cause**: The `npm publish --provenance --access public` step failed due to an OIDC authentication error, npm outage, or workflow permission issue.
+- **Verify**: Check whether the version exists on the npm registry:
 
-**Cause**: The npm publish step failed (e.g., OIDC authentication error, network issue, npm downtime, or GitHub Actions permissions issue).
-
-**How to verify**:
 ```bash
-# Check if version exists on npm
-npm view @tiberriver256/mcp-server-azure-devops@0.1.44
-
-# Check latest version
+npm view @tiberriver256/mcp-server-azure-devops@0.2.1
 npm view @tiberriver256/mcp-server-azure-devops version
 ```
 
-**Solution**: [Re-publish the existing release](#re-publishing-an-existing-release)
+- **Fix**: Follow [Re-publish an Existing Release](#re-publish-an-existing-release) to trigger the `manual-publish` job for that exact tag.
 
-### Release Already Exists
+### Release Already Exists and Release Please Skips Publish Steps
 
-**Symptom**: Trying to re-run the workflow, but all publish steps are skipped.
+- **Symptom**: Re-running the workflow on `main` succeeds, but `release_created` stays false and npm publish steps skip.
+- **Cause**: `.github/release-please-manifest.json` already matches the version in `package.json`, so Release Please treats that version as published.
+- **Verify**: Compare the manifest version with `package.json` and the npm registry:
 
-**Cause**: Release-please tracks state via the manifest file (`.github/release-please-manifest.json`). If the version in the manifest matches `package.json`, it considers the release complete and doesn't set `release_created=true`.
-
-**Solution**: [Re-publish the existing release](#re-publishing-an-existing-release) or [Force a new release](#force-a-new-release)
-
-### Manual Release Needed
-
-**Symptom**: Need to publish a hotfix or re-release immediately.
-
-**Solution**: [Re-publish the existing release](#re-publishing-an-existing-release)
-
-## Solutions
-
-### Re-publishing an Existing Release
-
-Use this when a GitHub release exists but npm publish failed. This will publish the existing tagged version to npm without creating a new release.
-
-**Steps**:
-
-1. Go to the [Actions tab](https://github.com/Tiberriver256/mcp-server-azure-devops/actions/workflows/release-please.yml) in GitHub
-2. Click "Run workflow" dropdown (you'll see this on the right side)
-3. Enter the **full git tag** in the "tag" field (e.g., `mcp-server-azure-devops-v0.1.44`)
-   - Find tags on the [releases page](https://github.com/Tiberriver256/mcp-server-azure-devops/releases) or [tags page](https://github.com/Tiberriver256/mcp-server-azure-devops/tags)
-4. Click "Run workflow"
-
-**What this does**:
-- Checks out the exact code from that tag
-- Builds the package
-- Publishes to npm
-- Does NOT create a new GitHub release
-- Does NOT modify version files or CHANGELOG
-
-**Example**:
+```bash
+cat .github/release-please-manifest.json
+npm view @tiberriver256/mcp-server-azure-devops version
 ```
-Tag: mcp-server-azure-devops-v0.1.44
+
+- **Fix**: Use [Re-publish an Existing Release](#re-publish-an-existing-release) if the tag is missing on npm, or use [Force a New Release](#force-a-new-release) to publish a new version.
+
+### Release Pull Request Workflows Require Manual Approval
+
+- **Symptom**: Release Please opens a release pull request, but GitHub Actions Continuous Integration (CI) workflows do not start automatically.
+- **Cause**: `RELEASE_PAT` is missing or lacks push permissions, so the workflow fell back to `GITHUB_TOKEN` and logged a warning.
+- **Verify**: Inspect the **Select Release Please token** step logs in the latest `Release Please` workflow run:
+
+```bash
+gh run list --workflow=release-please.yml --limit 5
+gh run view <RUN_ID> --log | grep -i -A 10 "Select Release Please token"
+```
+
+- **Fix**: Refresh `RELEASE_PAT` with repository push permissions or close and reopen the release pull request to trigger CI.
+
+## Recovery Procedures
+
+### Re-publish an Existing Release
+
+Use this procedure when a release tag already exists on GitHub. The `manual-publish` job checks out that tag and publishes it without creating a release or editing version files.
+
+1. Open the [Release Please workflow](https://github.com/Tiberriver256/mcp-server-azure-devops/actions/workflows/release-please.yml) in GitHub Actions.
+2. Select the **Run workflow** dropdown on the right side.
+3. Enter the full git tag in the **tag** field, such as `mcp-server-azure-devops-v0.2.1`.
+4. Select **Run workflow** to start the `manual-publish` job.
+
+Find existing tag names on the [GitHub releases page](https://github.com/Tiberriver256/mcp-server-azure-devops/releases) or [GitHub tags page](https://github.com/Tiberriver256/mcp-server-azure-devops/tags).
+
+```text
+tag: mcp-server-azure-devops-v0.2.1
 ```
 
 ### Force a New Release
 
-Use this when you need to create a completely new release (incrementing the version number).
+Use one of these two methods when you need to increment the version number and publish a brand-new release.
 
-**Option 1: Let release-please handle it (Recommended)**
+**Option 1: Trigger Release Please with an empty `Release-As` commit (Recommended)**
 
-1. Make a new commit with conventional commit format:
-   ```bash
-   git commit --allow-empty -m "chore: trigger new release"
-   git push origin main
-   ```
+Bare `chore:` commits do not trigger a version bump under `.github/release-please-config.json`. Include a `Release-As: <version>` footer or use a releasing commit type (`fix:` or `feat:`).
 
-2. Release-please will create a new release PR
-3. Merge the PR to trigger the release
-
-**Option 2: Manual version bump**
-
-1. Update version in `package.json`:
-   ```bash
-   npm version patch  # for 0.1.44 -> 0.1.45
-   # or
-   npm version minor  # for 0.1.44 -> 0.2.0
-   # or
-   npm version major  # for 0.1.44 -> 1.0.0
-   ```
-
-2. Update `.github/release-please-manifest.json` to match the new version
-
-3. Update `CHANGELOG.md` with the new version section
-
-4. Commit and push:
-   ```bash
-   git add package.json package-lock.json .github/release-please-manifest.json CHANGELOG.md
-   git commit -m "chore: release v0.1.45"
-   git push origin main
-   ```
-
-5. Create a tag and release manually:
-   ```bash
-   git tag mcp-server-azure-devops-v0.1.45
-   git push origin mcp-server-azure-devops-v0.1.45
-   ```
-
-6. Then use [Re-publish the existing release](#re-publishing-an-existing-release) to publish to npm
-
-## Verification
-
-After publishing, verify the package is available:
+1. Create an empty commit with a `Release-As` footer and push it to `main`:
 
 ```bash
-# Check specific version
-npm view @tiberriver256/mcp-server-azure-devops@0.1.44
+git commit --allow-empty -m "chore: release 0.2.2" -m "Release-As: 0.2.2"
+git push origin main
+```
 
-# Check latest version
+2. Wait for Release Please to open the new release pull request.
+3. Merge the release pull request to tag and publish the new version.
+
+**Option 2: Manual version bump and tag**
+
+1. Bump the version in `package.json` (`0.2.1` to `0.2.2` for patch, `0.3.0` for minor, or `1.0.0` for major):
+
+```bash
+npm version patch --no-git-tag-version
+```
+
+2. Update `.github/release-please-manifest.json` and `CHANGELOG.md` to match the new version.
+3. Commit and push the version bump to `main`:
+
+```bash
+git add package.json package-lock.json .github/release-please-manifest.json CHANGELOG.md
+git commit -m "chore: release v0.2.2"
+git push origin main
+```
+
+4. Create and push the matching git tag:
+
+```bash
+git tag mcp-server-azure-devops-v0.2.2
+git push origin mcp-server-azure-devops-v0.2.2
+```
+
+5. Follow [Re-publish an Existing Release](#re-publish-an-existing-release) with tag `mcp-server-azure-devops-v0.2.2` to publish to npm.
+
+## Post-Publish Verification
+
+Confirm that the target version is live and installable from npm:
+
+```bash
+npm view @tiberriver256/mcp-server-azure-devops@0.2.1
 npm view @tiberriver256/mcp-server-azure-devops version
-
-# Try installing
-npm install @tiberriver256/mcp-server-azure-devops@0.1.44
+npm view @tiberriver256/mcp-server-azure-devops@0.2.1 dist.tarball dist.integrity
 ```
 
 ## Additional Resources
 
 - [Release Please Documentation](https://github.com/googleapis/release-please)
-- [Conventional Commits](https://www.conventionalcommits.org/)
-- [npm Publishing Guide](https://docs.npmjs.com/cli/v9/commands/npm-publish)
+- [Conventional Commits Specification](https://www.conventionalcommits.org/)
+- [npm Trusted Publishers and Provenance](https://docs.npmjs.com/generating-provenance-statements)

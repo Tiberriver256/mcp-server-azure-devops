@@ -48,7 +48,7 @@ export const GetPipelineLogSchema = z
       .int()
       .min(1)
       .optional()
-      .describe('Optional pipeline numeric ID; scopes buildNumber lookups'),
+      .describe('Optional pipeline numeric ID that scopes buildNumber lookups'),
     pipelineName: pipelineNameField,
   })
   .superRefine(refineRunReference);

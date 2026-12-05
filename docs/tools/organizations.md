@@ -1,58 +1,60 @@
 # Azure DevOps Organizations Tools
 
-This document describes the tools available for working with Azure DevOps organizations.
+This reference documents the `organizations` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. The toolset exposes one read-only tool (`list_organizations`) for listing all Azure DevOps Services organizations accessible to the active credentials.
 
-> **Cloud only:** `list_organizations` calls the Azure DevOps Services profile and accounts endpoints (`https://app.vssps.visualstudio.com`). Calling it against an on-premises Azure DevOps Server URL returns an `AzureDevOpsValidationError`.
+> **Azure DevOps Services only:** `list_organizations` calls the Azure DevOps Services profile and accounts endpoints (`https://app.vssps.visualstudio.com`). Calling this tool against an on-premises Azure DevOps Server URL returns `AzureDevOpsValidationError`.
 
-## list_organizations
+## Tools
 
-Lists all Azure DevOps organizations accessible to the authenticated user.
+### `list_organizations`
 
-### Description
+List all Azure DevOps Services organizations accessible to the authenticated caller.
 
-The `list_organizations` tool retrieves all Azure DevOps Services organizations accessible to the authenticated identity. It uses the shared `AzureDevOpsSession` HTTP client (`fetch`) with your configured authentication method (PAT, Azure Identity, or Azure CLI).
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services only (blocked with `AzureDevOpsValidationError` on Azure DevOps Server). Supports `pat`, `azure-identity`, `azure-cli`, and `entra-obo`.
 
-### Parameters
+**Parameters**
 
-This tool does not require any parameters.
+This tool accepts no parameters. Pass an empty JSON object (`{}`).
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| None | object | No | Empty JSON object (`{}`) with no properties. |
+
+**Response**
+
+Returns an array of `Organization` objects (`{ id, name, url }`):
+
+```json
+[
+  {
+    "id": "11111111-2222-3333-4444-555555555555",
+    "name": "contoso-engineering",
+    "url": "https://dev.azure.com/contoso-engineering"
+  },
+  {
+    "id": "66666666-7777-8888-9999-000000000000",
+    "name": "contoso-platform",
+    "url": "https://dev.azure.com/contoso-platform"
+  }
+]
+```
+
+**Error Cases**
+
+- `AzureDevOpsValidationError`: Configured URL points to an on-premises Azure DevOps Server instance.
+- `AzureDevOpsAuthenticationError`: Personal Access Token (PAT) or Microsoft Entra ID credentials are invalid, expired, or unable to retrieve `publicAlias` (HTTP 203 or 401).
+- `AzureDevOpsPermissionError`: Caller lacks access to the profile or accounts endpoint (HTTP 403).
+- `AzureDevOpsError`: Unexpected accounts response format or transport error.
+
+**Example**
 
 ```json
 {}
 ```
 
-### Response
+**Implementation Notes**
 
-Returns an array of organization objects (`{ id, name, url }`):
-
-```json
-[
-  {
-    "id": "org1-id",
-    "name": "org1-name",
-    "url": "https://dev.azure.com/org1-name"
-  },
-  {
-    "id": "org2-id",
-    "name": "org2-name",
-    "url": "https://dev.azure.com/org2-name"
-  }
-]
-```
-
-### Error Handling
-
-- `AzureDevOpsValidationError`: When configured with an on-premises Azure DevOps Server URL
-- `AzureDevOpsAuthenticationError`: When credentials are invalid or expired
-- `AzureDevOpsError`: For other unexpected API or transport failures
-
-### Example Usage
-
-```typescript
-const orgs = await mcpClient.callTool('list_organizations', {});
-```
-
-### Implementation Details
-
-1. Queries `https://app.vssps.visualstudio.com/_apis/profile/profiles/me` to retrieve the caller's `publicAlias`
-2. Queries `https://app.vssps.visualstudio.com/_apis/accounts?memberId={publicAlias}` to list all accessible organizations
-3. Supports all configured authentication methods (`pat`, `azure-identity`, and `azure-cli`) via `ctx.getAuthHeader()`.
+1. Query `https://app.vssps.visualstudio.com/_apis/profile/profiles/me?api-version=6.0` to obtain the caller's `publicAlias`.
+2. Query `https://app.vssps.visualstudio.com/_apis/accounts?memberId={publicAlias}&api-version=6.0` to fetch all accessible organizations.
+3. Authenticate both requests through `ctx.getAuthHeader()`, which supports `pat`, `azure-identity`, `azure-cli`, and `entra-obo` on Azure DevOps Services.

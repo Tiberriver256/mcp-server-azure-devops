@@ -1,41 +1,90 @@
-# Azure DevOps Repositories Tools
+# Repositories Toolset Reference
 
-This document describes the tools available for working with Azure DevOps Git repositories.
+This reference document covers the 10 tools in the `repositories` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
 
-## get_repository
+## Overview
 
-Gets basic metadata for a single Git repository by ID or name.
+Use the `repositories` toolset to inspect Git repositories, browse directory trees, read file content, list branches and commits, create branches, and commit file changes. All 10 tools work on Azure DevOps Services and Azure DevOps Server.
 
-### Parameters
+File content is also available through MCP resource URIs documented in [Resources Reference](./resources.md).
 
-| Parameter        | Type   | Required | Description                                                               |
-| ---------------- | ------ | -------- | ------------------------------------------------------------------------- |
-| `repositoryId`   | string | Yes      | The ID or name of the repository                                          |
-| `projectId`      | string | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`) |
-| `organizationId` | string | No       | Optional Azure DevOps Services organization override                      |
+- [`get_repository`](#get_repository)
+- [`get_repository_details`](#get_repository_details)
+- [`list_repositories`](#list_repositories)
+- [`get_file_content`](#get_file_content)
+- [`get_all_repositories_tree`](#get_all_repositories_tree)
+- [`get_repository_tree`](#get_repository_tree)
+- [`create_branch`](#create_branch)
+- [`create_commit`](#create_commit)
+- [`list_commits`](#list_commits)
+- [`list_branches`](#list_branches)
 
-### Response
+## Tools
 
-Returns a `GitRepository` object (`id`, `name`, `url`, `project`, `defaultBranch`, `size`, `remoteUrl`, `sshUrl`, `webUrl`).
+### `get_repository`
 
-### Example Usage
+Get core metadata for a single Git repository by ID or name. Use `get_repository_details` when you also need branch statistics or Git refs.
 
-```typescript
-const repo = await mcpClient.callTool('get_repository', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo',
-});
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `repositoryId` | string | Yes | ID or name of the Git repository. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+
+**Response**
+
+Returns a `GitRepository` object containing `id`, `name`, `url`, `project`, `defaultBranch`, `size`, `remoteUrl`, `sshUrl`, and `webUrl`.
+
+**Error Cases**
+
+- Validation error when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Resource not found error when the project or repository does not exist.
+- Authentication or permission error when credentials lack code read access (`vso.code`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "repositoryId": "MyRepo"
+}
 ```
 
-## get_repository_details
+### `get_repository_details`
 
-Gets detailed information about a specific Git repository, including optional branch statistics and refs.
+Get detailed metadata for a Git repository with optional branch statistics and repository refs.
 
-### Description
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-The `get_repository_details` tool retrieves comprehensive information about a specific Git repository in Azure DevOps. It can optionally include branch statistics (ahead/behind counts, commit information) and repository refs (branches, tags). This is useful for tasks like branch management, policy configuration, and repository statistics tracking.
+**Parameters**
 
-### Parameters
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `repositoryId` | string | Yes | ID or name of the Git repository. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `includeStatistics` | boolean | No | Include branch ahead and behind statistics. Defaults to `false`. |
+| `includeRefs` | boolean | No | Include repository Git refs. Defaults to `false`. |
+| `refFilter` | string | No | Prefix filter for refs, such as `heads/` or `tags/`. |
+| `branchName` | string | No | Plain branch name without `refs/heads/` (such as `main`) for statistics when `includeStatistics` is `true`. |
+
+**Response**
+
+Returns a `RepositoryDetails` object containing `repository` (`GitRepository`), optional `statistics` (`{ branches: GitBranchStats[] }`), and optional `refs` (`{ value: GitRef[], count: number }`).
+
+**Error Cases**
+
+- Validation error when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Resource not found error when the project, repository, or requested branch does not exist.
+- Authentication or permission error when credentials lack code read access (`vso.code`).
+
+**Example**
 
 ```json
 {
@@ -48,582 +97,375 @@ The `get_repository_details` tool retrieves comprehensive information about a sp
 }
 ```
 
-| Parameter           | Type    | Required | Description                                                                   |
-| ------------------- | ------- | -------- | ----------------------------------------------------------------------------- |
-| `repositoryId`      | string  | Yes      | The ID or name of the repository to get details for                           |
-| `projectId`         | string  | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`)    |
-| `organizationId`    | string  | No       | Optional Azure DevOps Services organization override                          |
-| `includeStatistics` | boolean | No       | Whether to include branch statistics (default: `false`)                       |
-| `includeRefs`       | boolean | No       | Whether to include repository refs (default: `false`)                         |
-| `refFilter`         | string  | No       | Optional filter for refs (e.g., `"heads/"` or `"tags/"`)                      |
-| `branchName`        | string  | No       | Name of specific branch to get statistics for (when `includeStatistics: true`) |
+### `list_repositories`
 
-### Response
+List all Git repositories in a project.
 
-The tool returns a `RepositoryDetails` object containing:
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-- `repository`: The basic repository information (same as returned by `get_repository`)
-- `statistics` (optional): Branch statistics if requested
-- `refs` (optional): Repository refs if requested
+**Parameters**
 
-Example response:
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Optional when `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `includeLinks` | boolean | No | Include hypermedia reference links in each returned repository object. |
 
-```json
-{
-  "repository": {
-    "id": "repo-guid",
-    "name": "MyRepository",
-    "url": "https://dev.azure.com/organization/MyProject/_apis/git/repositories/MyRepository",
-    "project": {
-      "id": "project-guid",
-      "name": "MyProject",
-      "url": "https://dev.azure.com/organization/_apis/projects/project-guid"
-    },
-    "defaultBranch": "refs/heads/main",
-    "size": 25478,
-    "remoteUrl": "https://dev.azure.com/organization/MyProject/_git/MyRepository",
-    "sshUrl": "git@ssh.dev.azure.com:v3/organization/MyProject/MyRepository",
-    "webUrl": "https://dev.azure.com/organization/MyProject/_git/MyRepository"
-  },
-  "statistics": {
-    "branches": [
-      {
-        "name": "refs/heads/main",
-        "aheadCount": 0,
-        "behindCount": 0,
-        "isBaseVersion": true,
-        "commit": {
-          "commitId": "commit-guid",
-          "author": {
-            "name": "John Doe",
-            "email": "john.doe@example.com",
-            "date": "2023-01-01T12:00:00Z"
-          },
-          "committer": {
-            "name": "John Doe",
-            "email": "john.doe@example.com",
-            "date": "2023-01-01T12:00:00Z"
-          },
-          "comment": "Initial commit"
-        }
-      }
-    ]
-  },
-  "refs": {
-    "value": [
-      {
-        "name": "refs/heads/main",
-        "objectId": "commit-guid",
-        "creator": {
-          "displayName": "John Doe",
-          "id": "user-guid"
-        },
-        "url": "https://dev.azure.com/organization/MyProject/_apis/git/repositories/repo-guid/refs/heads/main"
-      }
-    ],
-    "count": 1
-  }
-}
-```
+**Response**
 
-### Error Handling
-
-The tool may throw the following errors:
-
-- General errors: If the API call fails or other unexpected errors occur
-- Authentication errors: If the authentication credentials are invalid or expired
-- Permission errors: If the authenticated user doesn't have permission to access the repository
-- ResourceNotFound errors: If the specified project or repository doesn't exist
-
-Error messages will be formatted as text and provide details about what went wrong.
-
-### Example Usage
-
-```typescript
-// Basic example - just repository info
-const repoDetails = await mcpClient.callTool('get_repository_details', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo'
-});
-console.log(repoDetails);
-
-// Example with branch statistics
-const repoWithStats = await mcpClient.callTool('get_repository_details', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo',
-  includeStatistics: true
-});
-console.log(repoWithStats);
-
-// Example with refs filtered to branches
-const repoWithBranches = await mcpClient.callTool('get_repository_details', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo',
-  includeRefs: true,
-  refFilter: 'heads/'
-});
-console.log(repoWithBranches);
-
-// Example with all options
-const fullRepoDetails = await mcpClient.callTool('get_repository_details', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo',
-  includeStatistics: true,
-  includeRefs: true,
-  refFilter: 'heads/',
-  branchName: 'main'
-});
-console.log(fullRepoDetails);
-```
-
-### Implementation Details
-
-This tool uses the Azure DevOps Node API's Git API to retrieve repository details:
-
-1. It gets a connection to the Azure DevOps WebApi client
-2. It calls the `getGitApi()` method to get a handle to the Git API
-3. It retrieves the basic repository information using `getRepository()`
-4. If requested, it retrieves branch statistics using `getBranches()`
-5. If requested, it retrieves repository refs using `getRefs()`
-6. The combined results are returned to the caller
-
-## list_repositories
-
-Lists all Git repositories in a specific project.
-
-### Description
-
-The `list_repositories` tool retrieves all Git repositories within a specified Azure DevOps project. This is useful for discovering which repositories are available for cloning, accessing files, or creating branches and pull requests.
-
-This tool uses the Azure DevOps WebApi client to interact with the Git API.
-
-### Parameters
-
-```json
-{
-  "projectId": "MyProject", // Required: The ID or name of the project
-  "includeLinks": true // Optional: Whether to include reference links
-}
-```
-
-| Parameter      | Type    | Required | Description                                                  |
-| -------------- | ------- | -------- | ------------------------------------------------------------ |
-| `projectId`    | string  | Yes      | The ID or name of the project containing the repositories    |
-| `includeLinks` | boolean | No       | Whether to include reference links in the repository objects |
-
-### Response
-
-The tool returns an array of `GitRepository` objects, each containing:
-
-- `id`: The unique identifier of the repository
-- `name`: The name of the repository
-- `url`: The URL of the repository
-- `project`: Object containing basic project information
-- `defaultBranch`: The default branch of the repository (e.g., "refs/heads/main")
-- `size`: The size of the repository
-- `remoteUrl`: The remote URL for cloning the repository
-- `sshUrl`: The SSH URL for cloning the repository
-- `webUrl`: The web URL for browsing the repository in browser
-- ... and potentially other repository properties
-
-Example response:
+Returns a JSON array of `GitRepository` objects containing `id`, `name`, `url`, `project`, `defaultBranch`, `size`, `remoteUrl`, `sshUrl`, and `webUrl`.
 
 ```json
 [
   {
     "id": "repo-guid-1",
     "name": "FirstRepository",
-    "url": "https://dev.azure.com/organization/MyProject/_apis/git/repositories/FirstRepository",
-    "project": {
-      "id": "project-guid",
-      "name": "MyProject",
-      "url": "https://dev.azure.com/organization/_apis/projects/project-guid"
-    },
     "defaultBranch": "refs/heads/main",
     "size": 25478,
-    "remoteUrl": "https://dev.azure.com/organization/MyProject/_git/FirstRepository",
-    "sshUrl": "git@ssh.dev.azure.com:v3/organization/MyProject/FirstRepository",
-    "webUrl": "https://dev.azure.com/organization/MyProject/_git/FirstRepository"
-  },
-  {
-    "id": "repo-guid-2",
-    "name": "SecondRepository",
-    "url": "https://dev.azure.com/organization/MyProject/_apis/git/repositories/SecondRepository",
-    "project": {
-      "id": "project-guid",
-      "name": "MyProject",
-      "url": "https://dev.azure.com/organization/_apis/projects/project-guid"
-    },
-    "defaultBranch": "refs/heads/main",
-    "size": 15789,
-    "remoteUrl": "https://dev.azure.com/organization/MyProject/_git/SecondRepository",
-    "sshUrl": "git@ssh.dev.azure.com:v3/organization/MyProject/SecondRepository",
-    "webUrl": "https://dev.azure.com/organization/MyProject/_git/SecondRepository"
+    "remoteUrl": "https://dev.azure.com/my-org/MyProject/_git/FirstRepository",
+    "webUrl": "https://dev.azure.com/my-org/MyProject/_git/FirstRepository"
   }
 ]
 ```
 
-### Error Handling
+**Error Cases**
 
-The tool may throw the following errors:
+- Validation error when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Resource not found error when the project does not exist.
+- Authentication or permission error when credentials lack code read access (`vso.code`).
 
-- General errors: If the API call fails or other unexpected errors occur
-- Authentication errors: If the authentication credentials are invalid or expired
-- Permission errors: If the authenticated user doesn't have permission to list repositories
-- ResourceNotFound errors: If the specified project doesn't exist
-
-Error messages will be formatted as text and provide details about what went wrong.
-
-### Example Usage
-
-```typescript
-// Basic example
-const repositories = await mcpClient.callTool('list_repositories', {
-  projectId: 'MyProject',
-});
-console.log(repositories);
-
-// Example with includeLinks parameter
-const repositoriesWithLinks = await mcpClient.callTool('list_repositories', {
-  projectId: 'MyProject',
-  includeLinks: true,
-});
-console.log(repositoriesWithLinks);
-```
-
-### Implementation Details
-
-This tool uses the Azure DevOps Node API's Git API to retrieve repositories:
-
-1. It gets a connection to the Azure DevOps WebApi client
-2. It calls the `getGitApi()` method to get a handle to the Git API
-3. It then calls `getRepositories()` with the specified project ID and optional include links parameter
-4. The results are returned directly to the caller
-
-### Related Tools
-
-- `get_repository`: Get details of a specific repository
-- `get_repository_details`: Get detailed information about a repository including statistics and refs
-- `list_projects`: List all projects in the organization (to find project IDs)
-
-## get_file_content
-
-Retrieves the content of a file or directory from a Git repository.
-
-### Description
-
-The `get_file_content` tool allows you to access the contents of files and directories within a Git repository. This is useful for examining code, documentation, or other files stored in repositories without having to clone the entire repository. It supports fetching file content from the default branch or from specific branches, tags, or commits.
-
-### Parameters
+**Example**
 
 ```json
 {
-  "projectId": "MyProject", // Required: The ID or name of the project
-  "repositoryId": "MyRepo", // Required: The ID or name of the repository
-  "path": "/src/index.ts", // Required: The path to the file or directory
-  "versionType": "branch", // Optional: The type of version (branch, tag, or commit)
-  "version": "main" // Optional: The name of the branch/tag, or commit ID
+  "projectId": "MyProject",
+  "includeLinks": true
 }
 ```
 
+### `get_file_content`
+
+Get the content of a file or directory listing from a Git repository. Targets the default branch unless you specify a branch, tag, or commit.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
 | Parameter | Type | Required | Description |
-| --------- | ---- | -------- | ----------- |
-| `projectId` | string | Yes | The ID or name of the project containing the repository |
-| `repositoryId` | string | Yes | The ID or name of the repository |
-| `path` | string | Yes | The path to the file or directory (starting with "/") |
-| `versionType` | enum | No | The type of version: "branch", "tag", or "commit" (GitVersionType) |
-| `version` | string | No | The name of the branch/tag, or the commit ID |
+| --- | --- | --- | --- |
+| `repositoryId` | string | Yes | ID or name of the Git repository. |
+| `projectId` | string | Conditional | Project ID or name. Optional when `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `path` | string | No | Path to the file or folder inside the repository. Defaults to `/`. |
+| `version` | string | Conditional | Branch name, tag name, or commit SHA to read from. Provide `versionType` with this parameter. If you omit either parameter, the server ignores it and reads the default branch. |
+| `versionType` | string | Conditional | Version selector type: `branch`, `commit`, or `tag`. Provide `version` with this parameter. If you omit either parameter, the server ignores it and reads the default branch. |
 
-### Response
+**Response**
 
-The tool returns a `FileContentResponse` object containing:
+Returns a `FileContentResponse` object containing:
 
-- `content`: The content of the file as a string, or a JSON string of items for directories
-- `isDirectory`: Boolean indicating whether the path refers to a directory
-
-Example response for a file:
+- `content`: Text content of the file, or a JSON string of directory entries when `isDirectory` is `true`.
+- `isDirectory`: Boolean that indicates whether `path` resolved to a folder.
 
 ```json
 {
-  "content": "import { Component } from '@angular/core';\n\n@Component({\n  selector: 'app-root',\n  templateUrl: './app.component.html',\n  styleUrls: ['./app.component.css']\n})\nexport class AppComponent {\n  title = 'My App';\n}\n",
+  "content": "export const version = '1.0.0';\n",
   "isDirectory": false
 }
 ```
 
-Example response for a directory:
+**Error Cases**
 
-```json
-{
-  "content": "[{\"objectId\":\"c7be24d3\",\"gitObjectType\":\"blob\",\"commitId\":\"d5b8e757\",\"path\":\"/src/app/app.component.ts\",\"contentMetadata\":{\"fileName\":\"app.component.ts\"}},{\"objectId\":\"a8c2e5f1\",\"gitObjectType\":\"blob\",\"commitId\":\"d5b8e757\",\"path\":\"/src/app/app.module.ts\",\"contentMetadata\":{\"fileName\":\"app.module.ts\"}}]",
-  "isDirectory": true
-}
-```
+- Validation error when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Resource not found error when the repository, path, or version does not exist.
+- Authentication or permission error when credentials lack code read access (`vso.code`).
 
-### Error Handling
-
-The tool may throw the following errors:
-
-- General errors: If the API call fails or other unexpected errors occur
-- Authentication errors: If the authentication credentials are invalid or expired
-- Permission errors: If the authenticated user doesn't have permission to access the repository
-- ResourceNotFound errors: If the specified project, repository, or path doesn't exist
-
-Error messages will be formatted as text and provide details about what went wrong.
-
-### Example Usage
-
-```typescript
-// Basic example - get file from default branch
-const fileContent = await mcpClient.callTool('get_file_content', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo',
-  path: '/src/index.ts'
-});
-console.log(fileContent.content);
-
-// Get directory content
-const directoryContent = await mcpClient.callTool('get_file_content', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo',
-  path: '/src'
-});
-if (directoryContent.isDirectory) {
-  const items = JSON.parse(directoryContent.content);
-  console.log(`Directory contains ${items.length} items`);
-}
-
-// Get file from specific branch
-const branchFileContent = await mcpClient.callTool('get_file_content', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo',
-  path: '/src/index.ts',
-  versionType: 'branch',
-  version: 'feature/new-ui'
-});
-console.log(branchFileContent.content);
-
-// Get file from specific commit
-const commitFileContent = await mcpClient.callTool('get_file_content', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo',
-  path: '/src/index.ts',
-  versionType: 'commit',
-  version: 'a1b2c3d4e5f6g7h8i9j0'
-});
-console.log(commitFileContent.content);
-```
-
-### Implementation Details
-
-This tool uses the Azure DevOps Node API's Git API to retrieve file or directory content:
-
-1. It gets a connection to the Azure DevOps WebApi client
-2. It calls the `getGitApi()` method to get a handle to the Git API
-3. It determines if the path is a file or directory by attempting to fetch items
-4. For directories, it returns the list of items as a JSON string
-5. For files, it fetches the file content and returns it as a string
-6. The results are wrapped in a `FileContentResponse` object with the appropriate `isDirectory` flag
-
-### Resource URI Access
-
-In addition to using this tool, file content can also be accessed via resource URIs with the following patterns:
-
-- Default branch: `ado://{organization}/{project}/{repo}/contents/{path}`
-- Specific branch: `ado://{organization}/{project}/{repo}/branches/{branch}/contents/{path}`
-- Specific commit: `ado://{organization}/{project}/{repo}/commits/{commit}/contents/{path}`
-- Specific tag: `ado://{organization}/{project}/{repo}/tags/{tag}/contents/{path}`
-- Pull request: `ado://{organization}/{project}/{repo}/pullrequests/{prId}/contents/{path}`
-
-### Related Tools
-
-- `list_repositories`: List all repositories in a project
-- `get_repository`: Get details of a specific repository
-- `get_repository_details`: Get detailed information about a repository including statistics and refs
-- `search_code`: Search for code across repositories in a project
-
-## get_all_repositories_tree
-
-Displays a hierarchical tree view of files and directories across multiple Azure DevOps repositories within a project, based on their default branches.
-
-### Description
-
-The `get_all_repositories_tree` tool provides a broad overview of file and directory structure across multiple repositories in a project. It uses a tree-like structure similar to the Unix `tree` command, with each repository's tree displayed sequentially.
-
-Key features:
-- Views multiple repositories at once
-- Filter repositories by name pattern
-- Filter files by pattern
-- Control depth to balance performance and detail
-- Shows directories and files in a hierarchical view
-- Provides statistics (count of files and directories)
-- Works with the default branch of each repository
-- Handles errors gracefully
-
-### Parameters
-
-```json
-{
-  "organizationId": "MyOrg",
-  "projectId": "MyProject",
-  "repositoryPattern": "API*",
-  "depth": 0, 
-  "pattern": "*.yaml"
-}
-```
-
-- `organizationId` (string, optional): The ID or name of the Azure DevOps Services organization (defaults to configured organization).
-- `projectId` (string, optional): The ID or name of the project containing the repositories (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`).
-- `repositoryPattern` (string, optional): Glob pattern to filter repositories by name (supports `*`, `?`, `{a,b}`, and `!` negation).
-- `depth` (number, optional, default: 0): Maximum depth to traverse in each repository's file hierarchy. Use `0` for unlimited depth (server-side recursion), or `1`–`10` for limited depth.
-- `pattern` (string, optional): Glob pattern to filter files by name. Directories are always shown regardless of this filter.
-
-### Response
-
-The response is a formatted ASCII tree showing the file and directory structure of each repository:
-
-```
-Repo-API-1/
-  |-- src/
-  |   |-- config.yaml
-  |   `-- utils/
-  `-- deploy.yaml
-1 directories, 2 files
-
-Repo-API-Gateway/
-  |-- charts/
-  |   `-- values.yaml
-  `-- README.md
-1 directories, 2 files
-
-Repo-Data-Service/
-  (Repository is empty or default branch not found)
-0 directories, 0 files
-```
-
-### Related Tools
-
-- `list_repositories`: Lists all repositories in a project (summary only)
-- `get_repository`: Gets basic metadata about a single repository
-- `get_repository_details`: Gets detailed info about a single repository
-- `get_repository_tree`: Explores structure within a single repository
-- `get_file_content`: Gets content of a specific file
-- `create_branch`: Create a branch from an existing one
-- `create_commit`: Apply file additions, updates, or deletions in a single commit (supports unified diffs or search/replace instructions)
-- `list_commits`: List recent commits on a branch with diff summaries
-
-## get_repository_tree
-
-Lists files and folders from any point in a single repository with configurable path and depth.
-
-### Parameters
-
-| Parameter        | Type    | Required | Description                                                                   |
-| ---------------- | ------- | -------- | ----------------------------------------------------------------------------- |
-| `repositoryId`   | string  | Yes      | The ID or name of the repository                                              |
-| `projectId`      | string  | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`)    |
-| `organizationId` | string  | No       | Optional Azure DevOps Services organization override                          |
-| `path`           | string  | No       | Directory path to start from (default: `"/"`)                                 |
-| `depth`          | integer | No       | Maximum traversal depth (`0` for unlimited, `1`–`10` for limited, default: `0`) |
-
-### Response
-
-Returns a JSON object (`{ name, tree, stats }`) containing the tree entries (`name`, `path`, `isFolder`, `level`) and directory/file counts.
-
-## create_branch
-
-Creates a new branch from an existing branch's latest commit.
-
-### Parameters
-
-| Parameter        | Type   | Required | Description                                                                |
-| ---------------- | ------ | -------- | -------------------------------------------------------------------------- |
-| `repositoryId`   | string | Yes      | The ID or name of the repository                                           |
-| `sourceBranch`   | string | Yes      | Existing source branch name (e.g., `"main"`)                               |
-| `newBranch`      | string | Yes      | Name of the new branch to create (e.g., `"feature/my-change"`)             |
-| `projectId`      | string | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`) |
-| `organizationId` | string | No       | Optional Azure DevOps Services organization override                       |
-
-### Response
-
-Returns confirmation text (`Branch '<newBranch>' created from '<sourceBranch>'`).
-
-## create_commit
-
-Commits multiple file changes to a branch, supporting additions, modifications, and deletions (renames are not currently supported).
-
-- Azure DevOps accepts only one change entry per file path in a commit request. Combine all edits to the same file into a single change object before calling this tool.
-- For sparse or unrelated edits within the same file, prefer splitting work into multiple commits so each request stays focused.
-
-### Parameters
-
-| Parameter        | Type     | Required | Description                                                                |
-| ---------------- | -------- | -------- | -------------------------------------------------------------------------- |
-| `repositoryId`   | string   | Yes      | The ID or name of the repository                                           |
-| `branchName`     | string   | Yes      | Target branch to commit to                                                 |
-| `commitMessage`  | string   | Yes      | Commit message                                                             |
-| `changes`        | object[] | Yes      | Non-empty array of file changes (`patch` or `path` + `search` + `replace`) |
-| `projectId`      | string   | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`) |
-| `organizationId` | string   | No       | Optional Azure DevOps Services organization override                       |
+**Example**
 
 ```json
 {
   "projectId": "MyProject",
   "repositoryId": "MyRepo",
-  "branchName": "feature-branch",
-  "commitMessage": "feat: demo commit",
+  "path": "/src/index.ts",
+  "versionType": "branch",
+  "version": "main"
+}
+```
+
+### `get_all_repositories_tree`
+
+Display a formatted ASCII tree of files and folders across multiple repositories in a project using each repository's default branch.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `repositoryPattern` | string | No | Glob pattern to filter repositories by name. Supports `*`, `?`, `{a,b}`, and `!` negation. |
+| `depth` | integer | No | Maximum traversal depth per repository. Use `0` for unlimited depth or `1` to `10` for bounded depth. Defaults to `0`. |
+| `pattern` | string | No | Glob pattern to filter files by name. Directories remain visible. |
+
+**Response**
+
+Returns formatted ASCII text showing each matched repository tree followed by directory and file counts.
+
+```text
+Repo-API-1/
+  |-- src/
+  |   |-- config.yaml
+  `-- deploy.yaml
+1 directories, 2 files
+```
+
+**Error Cases**
+
+- Validation error when `depth` is outside `0` to `10` or `projectId` cannot be resolved.
+- Resource not found error when the project does not exist.
+- Empty repositories or repositories without a default branch appear inline with an empty status notice.
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "repositoryPattern": "API*",
+  "depth": 2,
+  "pattern": "*.yaml"
+}
+```
+
+### `get_repository_tree`
+
+List files and folders from any starting path in a single repository with configurable depth.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `repositoryId` | string | Yes | ID or name of the Git repository. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `path` | string | No | Starting directory path inside the repository. Defaults to `/`. |
+| `depth` | integer | No | Maximum traversal depth (`0` for unlimited, `1` to `10` for bounded depth). Defaults to `0`. |
+
+**Response**
+
+Returns `{ name, tree, stats }`, where `tree` contains `{ name, path, isFolder, level }` entries and `stats` contains directory and file counts.
+
+**Error Cases**
+
+- Validation error when `depth` is invalid or `projectId` cannot be resolved.
+- Resource not found error when the repository or starting path does not exist.
+- Permission error when credentials lack code read access (`vso.code`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "repositoryId": "MyRepo",
+  "path": "/src",
+  "depth": 3
+}
+```
+
+### `create_branch`
+
+Create a new Git branch from the latest commit of an existing branch.
+
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `repositoryId` | string | Yes | ID or name of the Git repository. |
+| `sourceBranch` | string | Yes | Existing branch name without the `refs/heads/` prefix, such as `main`. |
+| `newBranch` | string | Yes | Name of the new branch without the `refs/heads/` prefix, such as `feature/my-change`. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+
+**Response**
+
+Returns confirmation text (`Branch created successfully`).
+
+**Error Cases**
+
+- Resource not found error when `sourceBranch` or the repository does not exist.
+- Conflict error when `newBranch` already exists.
+- Permission error when credentials lack code write access (`vso.code_write`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "repositoryId": "MyRepo",
+  "sourceBranch": "main",
+  "newBranch": "feature/my-change"
+}
+```
+
+### `create_commit`
+
+Commit one or more file additions, modifications, or deletions to an existing branch. Pass plain branch names without `refs/heads/`.
+
+Azure DevOps accepts one change entry per file path in each commit request, so combine all edits for one file into a single change object. Renames are not supported.
+
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `repositoryId` | string | Yes | ID or name of the Git repository. |
+| `branchName` | string | Yes | Target branch name without `refs/heads/`, such as `main`. |
+| `commitMessage` | string | Yes | Commit message text. |
+| `changes` | object[] | Yes | Non-empty array of file change objects. Each entry uses either literal search and replace (`path`, `search`, `replace`) or a unified git diff (`patch` with numbered `@@ -old,len +new,len @@` hunks and `/dev/null` headers for adds or deletes). |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+
+**Response**
+
+Returns confirmation text (`Commit created successfully`).
+
+**Error Cases**
+
+- Validation error when a `search` string is missing on the branch head or a unified diff hunk fails. Also returned when duplicate paths appear in `changes`.
+- Policy or permission error when branch policies block direct pushes or credentials lack `vso.code_write`.
+- Resource not found error when the repository or branch does not exist.
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "repositoryId": "MyRepo",
+  "branchName": "feature/my-change",
+  "commitMessage": "fix: update default timeout",
   "changes": [
-    {
-      "path": "src/new.ts",
-      "patch": "diff --git a/src/new.ts b/src/new.ts\n--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +1,1 @@\n+console.log('hi');\n"
-    },
-    {
-      "patch": "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1,1 +1,1 @@\n-Old content\n+New content\n"
-    },
-    {
-      "patch": "diff --git a/old.txt b/old.txt\n--- a/old.txt\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-This file will be deleted\n"
-    },
     {
       "path": "src/index.ts",
       "search": "const timeout = 5000;",
       "replace": "const timeout = 10000;"
+    },
+    {
+      "path": "src/new.ts",
+      "patch": "diff --git a/src/new.ts b/src/new.ts\n--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +1,1 @@\n+export const enabled = true;\n"
     }
   ]
 }
 ```
 
-- Each entry in `changes` can be either a unified diff (`patch` with valid `@@ -oldStart,oldLines +newStart,newLines @@` hunk headers) or a literal search/replace pair (`path`, `search`, and `replace`).
-- Search/replace performs a single fetch and literal replacement (special `$&`/`$$` sequences are treated literally), failing cleanly if `search` is not found on the latest branch head.
+### `list_commits`
 
-### Response
+List recent commits on a branch along with changed file paths and unified diffs.
 
-Returns confirmation text (`Changes committed to branch '<branchName>'`).
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-## list_commits
+**Parameters**
 
-Lists recent commits on a repository branch along with changed file paths and unified diffs.
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `repositoryId` | string | Yes | ID or name of the Git repository. |
+| `branchName` | string | Yes | Plain branch name without `refs/heads/`, such as `main`. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `top` | integer | No | Maximum number of commits to return (`1` to `100`, default `10`). |
+| `skip` | integer | No | Number of commits to skip from the newest commit (`>= 0`). |
 
-### Parameters
+**Response**
 
-| Parameter        | Type    | Required | Description                                                                |
-| ---------------- | ------- | -------- | -------------------------------------------------------------------------- |
-| `repositoryId`   | string  | Yes      | The ID or name of the repository                                           |
-| `branchName`     | string  | Yes      | Branch name to inspect (e.g., `"main"`)                                    |
-| `projectId`      | string  | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`) |
-| `organizationId` | string  | No       | Optional Azure DevOps Services organization override                       |
-| `top`            | integer | No       | Maximum number of commits to return (default: `10`)                        |
-| `skip`           | integer | No       | Number of commits to skip for pagination                                   |
+Returns `{ commits }`, where `commits` is an array of commit objects containing `commitId`, `comment`, `author`, `committer`, `url`, `parents`, and a `files` array of `{ path, patch }` entries. Binary files and blobs larger than 2 MiB skip patch text generation.
 
-### Response
+**Error Cases**
 
-Returns an array of commit objects, each including metadata (`commitId`, `comment`, `author`, `committer`) and a `files` array of `{ path, patch }` diffs (binary files and blobs exceeding 2 MiB are skipped gracefully).
+- Validation error when `projectId` cannot be resolved or pagination values are invalid.
+- Resource not found error when the repository or branch does not exist.
+- Permission error when credentials lack code read access (`vso.code`).
 
-### Example Usage
+**Example**
 
-```typescript
-const commits = await mcpClient.callTool('list_commits', {
-  projectId: 'MyProject',
-  repositoryId: 'MyRepo',
-  branchName: 'main',
-  top: 5,
-});
+```json
+{
+  "projectId": "MyProject",
+  "repositoryId": "MyRepo",
+  "branchName": "main",
+  "top": 5,
+  "skip": 0
+}
+```
+
+### `list_branches`
+
+List Git branches in a repository with optional prefix or substring filters, creator filtering, commit statuses, continuation-token pagination, and ahead/behind branch statistics.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server. On Azure DevOps Server 2019 Release to Manufacturing (RTM), the tool omits `$top` and `continuationToken` because Git Refs API 5.0 lacks them.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `repositoryId` | string | Yes | ID or name of the Git repository. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `filter` | string | No | Branch name prefix filter such as `feature/` or `heads/feature/`. Automatically scoped to `heads/`. Mutually exclusive with `includeMyBranches: true`. |
+| `filterContains` | string | No | Substring filter matched against branch names. |
+| `includeMyBranches` | boolean | No | When `true`, returns only branches created by the authenticated caller. Mutually exclusive with `filter`. |
+| `includeStatuses` | boolean | No | When `true`, includes Git commit statuses on each branch. |
+| `latestStatusesOnly` | boolean | No | When `true`, returns only the latest status per context. Requires `includeStatuses: true`. |
+| `includeStats` | boolean | No | When `true`, enriches each branch with `aheadCount`, `behindCount`, `isBaseVersion`, and tip `commit` from `stats/branches`. |
+| `top` | integer | No | Maximum number of branches to return per page (`1` to `1000`). Supported on Azure DevOps Services and Server 2020+. |
+| `continuationToken` | string | No | Continuation token returned by a previous `list_branches` response. Supported on Azure DevOps Services and Server 2020+. |
+
+**Response**
+
+Returns `{ branches: BranchInfo[], count: number, continuationToken?: string }`. Each `BranchInfo` entry includes `name` (without `refs/heads/`), `refName`, `objectId`, `creator`, `isLocked`, and optional `isLockedBy` or `statuses`. When `includeStats` is `true`, entries also include `aheadCount`, `behindCount`, `isBaseVersion`, and `commit`.
+
+```json
+{
+  "branches": [
+    {
+      "name": "main",
+      "refName": "refs/heads/main",
+      "objectId": "a1b2c3d4e5f6",
+      "isLocked": false,
+      "aheadCount": 0,
+      "behindCount": 0,
+      "isBaseVersion": true
+    }
+  ],
+  "count": 1
+}
+```
+
+**Error Cases**
+
+- Validation error when `filter` and `includeMyBranches: true` are combined, when `latestStatusesOnly: true` is set without `includeStatuses: true`, or when `top` is outside `1` to `1000`.
+- Resource not found error when the repository or project does not exist.
+- Authentication or permission error when credentials lack code read access (`vso.code`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "repositoryId": "MyRepo",
+  "filter": "feature/",
+  "includeStats": true,
+  "top": 50
+}
 ```

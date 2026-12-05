@@ -30,14 +30,16 @@ export const searchFeature: FeatureModule = {
     }),
     defineTool({
       name: 'search_wiki',
-      description: 'Search for content across wiki pages in a project',
+      description:
+        'Search for content across wiki pages in a project by keyword (use get_wiki_page when you know the exact page path)',
       schema: SearchWikiSchema,
       readOnly: true,
       handler: (ctx, args) => searchWiki(ctx, args),
     }),
     defineTool({
       name: 'search_work_items',
-      description: 'Search for work items across projects in Azure DevOps',
+      description:
+        'Search for work items across projects using full-text search (use list_work_items for structured WIQL or saved queries in one project)',
       schema: SearchWorkItemsSchema,
       readOnly: true,
       handler: (ctx, args) => searchWorkItems(ctx, args),

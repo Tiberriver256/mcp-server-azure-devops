@@ -25,6 +25,20 @@ jobs:
               - '!.agents/**'
               - '!skills-lock.json'
 
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Install Dependencies
+        run: npm ci
+      - name: Documentation Integrity Checks
+        run: npm run docs:check
+
   test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -100,7 +114,7 @@ jobs:
           AZURE_DEVOPS_AUTH_METHOD: pat
 
   build:
-    needs: [changes, test, integration]
+    needs: [changes, docs, test, integration]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -110,8 +124,12 @@ jobs:
             echo "CI failed (changes: ${{ needs.changes.result }})"
             exit 1
           fi
+          if [[ "${{ needs.docs.result }}" != "success" ]]; then
+            echo "CI failed (docs: ${{ needs.docs.result }})"
+            exit 1
+          fi
           if [[ "${{ needs.changes.outputs.code }}" != "true" ]]; then
-            echo "Docs or metadata-only change; skipping CI."
+            echo "Docs or metadata-only change; docs checks passed."
             exit 0
           fi
           if [[ "${{ github.event.pull_request.head.repo.fork }}" == "true" || "${{ github.actor }}" == "dependabot[bot]" ]]; then

@@ -192,7 +192,7 @@ export const pipelinesFeature: FeatureModule = {
     defineTool({
       name: 'pipeline_timeline',
       description:
-        'Retrieve the timeline of stages and jobs for a pipeline run, to reduce the amount of data returned, you can filter by state and result. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
+        'Retrieve the timeline of stages and jobs for a pipeline run. Filter by state and result to reduce response size. Identify the run by runId or by pipelineName (or pipelineId) plus buildNumber.',
       schema: GetPipelineTimelineSchema,
       readOnly: true,
       handler: async (ctx, args) => {

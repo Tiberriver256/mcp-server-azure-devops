@@ -1,0 +1,45 @@
+# mcp-server-azure-devops
+
+> Reference index for repository coding agents and Model Context Protocol (MCP) client agents working with `@tiberriver256/mcp-server-azure-devops`. This Node.js 24 MCP server supports Azure DevOps Services and Azure DevOps Server (2019, 2020, and 2022).
+
+## Onboarding and Operations
+
+- [README.md](README.md): Project overview, audience routing, quickstart setup for Azure DevOps Services and Server, and MCP client configurations.
+- [docs/authentication.md](docs/authentication.md): Setup and troubleshooting for all four authentication methods (`pat`, `azure-identity`, `azure-cli`, and `entra-obo`).
+- [docs/configuration.md](docs/configuration.md): Complete reference for all runtime environment variables, CLI flags, precedence rules, tool filtering presets, and security defaults.
+- [docs/deployment/http-and-docker.md](docs/deployment/http-and-docker.md): Operator runbook for Streamable HTTP, Docker, `--trusted-proxies`, `entra-obo`, health probes, and `/webhooks/ado`.
+- [docs/examples/README.md](docs/examples/README.md): Copy-pasteable `.env` starter profiles for Personal Access Token (PAT), Microsoft Entra ID, Azure CLI, and Microsoft Entra ID On-Behalf-Of (`entra-obo`) deployments.
+
+## Tool Reference and Resources
+
+- [docs/tools/README.md](docs/tools/README.md): Master catalog of all 77 tools across 13 toolsets with read-only and write classifications.
+- [docs/tools/core-navigation.md](docs/tools/core-navigation.md): Multi-tool navigation workflows across organizations, projects, repositories, and pull requests.
+- [docs/tools/resources.md](docs/tools/resources.md): Reference for all nine `ado://` resource URI templates, subscriptions, and SEP-3415 event feeds.
+- [docs/tools/analytics.md](docs/tools/analytics.md): Reference for Open Data Protocol (OData) analytics queries, schemas, presets, and the seven `[BLOCKED]` guardrails.
+- [docs/tools/events.md](docs/tools/events.md): Reference for the `events` toolset (`list_event_types`, `poll_events`), SEP-3415 protocol methods (`events/list`, `events/poll`, `events/stream`), and webhook feeds.
+- [docs/tools/organizations.md](docs/tools/organizations.md): Reference for listing accessible Azure DevOps Services organizations.
+- [docs/tools/pipelines.md](docs/tools/pipelines.md): Reference for pipeline discovery, runs, timelines, logs, artifacts, test results, stage retries, and triggers.
+- [docs/tools/projects.md](docs/tools/projects.md): Reference for listing projects, inspecting project details, and listing teams.
+- [docs/tools/pull-requests.md](docs/tools/pull-requests.md): Reference for pull request lifecycle, diffs, policy checks, comments, reviewers, votes, and merges.
+- [docs/tools/repositories.md](docs/tools/repositories.md): Reference for Git repositories, branches, commits, file contents, trees, and programmatic commits.
+- [docs/tools/search.md](docs/tools/search.md): Reference for code, wiki, and work item search across Azure DevOps Services and Server.
+- [docs/tools/test-plans.md](docs/tools/test-plans.md): Reference for managing test plans, test suites, and test cases.
+- [docs/tools/user-tools.md](docs/tools/user-tools.md): Reference for retrieving the authenticated Azure DevOps user profile.
+- [docs/tools/wiki.md](docs/tools/wiki.md): Reference for listing, creating, reading, and updating project and code wikis.
+- [docs/tools/work.md](docs/tools/work.md): Reference for team settings, sprint iterations, and iteration work item lists.
+- [docs/tools/work-items.md](docs/tools/work-items.md): Reference for querying, creating, updating, linking, commenting on, and attaching files to work items.
+
+## Contributor, Testing, and Release Guides
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): Contributor guide covering Node 24, TypeScript 7 rules, `src/` layout, `defineTool()`, and all npm scripts.
+- [docs/testing/README.md](docs/testing/README.md): Testing strategy, all offline and live test layers, `.env` setup, and VS Code integration.
+- [docs/ci-setup.md](docs/ci-setup.md): GitHub Actions Continuous Integration (CI) jobs, `external-pr-check` environment secrets, `eShopOnWeb`, and PAT scopes.
+- [docs/release-troubleshooting.md](docs/release-troubleshooting.md): Runbook for Release Please failures, manual tag re-publishing, and npm Trusted Publishers verification.
+- [docs/standards/technical-writing-standards.md](docs/standards/technical-writing-standards.md): Repository writing standards, 100 documentation rules, and 20-item evaluation rubric.
+- [ROADMAP.md](ROADMAP.md): Project positioning, completed milestones, near-term priorities, and non-goals.
+
+## Agent and Engineering Knowledge
+
+- [AGENTS.md](AGENTS.md): Canonical entry point for repository coding agents with core commands and non-negotiable rules.
+- [docs/important-knowledge/azure-devops-rest-api-research.md](docs/important-knowledge/azure-devops-rest-api-research.md): On-premises and cloud REST `api-version` compatibility matrix, `VsoClient` auto-negotiation, and OData rules.
+- [docs/important-knowledge/llm-tldr-cli.md](docs/important-knowledge/llm-tldr-cli.md): Workflow notes for using the `llm-tldr` CLI with `uv` on this TypeScript codebase.

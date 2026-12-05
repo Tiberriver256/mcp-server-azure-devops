@@ -73,7 +73,7 @@ export const pullRequestsFeature: FeatureModule = {
     defineTool({
       name: 'get_pull_request',
       description:
-        'Get a pull request by ID (no repositoryId required; best for Azure DevOps Server where PR IDs are project-scoped)',
+        'Get a pull request by ID without requiring repositoryId (recommended on Azure DevOps Server where PR IDs are project-scoped)',
       schema: GetPullRequestSchema,
       readOnly: true,
       handler: async (ctx, args) => {
@@ -137,7 +137,7 @@ export const pullRequestsFeature: FeatureModule = {
     defineTool({
       name: 'add_pull_request_comment',
       description:
-        'Add a comment to a pull request (repositoryId optional; derived from pullRequestId when omitted)',
+        'Add a comment to a pull request (repositoryId is optional and derived from pullRequestId when omitted)',
       schema: AddPullRequestCommentSchema,
       readOnly: false,
       destructive: false,
@@ -204,7 +204,7 @@ export const pullRequestsFeature: FeatureModule = {
       description: [
         'Summarize the latest status checks and policy evaluations for a pull request.',
         '- Surfaces pipeline and run identifiers so you can jump straight to the blocking validation.',
-        '- Pair with pipeline tools (e.g., get_pipeline_run, pipeline_timeline) to inspect failures in depth.',
+        '- Pair with pipeline tools (such as get_pipeline_run and pipeline_timeline) to inspect failures in depth.',
       ].join('\n'),
       schema: GetPullRequestChecksSchema,
       readOnly: true,
@@ -220,7 +220,7 @@ export const pullRequestsFeature: FeatureModule = {
     defineTool({
       name: 'update_pull_request_thread_status',
       description:
-        'Update the status of a comment thread in a pull request (repositoryId optional; derived from pullRequestId when omitted)',
+        'Update the status of a comment thread in a pull request (repositoryId is optional and derived from pullRequestId when omitted)',
       schema: UpdatePullRequestThreadStatusSchema,
       readOnly: false,
       destructive: false,
@@ -240,7 +240,7 @@ export const pullRequestsFeature: FeatureModule = {
     defineTool({
       name: 'merge_pull_request',
       description:
-        'Complete (merge) an active pull request immediately or enable/cancel auto-complete with merge strategy, source branch deletion, work item transitions, and policy bypass options (repositoryId optional; derived from pullRequestId when omitted; works on both Azure DevOps Services and Azure DevOps Server)',
+        'Complete (merge) an active pull request immediately or enable/cancel auto-complete with merge strategy, source branch deletion, work item transitions, and policy bypass options. Derives repositoryId from pullRequestId when omitted and supports Azure DevOps Services and Azure DevOps Server.',
       schema: MergePullRequestSchema,
       readOnly: false,
       destructive: true,
@@ -268,7 +268,7 @@ export const pullRequestsFeature: FeatureModule = {
     defineTool({
       name: 'manage_pull_request_reviewers',
       description:
-        'List, add, update (required/optional), or remove reviewers on a pull request. Resolves reviewer emails/names to Azure DevOps GUIDs across Cloud and On-Prem Server and reports explicit per-reviewer results.',
+        'List, add, update (required/optional), or remove reviewers on a pull request. Resolves reviewer emails/names to Azure DevOps GUIDs across Azure DevOps Services and Azure DevOps Server and reports explicit per-reviewer results.',
       schema: ManagePullRequestReviewersSchema,
       readOnly: false,
       destructive: true,

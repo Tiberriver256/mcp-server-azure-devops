@@ -43,13 +43,13 @@ export const GetAnalyticsSchemaSchema = z.object({
     .enum(ODATA_VERSIONS)
     .default(DEFAULT_ODATA_VERSION)
     .describe(
-      'Azure DevOps Analytics OData version (default: "v3.0-preview" for Cloud + Server 2019/2020/2022 compatibility; "v4.0-preview" adds pool capacity snapshots).',
+      'Azure DevOps Analytics OData version: "v1.0", "v2.0", "v3.0-preview" (default for Azure DevOps Services and Azure DevOps Server 2019/2020/2022 compatibility), or "v4.0-preview" (adds pool capacity snapshots).',
     ),
   entitySet: z
     .string()
     .optional()
     .describe(
-      'Optional OData entity set name to inspect in detail (e.g. "WorkItems", "PipelineRuns", "TestResultsDaily"). Omit to list all available entity sets.',
+      'Optional OData entity set name to inspect in detail (such as "WorkItems", "PipelineRuns", or "TestResultsDaily"). Omit to list all available entity sets.',
     ),
 });
 
@@ -63,7 +63,7 @@ export const QueryAnalyticsSchema = z.object({
     .string()
     .min(1)
     .describe(
-      'Target OData entity set (e.g. "WorkItems", "WorkItemRevisions", "WorkItemSnapshot", "PipelineRuns", "TestResultsDaily"). Plain entity set name only — key addressing like WorkItems(123) is blocked.',
+      'Target OData entity set (such as "WorkItems", "WorkItemRevisions", "WorkItemSnapshot", "PipelineRuns", or "TestResultsDaily"). Provide a plain entity set name only because key addressing like WorkItems(123) is blocked.',
     ),
   projectId: z
     .string()
@@ -81,13 +81,13 @@ export const QueryAnalyticsSchema = z.object({
     .enum(ANALYTICS_SCOPES)
     .default('project')
     .describe(
-      'Query scope: "project" (recommended default) or "organization" (opt-in org/collection-wide query; requires View analytics across projects).',
+      'Query scope: "project" (recommended default) or "organization" (opt-in org/collection-wide query that requires View analytics across projects).',
     ),
   version: z
     .enum(ODATA_VERSIONS)
     .default(DEFAULT_ODATA_VERSION)
     .describe(
-      'Azure DevOps Analytics OData version (default: "v3.0-preview").',
+      'Azure DevOps Analytics OData version: "v1.0", "v2.0", "v3.0-preview" (default), or "v4.0-preview".',
     ),
   select: z
     .array(z.string().min(1))
@@ -99,24 +99,24 @@ export const QueryAnalyticsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'OData $filter expression (e.g. "State eq \'Active\' and ChangedDate ge 2026-11-01T00:00:00Z"). DateTimeOffset literals MUST include a timezone offset (Z or ±HH:MM).',
+      'OData $filter expression (such as "State eq \'Active\' and ChangedDate ge 2026-11-01T00:00:00Z"). DateTimeOffset literals MUST include a timezone offset (Z or ±HH:MM).',
     ),
   apply: z
     .string()
     .optional()
     .describe(
-      'OData $apply aggregation pipeline (e.g. "groupby((DateSK,State),aggregate($count as ItemCount))"). Required for all *Snapshot entities.',
+      'OData $apply aggregation pipeline (such as "groupby((DateSK,State),aggregate($count as ItemCount))"). Required for all *Snapshot entities.',
     ),
   expand: z
     .string()
     .optional()
     .describe(
-      'OData $expand clause with nested $select (e.g. "AssignedTo($select=UserName)"). Expanding Revisions on WorkItems is blocked (query WorkItemRevisions instead).',
+      'OData $expand clause with nested $select (such as "AssignedTo($select=UserName)"). Expanding Revisions on WorkItems is blocked (query WorkItemRevisions instead).',
     ),
   orderby: z
     .string()
     .optional()
-    .describe('OData $orderby clause (e.g. "StoryPoints desc").'),
+    .describe('OData $orderby clause (such as "StoryPoints desc").'),
   top: z
     .number()
     .int()
@@ -127,7 +127,7 @@ export const QueryAnalyticsSchema = z.object({
     )
     .optional()
     .describe(
-      `Maximum number of rows to return ($top; default: 100, hard max: ${MAX_ANALYTICS_TOP}).`,
+      `Maximum number of rows to return ($top, default: 100, hard max: ${MAX_ANALYTICS_TOP}).`,
     ),
   skip: z
     .number()
@@ -184,7 +184,7 @@ export const GetAnalyticsMetricsSchema = z.object({
     .enum(ODATA_VERSIONS)
     .default(DEFAULT_ODATA_VERSION)
     .describe(
-      'Azure DevOps Analytics OData version (default: "v3.0-preview" for Server 2019/2020/2022 + Cloud compatibility).',
+      'Azure DevOps Analytics OData version: "v1.0", "v2.0", "v3.0-preview" (default for Azure DevOps Services and Azure DevOps Server 2019/2020/2022 compatibility), or "v4.0-preview".',
     ),
   days: z
     .number()
@@ -193,13 +193,13 @@ export const GetAnalyticsMetricsSchema = z.object({
     .max(3650)
     .optional()
     .describe(
-      'Optional rolling lookback window in days (e.g. 30). Omit to aggregate all available Analytics history.',
+      'Optional rolling lookback window in days (such as 30). Omit to aggregate all available Analytics history.',
     ),
   startDate: IsoDateTimeWithTimezoneSchema.optional().describe(
-    'Optional inclusive ISO 8601 start DateTimeOffset with timezone offset (e.g. "2026-11-01T00:00:00Z").',
+    'Optional inclusive ISO 8601 start DateTimeOffset with timezone offset (such as "2026-11-01T00:00:00Z").',
   ),
   endDate: IsoDateTimeWithTimezoneSchema.optional().describe(
-    'Optional inclusive ISO 8601 end DateTimeOffset with timezone offset (e.g. "2026-11-30T23:59:59Z").',
+    'Optional inclusive ISO 8601 end DateTimeOffset with timezone offset (such as "2026-11-30T23:59:59Z").',
   ),
   pipelineName: z
     .string()
@@ -213,20 +213,20 @@ export const GetAnalyticsMetricsSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      'Optional branch name filter, e.g. "refs/heads/main" (applicable to pipeline_* and test_* presets).',
+      'Optional branch name filter, such as "refs/heads/main" (applicable to pipeline_* and test_* presets).',
     ),
   workflow: z
     .enum(['Build', 'Release'])
     .optional()
     .describe(
-      'Optional test execution workflow filter ("Build" or "Release"; applicable to flaky_tests and failed_tests).',
+      'Optional test execution workflow filter ("Build" or "Release", applicable to flaky_tests and failed_tests).',
     ),
   workItemType: z
     .string()
     .min(1)
     .optional()
     .describe(
-      'Optional work item type filter, e.g. "User Story" or "Bug" (applicable to work_item_* presets).',
+      'Optional work item type filter, such as "User Story" or "Bug" (applicable to work_item_* presets).',
     ),
   areaPath: z
     .string()

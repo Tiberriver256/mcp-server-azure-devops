@@ -17,5 +17,5 @@ export const ListPipelinesSchema = z.object({
   orderBy: z
     .string()
     .optional()
-    .describe('Order by field and direction (e.g., "createdDate desc")'),
+    .describe('Order by field and direction (for example, "createdDate desc")'),
 });

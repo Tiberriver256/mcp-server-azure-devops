@@ -1,114 +1,132 @@
 # Core Navigation Tools for Azure DevOps
 
-This document provides an overview of the core navigation tools available in the Azure DevOps MCP server. These tools help you discover and navigate the organizational structure of Azure DevOps, from organizations down to repositories.
+This reference and workflow guide covers the core discovery tools in `mcp-server-azure-devops` for Model Context Protocol (MCP) users and runtime MCP client agents. Use these tools to navigate top-down from organizations to projects, repositories, and pull requests.
 
 ## Navigation Hierarchy
 
-Azure DevOps resources are organized in a hierarchical structure:
+Azure DevOps organizes resources in a top-down hierarchy:
 
-```
-Organizations
+```text
+Organizations (Azure DevOps Services) or Collections (Azure DevOps Server)
 └── Projects
     ├── Repositories
-    │   └── Branches, Files, etc.
+    │   ├── Branches, Commits, and Files
     │   └── Pull Requests
     └── Work Items
 ```
 
-The core navigation tools allow you to explore this hierarchy from top to bottom.
-
 ## Available Tools
 
-| Tool Name                                                     | Description                                                 | Required Parameters | Optional Parameters                       |
-| ------------------------------------------------------------- | ----------------------------------------------------------- | ------------------- | ----------------------------------------- |
-| [`list_organizations`](./organizations.md#list_organizations) | Lists all Azure DevOps organizations accessible to the user | None                | None                                      |
-| [`list_projects`](./projects.md#list_projects)                | Lists all projects in the organization                      | None                | stateFilter, top, skip, continuationToken |
-| [`list_repositories`](./repositories.md#list_repositories)    | Lists all repositories in a project                         | projectId           | includeLinks                              |
-| [`list_pull_requests`](./pull-requests.md#list_pull_requests) | Lists pull requests in a repository                         | projectId, repositoryId | status, creatorId, reviewerId, etc.    |
-| [`get_pull_request`](./pull-requests.md#get_pull_request)     | Gets a pull request by ID                                   | projectId, pullRequestId | None                                 |
+| Tool Name | Description | Required Parameters | Optional Parameters |
+| --- | --- | --- | --- |
+| [`list_organizations`](./organizations.md#list_organizations) | List all Azure DevOps Services organizations accessible to the active credentials (Services only). | None | None |
+| [`list_projects`](./projects.md#list_projects) | List all projects in an organization or collection. | None | `organizationId`, `stateFilter`, `top`, `skip`, `continuationToken` |
+| [`list_repositories`](./repositories.md#list_repositories) | List repositories in a project. | `projectId` (conditional) | `organizationId`, `includeLinks` |
+| [`list_pull_requests`](./pull-requests.md#list_pull_requests) | List pull requests in a repository. | `repositoryId`, `projectId` (conditional) | `organizationId`, `status`, `creatorId`, `reviewerId`, `sourceRefName`, `targetRefName`, `top`, `skip` |
+| [`get_pull_request`](./pull-requests.md#get_pull_request) | Get a pull request by ID without requiring a repository ID. | `projectId`, `pullRequestId` | `organizationId` |
+
+When you omit `projectId` in `list_repositories` or `list_pull_requests`, the server falls back to `AZURE_DEVOPS_DEFAULT_PROJECT`. If `AZURE_DEVOPS_DEFAULT_PROJECT` is unset, the call fails with `AzureDevOpsValidationError`.
 
 ## Common Use Cases
 
 ### Discovering Resource Structure
 
-A common workflow is to navigate the hierarchy to discover resources:
+Follow these steps to discover resources from top to bottom:
 
-1. Use `list_organizations` to find available organizations
-2. Use `list_projects` to find projects in a selected organization
-3. Use `list_repositories` to find repositories in a selected project
-4. Use `list_pull_requests` to find pull requests in a selected repository
-5. Use `get_pull_request` when you know a PR ID but not its repository
+1. Call `list_organizations` on Azure DevOps Services to discover available organizations.
+2. Call `list_projects` to list projects inside the target organization or collection.
+3. Call `list_repositories` with the chosen `projectId` to list Git repositories.
+4. Call `list_pull_requests` with `repositoryId` and `projectId` to inspect active pull requests.
+5. When you know a pull request ID but not its repository, call `get_pull_request`.
 
-Example:
+Step 1 (`list_organizations` arguments):
 
-```typescript
-// Step 1: Get all organizations
-const organizations = await mcpClient.callTool('list_organizations', {});
-const myOrg = organizations[0]; // Use the first organization for this example
-
-// Step 2: Get all projects in the organization
-const projects = await mcpClient.callTool('list_projects', {});
-const myProject = projects[0]; // Use the first project for this example
-
-// Step 3: Get all repositories in the project
-const repositories = await mcpClient.callTool('list_repositories', {
-  projectId: myProject.name,
-});
-const myRepo = repositories[0]; // Use the first repository for this example
-
-// Step 4: Get all active pull requests in the repository
-const pullRequests = await mcpClient.callTool('list_pull_requests', {
-  projectId: myProject.name,
-  repositoryId: myRepo.name,
-  status: 'active'
-});
-
-// Step 5: Fetch a PR directly by ID (no repository needed)
-const pullRequest = await mcpClient.callTool('get_pull_request', {
-  projectId: myProject.name,
-  pullRequestId: 42,
-});
+```json
+{}
 ```
 
-### Filtering Projects
+Step 2 (`list_projects` arguments):
 
-You can filter projects based on their state:
-
-```typescript
-// Get only well-formed projects (state = 1)
-const wellFormedProjects = await mcpClient.callTool('list_projects', {
-  stateFilter: 1,
-});
+```json
+{
+  "organizationId": "myorg"
+}
 ```
 
-### Pagination
+Step 3 (`list_repositories` arguments):
 
-For organizations with many projects or repositories, you can use pagination:
+```json
+{
+  "organizationId": "myorg",
+  "projectId": "MyProject"
+}
+```
 
-```typescript
-// Get projects with pagination (first 10 projects)
-const firstPage = await mcpClient.callTool('list_projects', {
-  top: 10,
-  skip: 0,
-});
+Step 4 (`list_pull_requests` arguments):
 
-// Get the next 10 projects
-const secondPage = await mcpClient.callTool('list_projects', {
-  top: 10,
-  skip: 10,
-});
+```json
+{
+  "organizationId": "myorg",
+  "projectId": "MyProject",
+  "repositoryId": "MyRepo",
+  "status": "active",
+  "top": 10
+}
+```
+
+Step 5 (`get_pull_request` arguments):
+
+```json
+{
+  "organizationId": "myorg",
+  "projectId": "MyProject",
+  "pullRequestId": 42
+}
+```
+
+### Filtering Projects by State
+
+Pass `stateFilter` to `list_projects` to return only projects in a specific lifecycle state (`0`: all, `1`: well-formed, `2`: creating, `3`: deleting, `4`: new):
+
+```json
+{
+  "stateFilter": 1
+}
+```
+
+### Paginating Large Project Lists
+
+Pass `top` and `skip` to `list_projects` to retrieve fixed-size pages.
+
+First page (`list_projects` arguments):
+
+```json
+{
+  "top": 10,
+  "skip": 0
+}
+```
+
+Second page (`list_projects` arguments):
+
+```json
+{
+  "top": 10,
+  "skip": 10
+}
 ```
 
 ## Detailed Documentation
 
-For detailed information about each tool, including parameters, response format, and error handling, please refer to the individual tool documentation:
+Review the full parameter tables, response shapes, and error handling for each tool in its dedicated reference guide:
 
-- [list_organizations](./organizations.md#list_organizations)
-- [list_projects](./projects.md#list_projects)
-- [list_repositories](./repositories.md#list_repositories)
-- [list_pull_requests](./pull-requests.md#list_pull_requests)
-- [create_pull_request](./pull-requests.md#create_pull_request)
+- [`list_organizations`](./organizations.md#list_organizations)
+- [`list_projects`](./projects.md#list_projects)
+- [`list_repositories`](./repositories.md#list_repositories)
+- [`list_pull_requests`](./pull-requests.md#list_pull_requests)
+- [`get_pull_request`](./pull-requests.md#get_pull_request)
+- [`create_pull_request`](./pull-requests.md#create_pull_request)
 
 ## Error Handling
 
-Each of these tools may throw various errors, such as authentication errors or permission errors. Be sure to implement proper error handling when using these tools. Refer to the individual tool documentation for specific error types that each tool might throw.
+Core navigation tools throw typed `AzureDevOpsError` subclasses for invalid input (`AzureDevOpsValidationError`), invalid credentials (`AzureDevOpsAuthenticationError`), missing permissions (`AzureDevOpsPermissionError`), and missing resources (`AzureDevOpsResourceNotFoundError`). Calling `list_organizations` against an on-premises Azure DevOps Server URL always returns `AzureDevOpsValidationError`.
