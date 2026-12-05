@@ -1,33 +1,32 @@
-# Authentication Examples
+# Environment Configuration Examples
 
-This directory contains example `.env` files for different authentication methods supported by the Azure DevOps MCP Server.
+This reference and how-to index serves local Model Context Protocol (MCP) users (`USER`) and self-hosting operators (`OPS`). Copy one of the `.env` templates below to configure authentication and transport settings for `@tiberriver256/mcp-server-azure-devops`.
 
 ## Available Examples
 
-1. **[pat-authentication.env](./pat-authentication.env)** - Example configuration for Personal Access Token (PAT) authentication
-2. **[azure-identity-authentication.env](./azure-identity-authentication.env)** - Example configuration for Azure Identity (DefaultAzureCredential) authentication
-3. **[azure-cli-authentication.env](./azure-cli-authentication.env)** - Example configuration for Azure CLI authentication
+| File | Authentication Method | Transport | Target Platform |
+| --- | --- | --- | --- |
+| [pat-authentication.env](./pat-authentication.env) | `pat` | `stdio` (or `http`) | Azure DevOps Services and Azure DevOps Server |
+| [azure-identity-authentication.env](./azure-identity-authentication.env) | `azure-identity` | `stdio` (or `http`) | Azure DevOps Services (Cloud only) |
+| [azure-cli-authentication.env](./azure-cli-authentication.env) | `azure-cli` | `stdio` (or `http`) | Azure DevOps Services (Cloud only) |
+| [entra-obo-http.env](./entra-obo-http.env) | `entra-obo` | Stateless `http` only | Azure DevOps Services (Cloud only) |
 
-## How to Use These Examples
+## Use an Example File
 
-1. Choose the authentication method that best suits your needs
-2. Copy the corresponding example file to the root of your project as `.env`
-3. Replace the placeholder values with your actual values
-4. Start the Azure DevOps MCP Server
-
-For example:
+1. Pick the template that matches your authentication method and deployment target.
+2. Copy the template to `.env` in your working directory.
+3. Replace every `<PLACEHOLDER>` value with your real settings and secrets.
+4. Start the server and confirm a successful connection with `list_projects` or `GET /healthz`.
 
 ```bash
-# Copy the PAT authentication example
 cp docs/examples/pat-authentication.env .env
-
-# Edit the .env file with your values
-nano .env
-
-# Start the server
-npm start
+npx -y @tiberriver256/mcp-server-azure-devops
 ```
 
-## Additional Resources
+If you run from a local source checkout instead of `npx`, compile first with `npm run build` and then run `npm start`.
 
-For more detailed information about authentication methods, setup instructions, and troubleshooting, refer to the [Authentication Guide](../authentication.md).
+## Related Guides
+
+- [Authentication Guide](../authentication.md) for Personal Access Token (PAT) scopes, Azure Identity setup, Microsoft Entra ID On-Behalf-Of (`entra-obo`), and troubleshooting.
+- [Configuration Reference](../configuration.md) for all 37 environment variables, 21 CLI flags, and toolset presets.
+- [HTTP and Docker Runbook](../deployment/http-and-docker.md) for Streamable HTTP, Docker, reverse-proxy Classless Inter-Domain Routing (CIDR) ranges, rate limits, and webhooks.

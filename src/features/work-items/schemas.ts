@@ -3,7 +3,7 @@ import { z } from 'zod';
 const projectIdDescription =
   'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)';
 const organizationIdDescription =
-  'The ID or name of the organization (defaults to configured organization)';
+  'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)';
 
 /**
  * Schema for getting a work item
@@ -14,7 +14,7 @@ export const GetWorkItemSchema = z.object({
     .enum(['none', 'relations', 'fields', 'links', 'all'])
     .optional()
     .describe(
-      'The level of detail to include in the response. Defaults to "all" if not specified.',
+      'The level of detail to include in the response: "none", "relations", "fields", "links", or "all". Defaults to "all" if not specified.',
     ),
 });
 
@@ -25,7 +25,7 @@ export const ListWorkItemsSchema = z.object({
   projectId: z.string().optional().describe(projectIdDescription),
   organizationId: z.string().optional().describe(organizationIdDescription),
   teamId: z.string().optional().describe('The ID of the team'),
-  queryId: z.string().optional().describe('ID of a saved work item query'),
+  queryId: z.string().optional().describe('GUID of a saved work item query'),
   wiql: z.string().optional().describe('Work Item Query Language (WIQL) query'),
   top: z.number().optional().describe('Maximum number of work items to return'),
   skip: z.number().optional().describe('Number of work items to skip'),
@@ -35,8 +35,8 @@ export const ListWorkItemsSchema = z.object({
     .describe(
       'List of additional fields to include in the response beyond the defaults ' +
         '(System.Id, System.Title, System.State, System.AssignedTo). ' +
-        'Use full field reference names, e.g. "Microsoft.VSTS.Scheduling.StoryPoints", ' +
-        '"System.IterationPath", "System.AreaPath".',
+        'Use full field reference names, such as "Microsoft.VSTS.Scheduling.StoryPoints", ' +
+        '"System.IterationPath", or "System.AreaPath".',
     ),
 });
 
@@ -49,14 +49,14 @@ export const CreateWorkItemSchema = z.object({
   workItemType: z
     .string()
     .describe(
-      'The type of work item to create (e.g., "Task", "Bug", "User Story")',
+      'The type of work item to create (for example, "Task", "Bug", or "User Story")',
     ),
   title: z.string().describe('The title of the work item'),
   description: z
     .string()
     .optional()
     .describe(
-      'Work item description. Defaults to HTML format; set descriptionFormat to "markdown" to store and render as Markdown. Other multi-line text fields (i.e., System.History, AcceptanceCriteria, etc.) use HTML format by default. Do not use CDATA tags.',
+      'Work item description. Defaults to HTML format. Set descriptionFormat to "markdown" to store and render as Markdown. Other multi-line text fields (such as System.History and AcceptanceCriteria) use HTML format by default. Do not use CDATA tags.',
     ),
   descriptionFormat: z
     .enum(['html', 'markdown'])
@@ -83,7 +83,7 @@ export const CreateWorkItemSchema = z.object({
     .record(z.string(), z.any())
     .optional()
     .describe(
-      'Additional Azure DevOps fields to set by reference name (fields not exposed as named parameters). Example for Bug severity: { "Microsoft.VSTS.Common.Severity": "1 - Critical" } (accepted values: "1 - Critical", "2 - High", "3 - Medium", "4 - Low"). Multi-line text fields (i.e., System.History, AcceptanceCriteria, etc.) must use HTML format. Do not use CDATA tags.',
+      'Additional Azure DevOps fields to set by reference name (fields not exposed as named parameters). Example for Bug severity: { "Microsoft.VSTS.Common.Severity": "1 - Critical" } (accepted values: "1 - Critical", "2 - High", "3 - Medium", "4 - Low"). Multi-line text fields (such as System.History and AcceptanceCriteria) must use HTML format. Do not use CDATA tags.',
     ),
 });
 
@@ -97,7 +97,7 @@ export const UpdateWorkItemSchema = z.object({
     .string()
     .optional()
     .describe(
-      'Updated work item description. When descriptionFormat is omitted or "html", the field preserves its existing format (HTML or Markdown); set descriptionFormat to "markdown" to store or switch System.Description to Markdown. Other multi-line text fields (i.e., System.History, AcceptanceCriteria, etc.) use HTML format by default. Do not use CDATA tags.',
+      'Updated work item description. When descriptionFormat is omitted or "html", the field preserves its existing format (HTML or Markdown). Set descriptionFormat to "markdown" to store or switch System.Description to Markdown. Other multi-line text fields (such as System.History and AcceptanceCriteria) use HTML format by default. Do not use CDATA tags.',
     ),
   descriptionFormat: z
     .enum(['html', 'markdown'])
@@ -138,7 +138,7 @@ export const UpdateWorkItemSchema = z.object({
     .record(z.string(), z.any())
     .optional()
     .describe(
-      'Additional Azure DevOps fields to update by reference name (fields not exposed as named parameters). Example for Bug severity: { "Microsoft.VSTS.Common.Severity": "1 - Critical" } (accepted values: "1 - Critical", "2 - High", "3 - Medium", "4 - Low"). Multi-line text fields (i.e., System.History, AcceptanceCriteria, etc.) must use HTML format. Do not use CDATA tags.',
+      'Additional Azure DevOps fields to update by reference name (fields not exposed as named parameters). Example for Bug severity: { "Microsoft.VSTS.Common.Severity": "1 - Critical" } (accepted values: "1 - Critical", "2 - High", "3 - Medium", "4 - Low"). Multi-line text fields (such as System.History and AcceptanceCriteria) must use HTML format. Do not use CDATA tags.',
     ),
 });
 
@@ -152,11 +152,13 @@ export const ManageWorkItemLinkSchema = z.object({
   organizationId: z.string().optional().describe(organizationIdDescription),
   operation: z
     .enum(['add', 'remove', 'update'])
-    .describe('The operation to perform on the link'),
+    .describe(
+      'The operation to perform on the link: "add", "remove", or "update"',
+    ),
   relationType: z
     .string()
     .describe(
-      'The reference name of the relation type (e.g., "System.LinkTypes.Hierarchy-Forward")',
+      'The reference name of the relation type (for example, "System.LinkTypes.Hierarchy-Forward")',
     ),
   newRelationType: z
     .string()
@@ -185,13 +187,15 @@ export const GetWorkItemCommentsSchema = z.object({
     .optional()
     .default('all')
     .describe(
-      'The level of detail to include in the comments response (Default: "all")',
+      'The level of detail to include in the comments response: "none", "reactions", "renderedText", or "all" (Default: "all")',
     ),
   order: z
     .enum(['asc', 'desc'])
     .optional()
     .default('asc')
-    .describe('The order in which to sort the comments (Default: "asc")'),
+    .describe(
+      'The order in which to sort the comments: "asc" or "desc" (Default: "asc")',
+    ),
 });
 
 /**
@@ -262,7 +266,7 @@ export const GetWorkItemRevisionsSchema = z.object({
     .optional()
     .default('none')
     .describe(
-      'The level of detail to include in the revision response (default: "none")',
+      'The level of detail to include in the revision response: "none", "relations", "fields", "links", or "all" (default: "none")',
     ),
 });
 

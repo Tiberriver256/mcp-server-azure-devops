@@ -1,37 +1,37 @@
-# Azure DevOps Wiki Tools
+# Wikis Toolset Reference
 
-This document describes the tools available for working with Azure DevOps wikis.
+This reference document covers the 6 tools in the `wikis` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
 
-## get_wikis
+## Overview
 
-Lists all wikis in a project or organization.
+Use the `wikis` toolset to discover project and code wikis, list wiki pages, read markdown content, create wikis, and create or update wiki pages. Five tools support both Azure DevOps Services and Azure DevOps Server 2019 or newer. `list_wiki_pages` requires Azure DevOps Services or Azure DevOps Server 2020 or newer.
 
-### Description
+- [`get_wikis`](#get_wikis)
+- [`get_wiki_page`](#get_wiki_page)
+- [`create_wiki`](#create_wiki)
+- [`update_wiki_page`](#update_wiki_page)
+- [`list_wiki_pages`](#list_wiki_pages)
+- [`create_wiki_page`](#create_wiki_page)
 
-The `get_wikis` tool retrieves all wikis available in a specified Azure DevOps project or organization. This is useful for discovering which wikis are available before working with specific wiki pages.
+## Tools
 
-### Parameters
+### `get_wikis`
 
-- `organizationId` (optional): The ID or name of the organization. If not provided, the default organization from environment settings will be used.
-- `projectId` (optional): The ID or name of the project. If not provided, the default project from environment settings will be used.
+List all wikis in a project or organization.
 
-```json
-{
-  "organizationId": "MyOrganization",
-  "projectId": "MyProject"
-}
-```
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-### Response
+**Parameters**
 
-The tool returns an array of wiki objects, each containing:
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `projectId` | string | No | Project ID or name. Defaults to `AZURE_DEVOPS_DEFAULT_PROJECT` when set, or queries at organization scope when omitted. |
 
-- `id`: The unique identifier of the wiki
-- `name`: The name of the wiki
-- `url`: The URL of the wiki
-- Other wiki properties such as `remoteUrl` and `type`
+**Response**
 
-Example response:
+Returns a JSON array of `WikiV2` objects containing `id`, `name`, `type`, `projectId`, `repositoryId`, `mappedPath`, `url`, and `remoteUrl`.
 
 ```json
 [
@@ -45,105 +45,158 @@ Example response:
 ]
 ```
 
-## get_wiki_page
+**Error Cases**
 
-Gets the content of a specific wiki page.
+- Authentication error when credentials are missing, invalid, or expired.
+- Permission error when the caller lacks wiki read access (`vso.wiki`).
+- Resource not found error when `projectId` does not exist.
 
-### Description
-
-The `get_wiki_page` tool retrieves the content of a specified wiki page as plain text. This is useful for viewing the content of wiki pages programmatically.
-
-### Parameters
-
-- `organizationId` (optional): The ID or name of the organization. If not provided, the default organization from environment settings will be used.
-- `projectId` (optional): The ID or name of the project. If not provided, the default project from environment settings will be used.
-- `wikiId` (required): The ID or name of the wiki containing the page.
-- `pagePath` (required): The path of the page within the wiki (e.g., "/Home" or "/Folder/Page").
+**Example**
 
 ```json
 {
-  "organizationId": "MyOrganization",
+  "projectId": "MyProject"
+}
+```
+
+### `get_wiki_page`
+
+Get the markdown content of a specific wiki page as plain text.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `wikiId` | string | Yes | ID or name of the wiki that contains the page. |
+| `pagePath` | string | Yes | Path of the page within the wiki, such as `/Home` or `/Folder/Page`. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+
+**Response**
+
+Returns the raw markdown text of the requested wiki page retrieved with `Accept: text/plain`.
+
+```markdown
+# Welcome to the Wiki
+
+This is the home page of the wiki.
+```
+
+**Error Cases**
+
+- `AzureDevOpsResourceNotFoundError` when the wiki or page path does not exist.
+- `AzureDevOpsPermissionError` when the caller lacks wiki read permissions (`vso.wiki`).
+- Validation error when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+
+**Example**
+
+```json
+{
   "projectId": "MyProject",
   "wikiId": "MyWiki",
   "pagePath": "/Home"
 }
 ```
 
-### Response
+### `create_wiki`
 
-The tool returns the content of the wiki page as a string in markdown format.
+Create a new project wiki or code wiki in an Azure DevOps project.
 
-Example response:
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-```markdown
-# Welcome to the Wiki
+**Parameters**
 
-This is the home page of the wiki.
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | string | Yes | Name of the new wiki. |
+| `type` | string | No | Wiki type: `projectWiki` or `codeWiki`. Defaults to `projectWiki`. |
+| `repositoryId` | string | Conditional | Git repository Globally Unique Identifier (GUID) to publish. Required when `type` is `codeWiki`. |
+| `mappedPath` | string | No | Folder path inside the repository to publish as a code wiki. Defaults to `/`. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
 
-## Getting Started
+**Response**
 
-Here are some links to help you get started:
-- [Documentation](/Documentation)
-- [Tutorials](/Tutorials)
-- [FAQ](/FAQ)
-```
+Returns the created `WikiV2` object containing `id`, `name`, `type`, `projectId`, `repositoryId`, `mappedPath`, `url`, and `remoteUrl`.
 
-### Error Handling
+**Error Cases**
 
-The tool may throw the following errors:
+- Validation error when `type` is `codeWiki` and `repositoryId` is omitted, or when `projectId` cannot be resolved.
+- Conflict error when a project wiki already exists in the project or when the wiki name already exists.
+- Permission error when the caller lacks wiki write permissions (`vso.wiki_write`).
 
-- `AzureDevOpsResourceNotFoundError`: If the specified wiki or page does not exist
-- `AzureDevOpsPermissionError`: If the authenticated user does not have permission to access the wiki
-- General errors: If other unexpected errors occur during the request
-
-### Example Usage
-
-```typescript
-// Example MCP client call
-const result = await mcpClient.callTool('get_wiki_page', {
-  projectId: 'MyProject',
-  wikiId: 'MyWiki',
-  pagePath: '/Home'
-});
-console.log(result);
-```
-
-### Implementation Details
-
-This tool uses the Azure DevOps REST API to retrieve the wiki page content with the `Accept: text/plain` header to get the content directly in text format. The page path is properly encoded to handle spaces and special characters in the URL.
-
-## list_wiki_pages
-
-Lists all pages within a specified Azure DevOps wiki.
-
-### Description
-
-The `list_wiki_pages` tool retrieves a list of all pages within a specified wiki. It returns summary information for each page, including the page ID, path, URL, and order. This is useful for discovering the structure and contents of a wiki before working with specific pages.
-
-### Parameters
-
-- `organizationId` (optional): The ID or name of the organization. If not provided, the default organization from environment settings will be used.
-- `projectId` (optional): The ID or name of the project. If not provided, the default project from environment settings will be used.
-- `wikiId` (required): The ID or name of the wiki to list pages from.
+**Example**
 
 ```json
 {
-  "organizationId": "MyOrganization",
   "projectId": "MyProject",
-  "wikiId": "MyWiki"
+  "name": "Engineering-Wiki",
+  "type": "projectWiki"
 }
 ```
 
-### Response
+### `update_wiki_page`
 
-The tool returns an array of wiki page summary objects, each containing:
+Update the markdown content of a wiki page using ETag optimistic concurrency (`If-Match`), or create the page when `pagePath` does not exist.
 
-- `id`: The unique numeric identifier of the page
-- `path`: The path of the page within the wiki (e.g., "/Home" or "/Folder/Page")
-- `url`: The URL to access the page (optional)
-- `order`: The display order of the page (optional)
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-Example response:
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `wikiId` | string | Yes | ID or name of the wiki. |
+| `pagePath` | string | Yes | Path of the page to update or create, such as `/Home` or `/Docs/Guide`. |
+| `content` | string | Yes | New markdown content for the wiki page. |
+| `comment` | string | No | Optional commit comment for the update. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+
+**Response**
+
+Returns the wiki page object containing `path`, `content`, `version` (extracted from the HTTP `ETag` header), `message`, `gitItemPath`, and `url`. When updating an existing page, `message` is `Page updated successfully`. When `pagePath` does not exist yet, this tool creates the page and returns `Page created successfully`.
+
+**Error Cases**
+
+- `AzureDevOpsResourceNotFoundError` when the wiki does not exist. A missing `pagePath` creates the page instead of throwing.
+- Concurrency error when the page changes between the ETag read and the update request.
+- Permission error when the caller lacks wiki write access (`vso.wiki_write`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "wikiId": "MyWiki",
+  "pagePath": "/Home",
+  "content": "# Updated Home\n\nWelcome to the project wiki.",
+  "comment": "Refresh landing page"
+}
+```
+
+### `list_wiki_pages`
+
+List all pages in an Azure DevOps wiki with summary metadata.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 Release to Manufacturing (RTM) (API `5.0`) does not support `wiki/pagesbatch` and returns `AzureDevOpsValidationError`.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `wikiId` | string | Yes | ID or name of the wiki to list pages from. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+
+**Response**
+
+Returns a JSON array of `WikiPageSummary` entries sorted by `order` and `path`. The tool paginates `POST /_apis/wiki/wikis/{wikiId}/pagesbatch` using `continuationToken` with repeated-token cycle detection. Each object contains `id`, `path`, `url`, and `order`.
 
 ```json
 [
@@ -155,129 +208,64 @@ Example response:
   },
   {
     "id": 2,
-    "path": "/Documentation",
-    "url": "https://dev.azure.com/MyOrganization/MyProject/_wiki/wikis/MyWiki/2/Documentation",
-    "order": 1
-  },
-  {
-    "id": 3,
     "path": "/Documentation/Getting-Started",
-    "url": "https://dev.azure.com/MyOrganization/MyProject/_wiki/wikis/MyWiki/3/Getting-Started",
-    "order": 2
+    "url": "https://dev.azure.com/MyOrganization/MyProject/_wiki/wikis/MyWiki/2/Documentation/Getting-Started",
+    "order": 1
   }
 ]
 ```
 
-### Error Handling
+**Error Cases**
 
-The tool may throw the following errors:
+- `AzureDevOpsValidationError` on Azure DevOps Server 2019 RTM (API `5.0`) because `_apis/wiki/.../pagesbatch` is unavailable, or when `projectId` is omitted without `AZURE_DEVOPS_DEFAULT_PROJECT`.
+- `AzureDevOpsResourceNotFoundError` when the specified wiki does not exist.
+- `AzureDevOpsPermissionError` when the caller lacks wiki read access (`vso.wiki`).
 
-- `AzureDevOpsResourceNotFoundError`: If the specified wiki does not exist
-- `AzureDevOpsPermissionError`: If the authenticated user does not have permission to access the wiki
-- `AzureDevOpsError`: If other unexpected errors occur during the request
+**Example**
 
-### Example Usage
-
-```typescript
-// Example MCP client call
-const result = await mcpClient.callTool('list_wiki_pages', {
-  projectId: 'MyProject',
-  wikiId: 'MyWiki'
-});
-console.log(result);
+```json
+{
+  "projectId": "MyProject",
+  "wikiId": "MyWiki"
+}
 ```
 
-### Implementation Details
+### `create_wiki_page`
 
-This tool uses the Azure DevOps REST API (`GET /_apis/wiki/wikis/{wikiId}/pages?recursionLevel=full`) with cycle detection and maps pages to `{ id, path, url, order }`.
+Create a new page at the target path in a wiki. When a page already exists at that path, this tool updates the existing page.
 
-## create_wiki
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-Creates a new project wiki or code wiki in an Azure DevOps project.
+**Parameters**
 
-### Parameters
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `wikiId` | string | Yes | ID or name of the wiki. |
+| `content` | string | Yes | Markdown content for the new or updated page. |
+| `pagePath` | string | No | Path for the page inside the wiki, such as `/Runbooks/Deploy`. Defaults to `/`. |
+| `comment` | string | No | Optional commit comment for the page change. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
 
-| Parameter        | Type   | Required | Description                                                                                      |
-| ---------------- | ------ | -------- | ------------------------------------------------------------------------------------------------ |
-| `name`           | string | Yes      | Name of the new wiki                                                                             |
-| `type`           | string | No       | Wiki type: `"projectWiki"` (default) or `"codeWiki"`                                             |
-| `projectId`      | string | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`)                       |
-| `organizationId` | string | No       | Optional Azure DevOps Services organization override                                             |
-| `repositoryId`   | string | No       | Repository ID (required when `type` is `"codeWiki"`)                                             |
-| `mappedPath`     | string | No       | Path inside the repository to publish as a code wiki (default: `"/"`)                            |
+**Response**
 
-### Response
+Returns the created or updated wiki page object containing `path`, `content`, `version` (extracted from the HTTP `ETag` header), `message` (`Page created successfully` or `Page updated successfully`), `gitItemPath`, and `url`.
 
-Returns the created Azure DevOps `WikiV2` object (`id`, `name`, `type`, `projectId`, `repositoryId`, `mappedPath`, `url`, `remoteUrl`).
+**Error Cases**
 
-### Example Usage
+- `AzureDevOpsResourceNotFoundError` when the wiki does not exist.
+- Permission error when the caller lacks wiki write access (`vso.wiki_write`).
+- Validation error when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
 
-```typescript
-const wiki = await mcpClient.callTool('create_wiki', {
-  projectId: 'MyProject',
-  name: 'Engineering-Wiki',
-  type: 'projectWiki',
-});
-```
+**Example**
 
-## update_wiki_page
-
-Updates the Markdown content of an existing wiki page using ETag-based optimistic concurrency (`If-Match`).
-
-### Parameters
-
-| Parameter        | Type   | Required | Description                                                                                      |
-| ---------------- | ------ | -------- | ------------------------------------------------------------------------------------------------ |
-| `wikiId`         | string | Yes      | The ID or name of the wiki                                                                       |
-| `pagePath`       | string | Yes      | Path of the page within the wiki (e.g., `"/Home"` or `"/Docs/Guide"`)                            |
-| `content`        | string | Yes      | New Markdown content for the page                                                                |
-| `comment`        | string | No       | Optional commit/change comment                                                                   |
-| `projectId`      | string | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`)                       |
-| `organizationId` | string | No       | Optional Azure DevOps Services organization override                                             |
-
-### Response
-
-Returns the updated wiki page object (`path`, `content`, `eTag`, `gitItemPath`, `url`).
-
-### Example Usage
-
-```typescript
-await mcpClient.callTool('update_wiki_page', {
-  projectId: 'MyProject',
-  wikiId: 'MyWiki',
-  pagePath: '/Home',
-  content: '# Updated Home\n\nWelcome!',
-  comment: 'Refresh landing page',
-});
-```
-
-## create_wiki_page
-
-Creates a new wiki page (or updates an existing page) at a specified path.
-
-### Parameters
-
-| Parameter        | Type   | Required | Description                                                                                      |
-| ---------------- | ------ | -------- | ------------------------------------------------------------------------------------------------ |
-| `wikiId`         | string | Yes      | The ID or name of the wiki                                                                       |
-| `content`        | string | Yes      | Markdown content for the page                                                                    |
-| `pagePath`       | string | No       | Path for the page within the wiki (default: `"/"`)                                               |
-| `comment`        | string | No       | Optional commit/change comment                                                                   |
-| `projectId`      | string | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`)                       |
-| `organizationId` | string | No       | Optional Azure DevOps Services organization override                                             |
-
-### Response
-
-Returns the created/updated wiki page object (`path`, `content`, `eTag`, `gitItemPath`, `url`).
-
-### Example Usage
-
-```typescript
-await mcpClient.callTool('create_wiki_page', {
-  projectId: 'MyProject',
-  wikiId: 'MyWiki',
-  pagePath: '/Runbooks/Deploy',
-  content: '# Deployment Runbook\n\n1. Verify CI green.',
-  comment: 'Add deployment runbook',
-});
+```json
+{
+  "projectId": "MyProject",
+  "wikiId": "MyWiki",
+  "pagePath": "/Runbooks/Deploy",
+  "content": "# Deployment Runbook\n\n1. Verify CI status.",
+  "comment": "Add deployment runbook"
+}
 ```

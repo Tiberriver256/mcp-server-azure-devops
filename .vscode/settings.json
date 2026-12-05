@@ -1,8 +1,8 @@
 {
   "explorer.fileNesting.enabled": true,
   "explorer.fileNesting.patterns": {
-    "*.ts": "${capture}.spec.unit.ts, ${capture}.spec.int.ts, ${capture}.spec.e2e.ts"
+    "*.ts": "${capture}.spec.unit.ts, ${capture}.spec.prop.ts, ${capture}.spec.diff.ts, ${capture}.spec.int.ts, ${capture}.spec.e2e.ts"
   },
-  "typescript.preferences.importModuleSpecifier": "non-relative",
+  "typescript.preferences.importModuleSpecifier": "relative",
   "typescript.updateImportsOnFileMove.enabled": "always"
-} 
+}

@@ -1,63 +1,58 @@
-# Pipeline Tools
+# Pipelines Toolset Reference
 
-This document describes the tools available for working with Azure DevOps pipelines.
+This reference document covers the 10 tools in the `pipelines` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
 
-## Table of Contents
+## Overview
 
-- [`list_pipelines`](#list_pipelines) - List pipelines in a project
-- [`get_pipeline`](#get_pipeline) - Get details of a specific pipeline
-- [`list_pipeline_runs`](#list_pipeline_runs) - List recent runs for a pipeline
-- [`get_pipeline_run`](#get_pipeline_run) - Get details of a specific run (plus artifacts)
-- [`download_pipeline_artifact`](#download_pipeline_artifact) - Download an artifact file as text
-- [`pipeline_timeline`](#pipeline_timeline) - Retrieve the stage and job timeline for a run
-- [`get_pipeline_log`](#get_pipeline_log) - Retrieve raw or JSON-formatted log content
-- [`trigger_pipeline`](#trigger_pipeline) - Trigger a pipeline run
+Use the `pipelines` toolset to discover pipelines, inspect runs, download text artifacts, and read timelines or logs. You can also inspect build test results, trigger runs, and retry or cancel stages.
 
-## Referencing pipelines and runs by name
+- [`list_pipelines`](#list_pipelines)
+- [`get_pipeline`](#get_pipeline)
+- [`list_pipeline_runs`](#list_pipeline_runs)
+- [`get_pipeline_run`](#get_pipeline_run)
+- [`download_pipeline_artifact`](#download_pipeline_artifact)
+- [`pipeline_timeline`](#pipeline_timeline)
+- [`get_pipeline_log`](#get_pipeline_log)
+- [`trigger_pipeline`](#trigger_pipeline)
+- [`get_build_test_results`](#get_build_test_results)
+- [`retry_pipeline_stage`](#retry_pipeline_stage)
 
-All run-scoped tools (`get_pipeline_run`, `download_pipeline_artifact`, `pipeline_timeline`, `get_pipeline_log`) accept the identifiers shown in the Azure DevOps UI as an alternative to numeric IDs:
+## Referencing Pipelines and Runs by Name
 
-| Instead of   | Use            | Example                            |
-| ------------ | -------------- | ---------------------------------- |
-| `pipelineId` | `pipelineName` | `"CI Build"` or `"Backend/Deploy"` |
-| `runId`      | `buildNumber`  | `"20240115.3"`                     |
+All six run-scoped tools (`get_pipeline_run`, `download_pipeline_artifact`, `pipeline_timeline`, `get_pipeline_log`, `get_build_test_results`, and `retry_pipeline_stage`) accept the UI names shown in Azure DevOps as an alternative to numeric IDs.
 
-- Provide either `runId` or `buildNumber`, and at most one of `pipelineId` / `pipelineName`.
-- `buildNumber` is the run name (`Build.BuildNumber`). Combine it with `pipelineName` or `pipelineId`; without one the whole project is searched, which only works if the build number is unique.
-- Pipeline names are only unique per folder. If a name is ambiguous, the tool returns the candidates; prefix the name with its folder (`"Backend/Deploy"`, or `"/Deploy"` for the root folder) or use `pipelineId`.
-- `buildNumber` is matched exactly; `*` is not treated as a wildcard.
-- If no pipeline matches, similar names are suggested. If several runs share a build number, the matching run IDs are listed.
-- The pipeline-scoped tools `get_pipeline`, `list_pipeline_runs` and `trigger_pipeline` accept `pipelineName` instead of `pipelineId` (exactly one of them is required).
+| Numeric Identifier | Name Alternative | Example |
+| --- | --- | --- |
+| `pipelineId` | `pipelineName` | `CI Build` or `Backend/Deploy` |
+| `runId` | `buildNumber` | `20240115.3` |
 
-```javascript
-// "Check pipeline CI Build, build 20240115.3"
-const run = await callTool('get_pipeline_run', {
-  pipelineName: 'CI Build',
-  buildNumber: '20240115.3',
-});
+- Provide either `runId` or `buildNumber` on run-scoped tools, and provide at most one of `pipelineId` or `pipelineName`.
+- Combine `buildNumber` (`Build.BuildNumber`) with `pipelineName` or `pipelineId` whenever possible. Omitting the pipeline searches the entire project and fails when multiple runs share a build number.
+- Prefix `pipelineName` with its folder path (such as `Backend/Deploy`, or `/Deploy` for the root folder) when two pipelines share the same name.
+- `buildNumber` matches exact strings and treats `*` literally rather than as a wildcard.
+- When no pipeline matches, the tool suggests similar names. When a pipeline name or build number is ambiguous, the error lists matching candidates.
+- The three pipeline-scoped tools (`get_pipeline`, `list_pipeline_runs`, and `trigger_pipeline`) require exactly one of `pipelineId` or `pipelineName`.
 
-const failures = await callTool('pipeline_timeline', {
-  pipelineName: 'CI Build',
-  buildNumber: '20240115.3',
-  result: 'failed',
-});
-```
+## Tools
 
-## list_pipelines
+### `list_pipelines`
 
-Lists pipelines in a project.
+List pipelines (build definitions) in an Azure DevOps project.
 
-### Parameters
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 Release to Manufacturing (RTM) (API `5.0`) does not support `_apis/pipelines` and returns `AzureDevOpsValidationError`. For classic builds on Server 2019, use `pipeline_timeline`, `get_pipeline_log`, or `get_build_test_results`.
 
-| Parameter   | Type   | Required | Description                                               |
-| ----------- | ------ | -------- | --------------------------------------------------------- |
-| `projectId` | string | No       | The ID or name of the project (Default: from environment) |
-| `orderBy`   | string | No       | Order by field and direction (e.g., "createdDate desc")   |
-| `top`       | number | No       | Maximum number of pipelines to return                     |
+**Parameters**
 
-### Response
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `top` | number | No | Maximum number of pipelines to return. |
+| `orderBy` | string | No | Sort field and direction, such as `createdDate desc` or `name asc`. |
 
-Returns an array of pipeline objects:
+**Response**
+
+Returns a JSON array of pipeline objects with `id`, `revision`, `name`, `folder`, and `url`.
 
 ```json
 [
@@ -66,542 +61,413 @@ Returns an array of pipeline objects:
     "revision": 2,
     "name": "Node.js build pipeline",
     "folder": "\\",
-    "url": "https://dev.azure.com/organization/project/_apis/pipelines/4"
-  },
-  {
-    "id": 1,
-    "revision": 1,
-    "name": "Sample Pipeline",
-    "folder": "\\",
-    "url": "https://dev.azure.com/organization/project/_apis/pipelines/1"
+    "url": "https://dev.azure.com/my-org/MyProject/_apis/pipelines/4"
   }
 ]
 ```
 
-### Error Handling
+**Error Cases**
 
-- Returns `AzureDevOpsResourceNotFoundError` if the project does not exist
-- Returns `AzureDevOpsAuthenticationError` if authentication fails
-- Returns generic error messages for other failures
+- `AzureDevOpsValidationError` on Azure DevOps Server 2019 RTM (API `5.0`) because `_apis/pipelines` is absent.
+- `AzureDevOpsResourceNotFoundError` when the project does not exist.
+- `AzureDevOpsAuthenticationError` or permission error when credentials lack build read access (`vso.build`).
 
-### Example Usage
-
-```javascript
-// Using default project from environment
-const result = await callTool('list_pipelines', {});
-
-// Specifying project and limiting results
-const limitedResult = await callTool('list_pipelines', {
-  projectId: 'my-project',
-  top: 10,
-  orderBy: 'name asc',
-});
-```
-
-## get_pipeline
-
-Gets details of a specific pipeline.
-
-### Parameters
-
-| Parameter         | Type   | Required | Description                                                       |
-| ----------------- | ------ | -------- | ----------------------------------------------------------------- |
-| `projectId`       | string | No       | The ID or name of the project (Default: from environment)         |
-| `pipelineId`      | number | Yes*     | The numeric ID of the pipeline to retrieve                        |
-| `pipelineName`    | string | Yes*     | Pipeline name (optionally `Folder/Name`) instead of `pipelineId`  |
-| `pipelineVersion` | number | No       | The version of the pipeline to retrieve (latest if not specified) |
-
-\* Provide exactly one of `pipelineId` or `pipelineName`. See [Referencing pipelines and runs by name](#referencing-pipelines-and-runs-by-name).
-
-### Response
-
-Returns a pipeline object with the following structure:
+**Example**
 
 ```json
 {
-  "id": 4,
-  "revision": 2,
-  "name": "Node.js build pipeline",
-  "folder": "\\",
-  "url": "https://dev.azure.com/organization/project/_apis/pipelines/4",
-  "_links": {
-    "self": {
-      "href": "https://dev.azure.com/organization/project/_apis/pipelines/4"
-    },
-    "web": {
-      "href": "https://dev.azure.com/organization/project/_build/definition?definitionId=4"
-    }
-  },
-  "configuration": {
-    "path": "azure-pipelines.yml",
-    "repository": {
-      "id": "bd0e8130-7fba-4f3b-8559-54760b6e7248",
-      "type": "azureReposGit"
-    },
-    "type": "yaml"
-  }
+  "projectId": "MyProject",
+  "top": 10,
+  "orderBy": "name asc"
 }
 ```
 
-### Error Handling
+### `get_pipeline`
 
-- Returns `AzureDevOpsResourceNotFoundError` if the pipeline or project does not exist
-- Returns `AzureDevOpsResourceNotFoundError` if `pipelineName` cannot be found (similar names are suggested)
-- Returns `AzureDevOpsValidationError` if `pipelineName` is ambiguous (candidates are listed)
-- Returns `AzureDevOpsAuthenticationError` if authentication fails
-- Returns generic error messages for other failures
+Get configuration and metadata for a specific pipeline identified by `pipelineId` or `pipelineName`.
 
-### Example Usage
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 RTM (API `5.0`) does not support `_apis/pipelines` and returns `AzureDevOpsValidationError`. For classic builds on Server 2019, use `pipeline_timeline`, `get_pipeline_log`, or `get_build_test_results`.
 
-```javascript
-// Get latest version of a pipeline
-const result = await callTool('get_pipeline', {
-  pipelineId: 4,
-});
+**Parameters**
 
-// Get a pipeline by name
-const byName = await callTool('get_pipeline', {
-  pipelineName: 'Backend/Deploy',
-});
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `pipelineId` | integer | Conditional | Numeric ID of the pipeline. Provide exactly one of `pipelineId` or `pipelineName`. |
+| `pipelineName` | string | Conditional | Pipeline name (optionally `Folder/Name`). Provide exactly one of `pipelineId` or `pipelineName`. |
+| `pipelineVersion` | integer | No | Specific pipeline revision to retrieve. Defaults to the latest version. |
 
-// Get specific version of a pipeline
-const versionResult = await callTool('get_pipeline', {
-  projectId: 'my-project',
-  pipelineId: 4,
-  pipelineVersion: 2,
-});
-```
+**Response**
 
-## list_pipeline_runs
+Returns a pipeline object with `id`, `revision`, `name`, `folder`, `url`, `_links`, and `configuration` (YAML path and repository metadata).
 
-Lists recent runs for a given pipeline with optional filtering by branch, state, result, or time window.
+**Error Cases**
 
-### Parameters
+- `AzureDevOpsResourceNotFoundError` when the project or pipeline does not exist (suggests similar names when `pipelineName` misses).
+- `AzureDevOpsValidationError` on Azure DevOps Server 2019 RTM (API `5.0`), or when you pass both or neither of `pipelineId` and `pipelineName`. The tool also throws this error when `pipelineName` matches multiple folders.
+- `AzureDevOpsAuthenticationError` when authentication fails.
 
-| Parameter           | Type         | Required | Description                                                                 |
-| ------------------- | ------------ | -------- | --------------------------------------------------------------------------- |
-| `projectId`         | string       | No       | The ID or name of the project (Default: from environment)                   |
-| `pipelineId`        | number       | Yes*     | Numeric ID of the pipeline whose runs should be returned                    |
-| `pipelineName`      | string       | Yes*     | Pipeline name (optionally `Folder/Name`) instead of `pipelineId`            |
-| `top`               | number       | No       | Maximum rows to return (1-100, default 50)                                  |
-| `continuationToken` | string       | No       | Continuation token for paging through long histories                        |
-| `branch`            | string       | No       | Filter runs by branch (accepts `main` or full ref like `refs/heads/main`)   |
-| `state`             | string       | No       | Filter by current run state (`notStarted`, `inProgress`, `completed`, etc.) |
-| `result`            | string       | No       | Filter by final run result (`succeeded`, `failed`, `canceled`, etc.)        |
-| `createdFrom`       | string (ISO) | No       | Restrict runs created on or after this timestamp                            |
-| `createdTo`         | string (ISO) | No       | Restrict runs created on or before this timestamp                           |
-| `orderBy`           | string       | No       | Sort order for creation date (`createdDate desc` by default)                |
-
-\* Provide exactly one of `pipelineId` or `pipelineName`.
-
-### Response
-
-Returns the runs plus a continuation token when more pages are available:
+**Example**
 
 ```json
 {
-  "runs": [
-    {
-      "id": 13590799,
-      "name": "20251001.2",
-      "createdDate": "2025-10-01T08:59:27.343Z",
-      "state": "completed",
-      "result": "succeeded",
-      "pipeline": { "id": 69847, "name": "embed-confluence-content" },
-      "_links": {
-        "web": {
-          "href": "https://dev.azure.com/org/project/_build/results?buildId=13590799"
-        }
-      }
-    }
-  ],
-  "continuationToken": "eyJwYWdlIjoxfQ=="
+  "projectId": "MyProject",
+  "pipelineName": "Backend/Deploy",
+  "pipelineVersion": 2
 }
 ```
 
-### Error Handling
+### `list_pipeline_runs`
 
-- Returns `AzureDevOpsResourceNotFoundError` if the pipeline or project does not exist
-- Returns `AzureDevOpsAuthenticationError` if authentication fails
-- Returns generic error messages for other failures
+List recent runs for a pipeline identified by `pipelineId` or `pipelineName`, with optional branch, state, result, and date filters.
 
-### Example Usage
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 RTM (API `5.0`) does not support `_apis/pipelines` and returns `AzureDevOpsValidationError`. For classic builds on Server 2019, use `pipeline_timeline`, `get_pipeline_log`, or `get_build_test_results`.
 
-```javascript
-// Fetch the latest 10 runs on the main branch
-const runs = await callTool('list_pipeline_runs', {
-  pipelineId: 69847,
-  top: 10,
-  branch: 'main',
-});
+**Parameters**
 
-// Continue from a previous page
-const nextPage = await callTool('list_pipeline_runs', {
-  pipelineId: 69847,
-  continuationToken: runs.continuationToken,
-});
-```
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `pipelineId` | integer | Conditional | Numeric pipeline ID. Provide exactly one of `pipelineId` or `pipelineName`. |
+| `pipelineName` | string | Conditional | Pipeline name (optionally `Folder/Name`). Provide exactly one of `pipelineId` or `pipelineName`. |
+| `top` | integer | No | Maximum number of runs to return (`1` to `100`, default `50`). |
+| `continuationToken` | string | No | Continuation token returned by a previous page response. |
+| `branch` | string | No | Filter runs by branch name such as `main` or `refs/heads/main`. |
+| `state` | string | No | Filter by run state: `notStarted`, `inProgress`, `completed`, `cancelling`, or `postponed`. |
+| `result` | string | No | Filter by final result: `succeeded`, `partiallySucceeded`, `failed`, `canceled`, or `none`. |
+| `createdFrom` | string | No | Filter runs created at or after this ISO 8601 timestamp. |
+| `createdTo` | string | No | Filter runs created at or before this ISO 8601 timestamp. |
+| `orderBy` | string | No | Sort order: `createdDate desc` (default) or `createdDate asc`. |
 
-## get_pipeline_run
+**Response**
 
-Gets detailed information about a single pipeline run, including artifact listings when available.
+Returns `{ runs: PipelineRun[], continuationToken?: string }`. Each run contains `id`, `name`, `createdDate`, `state`, `result`, `pipeline`, and `_links`.
 
-### Parameters
+**Error Cases**
 
-| Parameter      | Type   | Required | Description                                                         |
-| -------------- | ------ | -------- | ------------------------------------------------------------------- |
-| `projectId`    | string | No       | The ID or name of the project (Default: from environment)           |
-| `runId`        | number | Yes*     | Numeric ID of the pipeline run                                      |
-| `buildNumber`  | string | Yes*     | Build number / run name (e.g. `20240115.3`) instead of `runId`      |
-| `pipelineId`   | number | No       | Validates the run belongs to this pipeline and scopes `buildNumber` |
-| `pipelineName` | string | No       | Pipeline name (optionally `Folder/Name`) instead of `pipelineId`    |
+- `AzureDevOpsValidationError` on Azure DevOps Server 2019 RTM (API `5.0`), or when you pass both or neither of `pipelineId` and `pipelineName`. The tool also throws this error for invalid filter enums.
+- `AzureDevOpsResourceNotFoundError` when the pipeline or project does not exist.
+- `AzureDevOpsAuthenticationError` when authentication fails.
 
-\* Provide exactly one of `runId` or `buildNumber`. See [Referencing pipelines and runs by name](#referencing-pipelines-and-runs-by-name).
-
-### Response
-
-Returns the pipeline run enriched with artifact metadata:
+**Example**
 
 ```json
 {
-  "id": 13590799,
-  "name": "20251001.2",
-  "state": "completed",
-  "result": "succeeded",
-  "pipeline": { "id": 69847, "name": "embed-confluence-content" },
-  "createdDate": "2025-10-01T08:59:27.343Z",
-  "artifacts": [
-    {
-      "name": "embedding-batch",
-      "type": "PipelineArtifact",
-      "downloadUrl": "https://.../embedding-batch.zip",
-      "signedContentUrl": "https://.../signedContent",
-      "items": [
-        { "path": "logs", "itemType": "folder" },
-        { "path": "logs/summary.json", "itemType": "file" }
-      ]
-    },
-    {
-      "name": "embedding-metrics",
-      "type": "Container",
-      "containerId": 39106000,
-      "rootPath": "embedding-metrics",
-      "items": [
-        { "path": "embedding_metrics.json", "itemType": "file", "size": 2048 }
-      ]
-    }
-  ]
+  "projectId": "MyProject",
+  "pipelineId": 42,
+  "branch": "main",
+  "result": "failed",
+  "top": 10
 }
 ```
 
-### Error Handling
+### `get_pipeline_run`
 
-- Returns `AzureDevOpsResourceNotFoundError` if the run or project does not exist
-- Returns `AzureDevOpsResourceNotFoundError` if `pipelineId` is provided and does not match the run
-- Returns `AzureDevOpsResourceNotFoundError` if `pipelineName` or `buildNumber` cannot be found
-- Returns `AzureDevOpsValidationError` if `pipelineName` or `buildNumber` is ambiguous (candidates are listed)
-- Returns `AzureDevOpsAuthenticationError` if authentication fails
-- Returns generic error messages for other failures
+Get full details and artifact listings for a specific pipeline run identified by `runId` or by `buildNumber` with an optional pipeline scope.
 
-### Example Usage
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 RTM (API `5.0`) does not support `_apis/pipelines` and returns `AzureDevOpsValidationError`. For classic builds on Server 2019, use `pipeline_timeline`, `get_pipeline_log`, or `get_build_test_results`.
 
-```javascript
-// Inspect a run and the files it produced
-const run = await callTool('get_pipeline_run', {
-  runId: 13590799,
-});
+**Parameters**
 
-// Guard against a run from another pipeline
-await callTool('get_pipeline_run', {
-  pipelineId: 69847,
-  runId: 13590799,
-});
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `runId` | integer | Conditional | Numeric run (build) ID. Provide exactly one of `runId` or `buildNumber`. |
+| `buildNumber` | string | Conditional | Build number as shown in the Azure DevOps UI, such as `20240115.3`. Provide exactly one of `runId` or `buildNumber`. |
+| `pipelineId` | integer | No | Optional pipeline ID that scopes `buildNumber` lookups and verifies the run belongs to that pipeline. Mutually exclusive with `pipelineName`. |
+| `pipelineName` | string | No | Optional pipeline name (optionally `Folder/Name`) as an alternative to `pipelineId`. |
 
-// Use the names shown in the UI instead of IDs
-await callTool('get_pipeline_run', {
-  pipelineName: 'CI Build',
-  buildNumber: '20240115.3',
-});
-```
+**Response**
 
-## download_pipeline_artifact
+Returns the pipeline run object enriched with an `artifacts` array containing `name`, `type` (`PipelineArtifact` or `Container`), download metadata, and listed file/folder `items`.
 
-Downloads a single file from a pipeline run artifact (container or pipeline artifact) and returns its textual content.
+**Error Cases**
 
-### Parameters
+- `AzureDevOpsResourceNotFoundError` when the project, run, `pipelineName`, or `buildNumber` does not exist, or when `runId` does not belong to the specified pipeline.
+- `AzureDevOpsValidationError` on Azure DevOps Server 2019 RTM (API `5.0`), or when you pass both or neither of `runId` and `buildNumber`. The tool also throws this error when `buildNumber` or `pipelineName` is ambiguous.
+- `AzureDevOpsAuthenticationError` when authentication fails.
 
-| Parameter      | Type   | Required | Description                                                           |
-| -------------- | ------ | -------- | --------------------------------------------------------------------- |
-| `projectId`    | string | No       | The ID or name of the project (Default: from environment)             |
-| `runId`        | number | Yes*     | Numeric ID of the pipeline run                                        |
-| `buildNumber`  | string | Yes*     | Build number / run name (e.g. `20240115.3`) instead of `runId`        |
-| `artifactPath` | string | Yes      | Artifact name and file path (e.g., `artifact-name/path/to/file.json`) |
-| `pipelineId`   | number | No       | Optional guard to disambiguate runs triggered by different pipelines  |
-| `pipelineName` | string | No       | Pipeline name (optionally `Folder/Name`) instead of `pipelineId`      |
-
-\* Provide exactly one of `runId` or `buildNumber`. See [Referencing pipelines and runs by name](#referencing-pipelines-and-runs-by-name).
-
-### Response
-
-Returns the file content along with artifact metadata:
+**Example**
 
 ```json
 {
-  "artifact": "embedding-metrics",
-  "path": "embedding-metrics/embedding_metrics.json",
-  "content": "{\n  \"status\": \"ok\"\n}"
+  "projectId": "MyProject",
+  "pipelineName": "CI Build",
+  "buildNumber": "20240115.3"
 }
 ```
 
-### Error Handling
+### `download_pipeline_artifact`
 
-- Returns `AzureDevOpsResourceNotFoundError` if the artifact or requested file is missing
-- Returns `AzureDevOpsAuthenticationError` if the artifact storage cannot be accessed
-- Returns generic error messages for other failures
+Download a single text file from a pipeline run artifact (container or pipeline artifact) and return its textual content.
 
-### Example Usage
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server. Server 2019 RTM supports classic Container build artifacts only. YAML `PipelineArtifact` downloads require Server 2020 or later or Azure DevOps Services.
 
-```javascript
-// Download a JSON summary generated by the run
-const artifact = await callTool('download_pipeline_artifact', {
-  runId: 13590799,
-  artifactPath: 'embedding-metrics/embedding_metrics.json',
-});
-console.log(JSON.parse(artifact.content));
-```
+**Parameters**
 
-## pipeline_timeline
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `artifactPath` | string | Yes | Artifact name and relative file path formatted as `<artifactName>/<path/to/file>`. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `runId` | integer | Conditional | Numeric run (build) ID. Provide exactly one of `runId` or `buildNumber`. |
+| `buildNumber` | string | Conditional | Build number such as `20240115.3`. Provide exactly one of `runId` or `buildNumber`. |
+| `pipelineId` | integer | No | Optional pipeline ID to scope `buildNumber` lookups and verify pipeline ownership. Mutually exclusive with `pipelineName`. |
+| `pipelineName` | string | No | Optional pipeline name (optionally `Folder/Name`) as an alternative to `pipelineId`. |
 
-Retrieves the timeline of stages, jobs, and tasks for a pipeline run with optional filtering by state and result.
+**Response**
 
-### Parameters
+Returns `{ artifact, path, content }` with the artifact name, full requested path, and UTF-8 text content.
 
-| Parameter      | Type                   | Required | Description                                                                 |
-| -------------- | ---------------------- | -------- | --------------------------------------------------------------------------- |
-| `projectId`    | string                 | No       | The ID or name of the project (Default: from environment)                   |
-| `runId`        | number                 | Yes*     | Numeric ID of the pipeline run                                              |
-| `buildNumber`  | string                 | Yes*     | Build number / run name (e.g. `20240115.3`) instead of `runId`              |
-| `timelineId`   | string                 | No       | Fetch a specific timeline record (otherwise returns the default timeline)   |
-| `pipelineId`   | number                 | No       | Optional pipeline ID; scopes `buildNumber` lookups                          |
-| `pipelineName` | string                 | No       | Pipeline name (optionally `Folder/Name`) instead of `pipelineId`            |
-| `state`        | string or string array | No       | Filter returned records by state (`pending`, `inProgress`, `completed`)     |
-| `result`       | string or string array | No       | Filter returned records by result (`succeeded`, `failed`, `canceled`, etc.) |
+**Error Cases**
 
-\* Provide exactly one of `runId` or `buildNumber`. See [Referencing pipelines and runs by name](#referencing-pipelines-and-runs-by-name).
+- `AzureDevOpsResourceNotFoundError` when the run, artifact, or file path does not exist.
+- `AzureDevOpsValidationError` when run identifiers are missing or ambiguous.
+- `AzureDevOpsAuthenticationError` when artifact storage access fails.
 
-### Response
-
-Returns the timeline records (filtered when requested):
+**Example**
 
 ```json
 {
-  "id": "f9d9c210-06c7-4e53-b45f-6b661341fa7f",
-  "records": [
-    {
-      "id": "Stage_1",
-      "name": "Build",
-      "type": "Stage",
-      "state": "completed",
-      "result": "succeeded",
-      "startTime": "2025-10-01T08:59:30.123Z",
-      "finishTime": "2025-10-01T09:02:10.456Z"
-    },
-    {
-      "id": "Job_1",
-      "name": "Agent job",
-      "type": "Job",
-      "parentId": "Stage_1",
-      "state": "completed",
-      "result": "succeeded"
-    }
-  ]
+  "projectId": "MyProject",
+  "runId": 13590799,
+  "artifactPath": "build-reports/summary.json"
 }
 ```
 
-### Error Handling
+### `pipeline_timeline`
 
-- Returns `AzureDevOpsResourceNotFoundError` if the timeline or project does not exist
-- Returns `AzureDevOpsAuthenticationError` if authentication fails
-- Returns generic error messages for other failures
+Retrieve the stage, job, and task timeline for a pipeline run, with optional `state` and `result` filters to reduce response size.
 
-### Example Usage
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-```javascript
-// Fetch the full timeline
-const timeline = await callTool('pipeline_timeline', {
-  runId: 13590799,
-});
+**Parameters**
 
-// Only keep completed records
-const completed = await callTool('pipeline_timeline', {
-  runId: 13590799,
-  state: 'completed',
-});
-```
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `runId` | integer | Conditional | Numeric run (build) ID. Provide exactly one of `runId` or `buildNumber`. |
+| `buildNumber` | string | Conditional | Build number such as `20240115.3`. Provide exactly one of `runId` or `buildNumber`. |
+| `timelineId` | string | No | Specific timeline Globally Unique Identifier (GUID). Defaults to the primary run timeline. |
+| `pipelineId` | integer | No | Optional pipeline ID that scopes `buildNumber` lookups. Mutually exclusive with `pipelineName`. |
+| `pipelineName` | string | No | Optional pipeline name (optionally `Folder/Name`) as an alternative to `pipelineId`. |
+| `state` | string or string[] | No | Filter timeline records by state: `pending`, `inProgress`, or `completed`. |
+| `result` | string or string[] | No | Filter timeline records by result: `succeeded`, `succeededWithIssues`, `failed`, `canceled`, `skipped`, or `abandoned`. |
 
-## get_pipeline_log
+**Response**
 
-Retrieves log content for a specific timeline log. Supports plain text or JSON (structured lines) formats.
+Returns `{ id, records }`. Each record contains `id`, `name`, `type` (`Stage`, `Job`, or `Task`), `parentId`, `state`, `result`, `startTime`, `finishTime`, and optional `log` (`id`, `url`).
 
-### Parameters
+**Error Cases**
 
-| Parameter      | Type   | Required | Description                                                      |
-| -------------- | ------ | -------- | ---------------------------------------------------------------- |
-| `projectId`    | string | No       | The ID or name of the project (Default: from environment)        |
-| `runId`        | number | Yes*     | Numeric ID of the pipeline run                                   |
-| `buildNumber`  | string | Yes*     | Build number / run name (e.g. `20240115.3`) instead of `runId`   |
-| `logId`        | number | Yes      | Log identifier from the timeline records                         |
-| `format`       | string | No       | `plain` (default) or `json`                                      |
-| `startLine`    | number | No       | First line to include (useful for large logs)                    |
-| `endLine`      | number | No       | Last line to include (exclusive, when paired with `startLine`)   |
-| `pipelineId`   | number | No       | Optional pipeline ID; scopes `buildNumber` lookups               |
-| `pipelineName` | string | No       | Pipeline name (optionally `Folder/Name`) instead of `pipelineId` |
+- `AzureDevOpsResourceNotFoundError` when the project, run, or timeline does not exist.
+- `AzureDevOpsValidationError` when run identifiers or filter values are invalid.
+- `AzureDevOpsAuthenticationError` when authentication fails.
 
-\* Provide exactly one of `runId` or `buildNumber`. See [Referencing pipelines and runs by name](#referencing-pipelines-and-runs-by-name).
-
-### Response
-
-- When `format` is omitted or set to `plain`, returns a newline-delimited string:
-
-```text
-Queueing build...
-Starting: Build
-##[section]Starting: Initialize job
-```
-
-- When `format` is set to `json`, returns the structured log payload from Azure DevOps:
-
-```json
-[
-  {
-    "line": 1,
-    "stepRecordId": "Job_1",
-    "content": "##[section]Starting: Initialize job"
-  }
-]
-```
-
-### Error Handling
-
-- Returns `AzureDevOpsResourceNotFoundError` if the log or project does not exist
-- Returns `AzureDevOpsAuthenticationError` if authentication fails
-- Returns generic error messages for other failures
-
-### Example Usage
-
-```javascript
-// Grab the first 200 lines of plain text
-const logText = await callTool('get_pipeline_log', {
-  runId: 13590799,
-  logId: 12,
-  startLine: 0,
-  endLine: 200,
-});
-
-// Fetch the same lines as structured JSON
-const logJson = await callTool('get_pipeline_log', {
-  runId: 13590799,
-  logId: 12,
-  format: 'json',
-  startLine: 0,
-  endLine: 200,
-});
-```
-
-## trigger_pipeline
-
-Triggers a run of a specific pipeline. Allows specifying the branch to run on and passing variables to customize the pipeline execution.
-
-### Parameters
-
-| Parameter            | Type   | Required | Description                                                           |
-| -------------------- | ------ | -------- | --------------------------------------------------------------------- |
-| `projectId`          | string | No       | The ID or name of the project (Default: from environment)             |
-| `pipelineId`         | number | Yes*     | The numeric ID of the pipeline to trigger                             |
-| `pipelineName`       | string | Yes*     | Pipeline name (optionally `Folder/Name`) instead of `pipelineId`      |
-| `branch`             | string | No       | The branch to run the pipeline on (e.g., "main", "feature/my-branch") |
-| `variables`          | object | No       | Variables to pass to the pipeline run                                 |
-| `templateParameters` | object | No       | Parameters for template-based pipelines                               |
-| `stagesToSkip`       | array  | No       | Stages to skip in the pipeline run                                    |
-
-\* Provide exactly one of `pipelineId` or `pipelineName`. See [Referencing pipelines and runs by name](#referencing-pipelines-and-runs-by-name).
-
-#### Variables Format
+**Example**
 
 ```json
 {
-  "myVariable": {
-    "value": "my-value",
-    "isSecret": false
-  },
-  "secretVariable": {
-    "value": "secret-value",
-    "isSecret": true
-  }
+  "projectId": "MyProject",
+  "pipelineName": "CI Build",
+  "buildNumber": "20240115.3",
+  "result": ["failed", "succeededWithIssues"]
 }
 ```
 
-### Response
+### `get_pipeline_log`
 
-Returns a run object with details about the triggered pipeline run:
+Retrieve log content for a specific timeline `logId` as plain text or structured JSON lines, with optional line range slicing.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `logId` | integer | Yes | Numeric log ID obtained from a `pipeline_timeline` record. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `runId` | integer | Conditional | Numeric run (build) ID. Provide exactly one of `runId` or `buildNumber`. |
+| `buildNumber` | string | Conditional | Build number such as `20240115.3`. Provide exactly one of `runId` or `buildNumber`. |
+| `format` | string | No | Output format: `plain` (default) or `json`. |
+| `startLine` | integer | No | Starting line number for slicing large logs. |
+| `endLine` | integer | No | Ending line number (exclusive when paired with `startLine`). |
+| `pipelineId` | integer | No | Optional pipeline ID that scopes `buildNumber` lookups. Mutually exclusive with `pipelineName`. |
+| `pipelineName` | string | No | Optional pipeline name (optionally `Folder/Name`) as an alternative to `pipelineId`. |
+
+**Response**
+
+Returns a newline-delimited string when `format` is `plain` (or omitted), or a structured JSON array of log line entries when `format` is `json`.
+
+**Error Cases**
+
+- `AzureDevOpsResourceNotFoundError` when the run, project, or log ID does not exist.
+- `AzureDevOpsValidationError` when run identifiers or `format` values are invalid.
+- `AzureDevOpsAuthenticationError` when authentication fails.
+
+**Example**
 
 ```json
 {
-  "id": 12345,
-  "name": "20230215.1",
-  "createdDate": "2023-02-15T10:30:00Z",
-  "url": "https://dev.azure.com/organization/project/_apis/pipelines/runs/12345",
-  "_links": {
-    "self": {
-      "href": "https://dev.azure.com/organization/project/_apis/pipelines/runs/12345"
-    },
-    "web": {
-      "href": "https://dev.azure.com/organization/project/_build/results?buildId=12345"
-    }
-  },
-  "state": 1,
-  "result": null,
+  "projectId": "MyProject",
+  "runId": 13590799,
+  "logId": 12,
+  "format": "plain",
+  "startLine": 0,
+  "endLine": 200
+}
+```
+
+### `trigger_pipeline`
+
+Queue a new run for a pipeline identified by `pipelineId` or `pipelineName`, with optional branch override, runtime variables, template parameters, and skipped stages.
+
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 RTM (API `5.0`) does not support `_apis/pipelines` and returns `AzureDevOpsValidationError`. For classic builds on Server 2019, use `pipeline_timeline`, `get_pipeline_log`, or `get_build_test_results`.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `pipelineId` | integer | Conditional | Numeric pipeline ID. Provide exactly one of `pipelineId` or `pipelineName`. |
+| `pipelineName` | string | Conditional | Pipeline name (optionally `Folder/Name`). Provide exactly one of `pipelineId` or `pipelineName`. |
+| `branch` | string | No | Branch name such as `main` or `feature/my-branch`. Uses the pipeline default branch when omitted. |
+| `variables` | object | No | Map of runtime variables keyed by name, each shaped as `{ "value": string, "isSecret"?: boolean }`. |
+| `templateParameters` | object | No | Key-value parameters for YAML template pipelines. |
+| `stagesToSkip` | string[] | No | List of stage names to skip in the triggered run. |
+
+**Response**
+
+Returns the newly queued pipeline run object containing `id`, `name`, `createdDate`, `state`, `result`, `url`, `_links`, and `variables`.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` on Azure DevOps Server 2019 RTM (API `5.0`), or when you pass both or neither of `pipelineId` and `pipelineName`. The tool also throws this error when `pipelineName` is ambiguous.
+- `AzureDevOpsResourceNotFoundError` when the project or pipeline does not exist.
+- Permission error when credentials lack build execute access (`vso.build_execute`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "pipelineName": "CI Build",
+  "branch": "feature/my-branch",
   "variables": {
-    "myVariable": {
-      "value": "my-value"
+    "deployEnvironment": {
+      "value": "staging",
+      "isSecret": false
     }
-  }
+  },
+  "stagesToSkip": ["PerfTests"]
 }
 ```
 
-### Error Handling
+### `get_build_test_results`
 
-- Returns `AzureDevOpsResourceNotFoundError` if the pipeline or project does not exist
-- Returns `AzureDevOpsResourceNotFoundError` if `pipelineName` cannot be found (similar names are suggested)
-- Returns `AzureDevOpsValidationError` if `pipelineName` is ambiguous (candidates are listed)
-- Returns `AzureDevOpsAuthenticationError` if authentication fails
-- Returns generic error messages for other failures
+Retrieve aggregated test run summaries and individual test case results for a pipeline run. Defaults to failure-focused outcomes (`Failed`, `Aborted`, `Timeout`, `Error`) with error messages and stack traces.
 
-### Example Usage
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2019+ (uses the cross-platform Test API `5.0`+)
 
-```javascript
-// Trigger a pipeline on the default branch
-// In this case, use default project from environment variables
-const result = await callTool('trigger_pipeline', {
-  pipelineId: 4,
-});
+**Parameters**
 
-// Trigger a pipeline on a specific branch with variables
-const runWithOptions = await callTool('trigger_pipeline', {
-  projectId: 'my-project',
-  pipelineId: 4,
-  branch: 'feature/my-branch',
-  variables: {
-    deployEnvironment: {
-      value: 'staging',
-      isSecret: false,
-    },
-  },
-});
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `runId` | integer | Conditional | Numeric run (build) ID. Provide exactly one of `runId` or `buildNumber`. |
+| `buildNumber` | string | Conditional | Build number such as `20240115.3`. Provide exactly one of `runId` or `buildNumber`. |
+| `pipelineId` | integer | No | Optional pipeline ID that scopes `buildNumber` lookups. Mutually exclusive with `pipelineName`. |
+| `pipelineName` | string | No | Optional pipeline name (optionally `Folder/Name`) as an alternative to `pipelineId`. |
+| `outcomes` | string or array | No | Filter by test outcome names (`Unspecified`, `None`, `Passed`, `Failed`, `Inconclusive`, `Timeout`, `Aborted`, `Blocked`, `NotExecuted`, `Warning`, `Error`, `NotApplicable`, `Paused`, `InProgress`, `NotImpacted`), numeric codes `0` to `14`, or `"all"`. Defaults to `["Failed", "Aborted", "Timeout", "Error"]`. |
+| `detailsToInclude` | string | No | Extra detail per test result: `None` (default), `Iterations`, `WorkItems`, `SubResults`, or `Point`. Non-`None` values cap per-run API `$top` at `200`. |
+| `maxResults` | integer | No | Maximum total test results returned across all test runs (`1` to `1000`, default `100`). |
+| `skip` | integer | No | Non-negative number of test results to skip per test run for pagination (default `0`). |
+| `topRuns` | integer | No | Maximum number of test runs inspected for the build (`1` to `200`, default `50`). |
 
-// Trigger a pipeline by name
-const runByName = await callTool('trigger_pipeline', {
-  pipelineName: 'CI Build',
-  branch: 'main',
-});
+**Response**
+
+Returns `{ buildId, projectId, summary, runs, results, truncated }`:
+
+- `summary`: Totals across inspected runs (`totalRuns`, `totalTests`, `passedTests`, `failedTests`, `incompleteTests`, `notApplicableTests`).
+- `runs`: Per-run summaries (`id`, `name`, `state`, `isAutomated`, test counts, timestamps, `url`).
+- `results`: Filtered test case items (`runId`, `id`, `runName`, `testCaseTitle`, `automatedTestName`, `automatedTestStorage`, `outcome`, `errorMessage`, `stackTrace`, `durationInMs`, optional `failingSince` and `associatedBugs`).
+- `truncated`: `true` when additional test runs or results exist beyond `topRuns`, `maxResults`, or per-run API ceilings.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `outcomes`, `detailsToInclude`, `maxResults`, `skip`, or run identifiers are invalid.
+- `AzureDevOpsResourceNotFoundError` when the build or project does not exist.
+- `AzureDevOpsAuthenticationError` or `AzureDevOpsPermissionError` when credentials lack test read access (`vso.test`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "runId": 13590799,
+  "outcomes": ["Failed", "Timeout"],
+  "detailsToInclude": "WorkItems",
+  "maxResults": 50
+}
+```
+
+### `retry_pipeline_stage`
+
+Retry, cancel, or run a specific stage in an existing pipeline run.
+
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 (API `5.0`) does not expose the stage update endpoint and returns an `AzureDevOpsValidationError`.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `stageRefName` | string | Yes | Stage reference name (identifier) from the pipeline YAML or `pipeline_timeline`, such as `Test`, `Build`, or `Deploy`. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `runId` | integer | Conditional | Numeric run (build) ID. Provide exactly one of `runId` or `buildNumber`. |
+| `buildNumber` | string | Conditional | Build number such as `20240115.3`. Provide exactly one of `runId` or `buildNumber`. |
+| `pipelineId` | integer | No | Optional pipeline ID that scopes `buildNumber` lookups. Mutually exclusive with `pipelineName`. |
+| `pipelineName` | string | No | Optional pipeline name (optionally `Folder/Name`) as an alternative to `pipelineId`. |
+| `state` | string | No | Action to perform on the stage: `retry` (default), `cancel`, or `run` (for manual or deferred stages). |
+| `forceRetryAllJobs` | boolean | No | When retrying, set `true` to re-run all jobs including succeeded ones. Defaults to `false` (retries only failed or canceled jobs). |
+| `retryDependencies` | boolean | No | Controls whether dependent downstream stages also retry. Omitted from the API request unless explicitly set. |
+
+**Response**
+
+Returns `{ buildId, stageRefName, state, forceRetryAllJobs, status: "accepted", retryDependencies? }`.
+
+```json
+{
+  "buildId": 13590799,
+  "stageRefName": "Deploy",
+  "state": "retry",
+  "forceRetryAllJobs": false,
+  "status": "accepted"
+}
+```
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` on Azure DevOps Server 2019 (API `5.0`) or when `stageRefName` is empty. The tool also throws this error when `state` is invalid or the stage cannot transition.
+- `AzureDevOpsResourceNotFoundError` when the project, build, or `stageRefName` does not exist.
+- `AzureDevOpsAuthenticationError` or `AzureDevOpsPermissionError` when credentials lack build execute permissions (`vso.build_execute`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "pipelineName": "CI Build",
+  "buildNumber": "20240115.3",
+  "stageRefName": "Test",
+  "state": "retry",
+  "forceRetryAllJobs": false
+}
 ```

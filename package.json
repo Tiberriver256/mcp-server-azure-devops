@@ -24,6 +24,15 @@
     "*.ts": [
       "oxfmt",
       "oxlint --fix"
+    ],
+    "*.md": [
+      "node -e \"require('node:child_process').execFileSync(process.platform==='win32'?'npm.cmd':'npm',['run','docs:check'],{stdio:'inherit',shell:process.platform==='win32'})\""
+    ],
+    "llms.txt": [
+      "node -e \"require('node:child_process').execFileSync(process.platform==='win32'?'npm.cmd':'npm',['run','docs:check'],{stdio:'inherit',shell:process.platform==='win32'})\""
+    ],
+    ".env.example": [
+      "node -e \"require('node:child_process').execFileSync(process.platform==='win32'?'npm.cmd':'npm',['run','docs:check'],{stdio:'inherit',shell:process.platform==='win32'})\""
     ]
   },
   "release-please": {
@@ -76,6 +85,7 @@
     "test:diff": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"src/**/*.spec.diff.ts\"",
     "test:matrix": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"tests/matrix/**/*.spec.ts\"",
     "test:e2e:offline": "node --test \"tests/e2e-suite/**/*.test.mjs\"",
+    "docs:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"tests/docs/**/*.spec.ts\"",
     "test:int": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/setup.ts --test --test-concurrency=1 --test-timeout=30000 \"src/**/*.spec.int.ts\"",
     "test:e2e": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/setup.ts --test --test-timeout=30000 \"src/**/*.spec.e2e.ts\"",
     "test:watch": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --watch \"src/**/*.spec.{unit,prop,diff}.ts\"",

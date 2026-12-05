@@ -9,7 +9,7 @@ export const SearchCodeSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   projectId: z
     .string()
@@ -28,7 +28,9 @@ export const SearchCodeSchema = z.object({
       CodeElement: z
         .array(z.string())
         .optional()
-        .describe('Filter by code element types (function, class, etc.)'),
+        .describe(
+          'Filter by code element types (for example, function or class)',
+        ),
     })
     .optional()
     .describe('Optional filters to narrow search results'),
@@ -66,7 +68,7 @@ export const SearchWikiSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   projectId: z
     .string()
@@ -111,7 +113,7 @@ export const SearchWorkItemsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   projectId: z
     .string()
@@ -128,11 +130,15 @@ export const SearchWorkItemsSchema = z.object({
       'System.WorkItemType': z
         .array(z.string())
         .optional()
-        .describe('Filter by work item types (Bug, Task, User Story, etc.)'),
+        .describe(
+          'Filter by work item types (for example, Bug, Task, or User Story)',
+        ),
       'System.State': z
         .array(z.string())
         .optional()
-        .describe('Filter by work item states (New, Active, Closed, etc.)'),
+        .describe(
+          'Filter by work item states (for example, New, Active, or Closed)',
+        ),
       'System.AssignedTo': z
         .array(z.string())
         .optional()

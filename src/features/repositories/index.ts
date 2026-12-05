@@ -56,7 +56,8 @@ export const repositoriesFeature: FeatureModule = {
   tools: [
     defineTool({
       name: 'get_repository',
-      description: 'Get details of a specific repository',
+      description:
+        'Get core metadata for a specific repository (use get_repository_details for branch statistics and refs)',
       schema: GetRepositorySchema,
       readOnly: true,
       handler: async (ctx, args) => {
@@ -125,7 +126,7 @@ export const repositoriesFeature: FeatureModule = {
     defineTool({
       name: 'get_all_repositories_tree',
       description:
-        'Displays a hierarchical tree view of files and directories across multiple Azure DevOps repositories within a project, based on their default branches',
+        'Display a hierarchical tree view of files and directories across multiple Azure DevOps repositories within a project, based on their default branches',
       schema: GetAllRepositoriesTreeSchema,
       readOnly: true,
       handler: async (ctx, args) => {
@@ -149,7 +150,7 @@ export const repositoriesFeature: FeatureModule = {
     defineTool({
       name: 'get_repository_tree',
       description:
-        'Displays a hierarchical tree view of files and directories within a single repository starting from an optional path',
+        'Display a hierarchical tree view of files and directories within a single repository starting from an optional path',
       schema: GetRepositoryTreeSchema,
       readOnly: true,
       handler: async (ctx, args) => {
@@ -180,7 +181,7 @@ export const repositoriesFeature: FeatureModule = {
       name: 'create_commit',
       description: [
         'Create a commit on an existing branch with one change entry per file path (pass plain branch names without "refs/heads/").',
-        'Prefer search/replace (`path`, `search`, `replace`) for targeted edits; use unified git `patch` with numbered `@@ -old,len +new,len @@` hunks (and `/dev/null` headers) for file additions, deletions, or multi-hunk diffs.',
+        'Prefer search/replace (`path`, `search`, `replace`) for targeted edits. Use unified git `patch` with numbered `@@ -old,len +new,len @@` hunks (and `/dev/null` headers) for file additions, deletions, or multi-hunk diffs.',
       ].join(' '),
       schema: CreateCommitSchema,
       readOnly: false,

@@ -414,7 +414,7 @@ export function parseCliRuntimeArgs(argv: string[]): ParsedRuntimeCliOptions {
       }
       default:
         throw new AzureDevOpsValidationError(
-          `Unknown flag '${flag}'. Supported flags: --toolsets, --enabled-tools, --disabled-tools, --read-only, --spotlighting, --no-spotlighting, --transport, --host, --port, --http-path, --http-mode, --enable-json-response, --allowed-hosts, --allowed-origins, --http-auth-token, --allow-per-request-pat, --allow-unauthenticated, --webhook-secret, --event-poll-interval, --event-buffer-size`,
+          `Unknown flag '${flag}'. Supported flags: --toolsets, --enabled-tools, --disabled-tools, --read-only, --spotlighting, --no-spotlighting, --transport, --host, --port, --http-path, --http-mode, --enable-json-response, --allowed-hosts, --allowed-origins, --trusted-proxies, --http-auth-token, --allow-per-request-pat, --allow-unauthenticated, --webhook-secret, --event-poll-interval, --event-buffer-size`,
         );
     }
   }

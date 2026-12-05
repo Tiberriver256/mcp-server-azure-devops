@@ -1,46 +1,38 @@
 # Roadmap
 
-This community server continues alongside Microsoft's product-supported Azure DevOps MCP
-([microsoft/azure-devops-mcp](https://github.com/microsoft/azure-devops-mcp)).
-If you use Azure DevOps Services (cloud), start with the official server.
-See [Discussion #237](https://github.com/Tiberriver256/mcp-server-azure-devops/discussions/237).
+This explanation and planning guide is for users and contributors evaluating the direction of `mcp-server-azure-devops`. This community server continues alongside Microsoft's official Azure DevOps Model Context Protocol (MCP) server ([microsoft/azure-devops-mcp](https://github.com/microsoft/azure-devops-mcp)).
 
-> **Living Shared Ledger:** Detailed milestone tracking, architectural
-> decisions (ADRs), verified baseline metrics, on-premises Azure DevOps Server
-> quirks, and ongoing learnings live in [`LEDGER.md`](./LEDGER.md).
+If you use Azure DevOps Services (cloud), start with the official Microsoft server unless you need features specific to this repository. See [Discussion #237](https://github.com/Tiberriver256/mcp-server-azure-devops/discussions/237) for background.
 
-## Where this server differentiates
+> **Internal Engineering Log:** [`LEDGER.md`](./LEDGER.md) is an internal historical engineering log for maintainers and contributors. It records past architectural decisions, verified baseline metrics, and on-premises Azure DevOps Server findings, and it is not end-user documentation.
 
-1. **Azure DevOps Server (on-premises) support** — including older versions the
-   official server may not work with. PAT auth against a collection URL
-   (e.g. `https://server:8080/tfs/DefaultCollection`) is the primary path.
-2. **Features not yet available upstream** — small, broadly useful tools that
-   work on both cloud and on-prem where the REST API allows it.
-3. **Stability for automation** — minimal runtime dependency footprint, property
-   and differential testing, integration tests against real Azure DevOps, and reproducible CI.
+## Where This Server Differentiates
 
-## Completed milestones
+- **Azure DevOps Server (on-premises) support**: Covers older versions that the official server may not support. Personal Access Token (PAT) authentication against a collection URL such as `https://server:8080/tfs/DefaultCollection` is the primary path.
+- **Broad cross-deployment tools**: Delivers practical tools for both Azure DevOps Services and Azure DevOps Server. Each tool respects REST API version boundaries.
+- **Automation stability**: Keeps runtime dependencies minimal and verifies changes with property-based and differential tests. Continuous Integration (CI) also runs live integration checks.
 
-- [x] Keep dependencies secure: weekly Dependabot and `npm audit --audit-level=moderate` in CI (0 audit vulnerabilities).
-- [x] Upgrade `azure-devops-node-api` to v17 and `zod` to v4 (with native `z.toJSONSchema` input schemas).
-- [x] Eliminate unnecessary runtime dependencies (`axios`, `dotenv`, `minimatch`, `jszip`) in favor of Node.js 22+ built-ins (`fetch`, `process.loadEnvFile`, `path.posix.matchesGlob`, `zlib`).
-- [x] Deliver pipeline inspection/triggers, toolset filtering + fail-closed read-only mode, pull request merge/auto-complete, and Test Plans / Test Suites / Test Cases tools with on-prem compatibility.
-- [x] Unify server session, auth caching, declarative tool registry, and introduce property-based (`fast-check`) + differential test suites.
-- [x] Modernize platform toolchain to Node.js `>=24.0.0` (CI Node 24/26 LTS matrix), pure TypeScript 7 (`ES2024`, `erasableSyntaxOnly`), native `node:test` + V8 coverage, native `node --watch`, and MCP Inspector `2.16.0` — removing Jest, `ts-jest`, the legacy TypeScript 6 alias, and `tsx`.
+## Completed Milestones
 
-## Near term
+- [x] Keep dependencies secure with weekly Dependabot updates and `npm audit --audit-level=moderate` in CI.
+- [x] Upgrade `azure-devops-node-api` to v17 and `zod` to v4 with native `z.toJSONSchema` input schemas.
+- [x] Replace runtime dependencies (`axios`, `dotenv`, `minimatch`, `jszip`) with native Node.js built-ins (`fetch`, `process.loadEnvFile`, `path.posix.matchesGlob`, `zlib`). Adopted on Node.js 22 and running on Node.js `>=24.0.0`.
+- [x] Deliver pipeline inspection and triggers, toolset filtering, fail-closed read-only mode, pull request merge and auto-complete, and Test Plans tools with on-premises compatibility.
+- [x] Unify the server session, authentication caching, and declarative tool registry, and add property-based (`fast-check`) and differential test suites.
+- [x] Modernize the toolchain to Node.js `>=24.0.0` (Node 24 and 26 Long-Term Support (LTS) CI matrix) and TypeScript 7 (`ES2024`, `erasableSyntaxOnly`). Adopted native `node:test` with V8 coverage, `node --watch`, and MCP Inspector `2.16.0`, removing Jest, `ts-jest`, TypeScript 6, and `tsx`.
+- [x] Ship Streamable HTTP transport and Docker containerization with fail-closed security defaults (`127.0.0.1` loopback bind, `--trusted-proxies`, `entra-obo`, `/healthz`, `/readyz`, and `/webhooks/ado`).
+- [x] Build offline on-premises Azure DevOps Server version-matrix testing (`npm run test:matrix` and declarative profiles under `tests/fixtures/ado-server-profiles/`).
 
-- [ ] Evaluate Docker / Streamable HTTP transport requests against the "on-prem first, don't duplicate upstream" rule.
-- [ ] Prune stale bot/dependabot branches and keep the release-please flow current.
-- [ ] Expand on-premises Azure DevOps Server version-matrix testing for REST `api-version` edge cases.
+## Near Term
 
-## Non-goals
+- [ ] Prune stale Dependabot and automation branches and keep the Release Please workflow current.
+- [ ] Expand on-premises REST `api-version` regression fixtures as new Azure DevOps Server updates ship.
 
-- Duplicating everything the official Microsoft server already does well for
-  Azure DevOps Services cloud users.
-- Breaking on-prem compatibility to chase cloud-only APIs.
+## Non-Goals
 
-## How to contribute
+- Duplicating every cloud-only feature that the official Microsoft server already maintains for Azure DevOps Services users.
+- Breaking Azure DevOps Server compatibility to chase cloud-only preview APIs.
 
-Open an issue noting whether your scenario is **Azure DevOps Services** or
-**Azure DevOps Server (version)** — on-prem reports get priority here.
+## How to Contribute
+
+Open a GitHub issue and state whether your environment is **Azure DevOps Services** or **Azure DevOps Server** (including the server version). On-premises bug reports and compatibility findings receive priority. For development setup and coding rules, read [CONTRIBUTING.md](CONTRIBUTING.md).

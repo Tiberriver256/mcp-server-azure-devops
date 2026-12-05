@@ -1,165 +1,191 @@
-# Azure DevOps Projects Tools
+# Projects Toolset Reference
 
-This document describes the tools available for working with Azure DevOps projects.
+This reference document covers the 4 tools in the `projects` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
 
-## list_projects
+## Overview
 
-Lists all projects in the Azure DevOps organization.
+Use the `projects` toolset to discover projects, inspect process templates and work item metadata, and list teams across an organization or collection. All 4 tools are read-only and work on both Azure DevOps Services and Azure DevOps Server.
 
-### Description
+- [`list_projects`](#list_projects)
+- [`get_project`](#get_project)
+- [`get_project_details`](#get_project_details)
+- [`list_teams`](#list_teams)
 
-The `list_projects` tool retrieves all projects that the authenticated user has access to within the configured Azure DevOps organization. This is useful for discovering which projects are available before working with repositories, work items, or other project-specific resources.
+## Tools
 
-This tool uses the Azure DevOps WebApi client to interact with the Core API.
+### `list_projects`
 
-### Parameters
+List all projects accessible to the authenticated user in the configured organization or collection.
 
-All parameters are optional:
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-```json
-{
-  "stateFilter": 1, // Optional: Filter on team project state
-  "top": 100, // Optional: Maximum number of projects to return
-  "skip": 0, // Optional: Number of projects to skip
-  "continuationToken": 123 // Optional: Gets projects after the continuation token provided
-}
-```
+**Parameters**
 
-| Parameter           | Type   | Required | Description                                                                             |
-| ------------------- | ------ | -------- | --------------------------------------------------------------------------------------- |
-| `organizationId`    | string | No       | Optional Azure DevOps Services organization override (defaults to configured org)       |
-| `stateFilter`       | number | No       | Filter on team project state (0: all, 1: well-formed, 2: creating, 3: deleting, 4: new) |
-| `top`               | number | No       | Maximum number of projects to return in a single request                                |
-| `skip`              | number | No       | Number of projects to skip, useful for pagination                                       |
-| `continuationToken` | number | No       | Gets the projects after the continuation token provided                                 |
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `stateFilter` | number | No | Team project state filter. Use `0` for all, `1` for well-formed, `2` for creating, `3` for deleting, or `4` for new. |
+| `top` | number | No | Maximum number of projects to return in one request. |
+| `skip` | number | No | Number of projects to skip for pagination. |
+| `continuationToken` | number | No | Continuation token returned by a previous page request. |
 
-### Response
+**Response**
 
-The tool returns an array of `TeamProject` objects, each containing:
-
-- `id`: The unique identifier of the project
-- `name`: The name of the project
-- `description`: The project description (if available)
-- `url`: The URL of the project
-- `state`: The state of the project (e.g., "wellFormed")
-- `revision`: The revision of the project
-- `visibility`: The visibility of the project (e.g., "private" or "public")
-- `lastUpdateTime`: The timestamp when the project was last updated
-- ... and potentially other project properties
-
-Example response:
+Returns a JSON array of `TeamProject` objects. Each entry includes `id`, `name`, `description`, `url`, `state`, `revision`, `visibility`, and `lastUpdateTime`.
 
 ```json
 [
   {
     "id": "project-guid-1",
     "name": "Project One",
-    "description": "This is the first project",
-    "url": "https://dev.azure.com/organization/Project%20One",
+    "description": "Primary application project",
+    "url": "https://dev.azure.com/my-org/_apis/projects/project-guid-1",
     "state": "wellFormed",
     "revision": 123,
     "visibility": "private",
-    "lastUpdateTime": "2023-01-01T12:00:00.000Z"
-  },
-  {
-    "id": "project-guid-2",
-    "name": "Project Two",
-    "description": "This is the second project",
-    "url": "https://dev.azure.com/organization/Project%20Two",
-    "state": "wellFormed",
-    "revision": 456,
-    "visibility": "public",
-    "lastUpdateTime": "2023-02-15T14:30:00.000Z"
+    "lastUpdateTime": "2025-01-15T12:00:00.000Z"
   }
 ]
 ```
 
-### Error Handling
+**Error Cases**
 
-The tool may throw the following errors:
+- Authentication failure when credentials are missing, invalid, or expired.
+- Permission failure when the caller lacks project read access (`vso.project`).
+- Network or server error when the target organization or collection URL is unreachable.
 
-- General errors: If the API call fails or other unexpected errors occur
-- Authentication errors: If the authentication credentials are invalid or expired
-- Permission errors: If the authenticated user doesn't have permission to list projects
+**Example**
 
-Error messages will be formatted as text and provide details about what went wrong.
-
-### Example Usage
-
-```typescript
-// Example with no parameters (returns all projects)
-const allProjects = await mcpClient.callTool('list_projects', {});
-console.log(allProjects);
-
-// Example with pagination parameters
-const paginatedProjects = await mcpClient.callTool('list_projects', {
-  top: 10,
-  skip: 20,
-});
-console.log(paginatedProjects);
-
-// Example with state filter (only well-formed projects)
-const wellFormedProjects = await mcpClient.callTool('list_projects', {
-  stateFilter: 1,
-});
-console.log(wellFormedProjects);
+```json
+{
+  "stateFilter": 1,
+  "top": 50,
+  "skip": 0
+}
 ```
 
-### Implementation Details
+### `get_project`
 
-This tool uses the Azure DevOps Node API's Core API to retrieve projects via `coreApi.getProjects(...)`.
+Get core metadata for a single project by name or ID. Use `get_project_details` instead when you need process templates, work item types, fields, or teams.
 
-## get_project
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-Gets basic metadata for a single Azure DevOps project by name or ID.
+**Parameters**
 
-### Parameters
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
 
-| Parameter        | Type   | Required | Description                                                                          |
-| ---------------- | ------ | -------- | ------------------------------------------------------------------------------------ |
-| `projectId`      | string | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`)           |
-| `organizationId` | string | No       | Optional Azure DevOps Services organization override (defaults to configured org)    |
+**Response**
 
-### Response
+Returns a `TeamProject` object containing `id`, `name`, `description`, `url`, `state`, `revision`, `visibility`, `capabilities`, and `lastUpdateTime`.
 
-Returns a `TeamProject` object (`id`, `name`, `description`, `url`, `state`, `revision`, `visibility`, `capabilities`, `lastUpdateTime`).
+**Error Cases**
 
-### Example Usage
+- Validation error when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Resource not found error when the project does not exist or is not visible to the caller.
+- Authentication or permission error when credentials are invalid or lack project read access.
 
-```typescript
-const project = await mcpClient.callTool('get_project', {
-  projectId: 'Project One',
-});
+**Example**
+
+```json
+{
+  "projectId": "Project One"
+}
 ```
 
-## get_project_details
+### `get_project_details`
 
-Gets comprehensive details for a project, optionally expanding process template info, work item types, type-specific fields, and project teams.
+Get comprehensive project details with optional expansion of process template metadata, work item types, field definitions, and teams.
 
-### Parameters
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
 
-| Parameter              | Type    | Required | Description                                                                                 |
-| ---------------------- | ------- | -------- | ------------------------------------------------------------------------------------------- |
-| `projectId`            | string  | No       | The ID or name of the project (defaults to `AZURE_DEVOPS_DEFAULT_PROJECT`)                  |
-| `organizationId`       | string  | No       | Optional Azure DevOps Services organization override (defaults to configured org)           |
-| `includeProcess`       | boolean | No       | Include process template metadata (default: `false`)                                        |
-| `includeWorkItemTypes` | boolean | No       | Include work item types and hierarchy info (requires `includeProcess: true`, default: `false`) |
-| `includeFields`        | boolean | No       | Include field definitions per work item type (requires `includeWorkItemTypes: true`, default: `false`) |
-| `includeTeams`         | boolean | No       | Include associated teams (default: `false`)                                                 |
-| `expandTeamIdentity`   | boolean | No       | Expand team identity details when `includeTeams` is `true` (default: `false`)               |
+**Parameters**
 
-### Response
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `includeProcess` | boolean | No | Include process template metadata. Defaults to `false`. |
+| `includeWorkItemTypes` | boolean | No | Include work item types and hierarchy info. Requires `includeProcess: true`. Defaults to `false`. |
+| `includeFields` | boolean | No | Include field definitions per work item type. Requires `includeWorkItemTypes: true`. Defaults to `false`. |
+| `includeTeams` | boolean | No | Include teams associated with the project. Defaults to `false`. |
+| `expandTeamIdentity` | boolean | No | Expand team identity metadata when `includeTeams` is `true`. Defaults to `false`. |
 
-Returns an extended `TeamProject` object with optional `process` (including `workItemTypes` and `hierarchyInfo`) and `teams` properties.
+**Response**
 
-### Example Usage
+Returns an extended `TeamProject` object. Optional top-level fields include `process` (with `workItemTypes` and `hierarchyInfo`) and `teams` when the corresponding include flags are enabled.
 
-```typescript
-const details = await mcpClient.callTool('get_project_details', {
-  projectId: 'Project One',
-  includeProcess: true,
-  includeWorkItemTypes: true,
-  includeFields: true,
-  includeTeams: true,
-});
+**Error Cases**
+
+- Validation error when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Resource not found error when the project ID or name does not match an accessible project.
+- Permission error when the caller lacks access to process metadata or team details.
+
+**Example**
+
+```json
+{
+  "projectId": "Project One",
+  "includeProcess": true,
+  "includeWorkItemTypes": true,
+  "includeFields": true,
+  "includeTeams": true
+}
+```
+
+### `list_teams`
+
+List teams in one project or across every project in the organization or collection.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server. On Azure DevOps Server 2019 (REST API 5.0), `expandIdentity` is automatically omitted because the server rejects `$expandIdentity`.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | No | Project ID or name. Defaults to `AZURE_DEVOPS_DEFAULT_PROJECT` unless `allProjects` is `true`. Lists teams across all projects when omitted and no default project is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `allProjects` | boolean | No | When `true`, lists teams across all projects in the organization or collection and ignores both `projectId` and `AZURE_DEVOPS_DEFAULT_PROJECT`. |
+| `mine` | boolean | No | When `true`, returns only teams that include the authenticated user as a member. |
+| `top` | integer | No | Maximum number of teams to return (`1` to `1000`). Defaults to `100`. |
+| `skip` | integer | No | Number of teams to skip for pagination (`>= 0`). |
+| `expandIdentity` | boolean | No | When `true`, expands identity metadata in returned team objects. Supported on Azure DevOps Services and Azure DevOps Server 2020+. |
+
+**Response**
+
+Returns a JSON array of `WebApiTeam` objects. Each entry includes `id`, `name`, `url`, `description`, `identityUrl`, `projectName`, and `projectId`, plus `identity` when `expandIdentity` is enabled and supported.
+
+```json
+[
+  {
+    "id": "team-guid-1",
+    "name": "Platform Team",
+    "description": "Core platform engineering team",
+    "projectId": "project-guid-1",
+    "projectName": "Project One",
+    "url": "https://dev.azure.com/my-org/_apis/projects/project-guid-1/teams/team-guid-1"
+  }
+]
+```
+
+**Error Cases**
+
+- Validation error when `top` is outside `1` to `1000` or `skip` is negative.
+- Resource not found error when a specified `projectId` does not exist.
+- Authentication or permission error when credentials are invalid or lack project read permissions.
+
+**Example**
+
+```json
+{
+  "projectId": "Project One",
+  "mine": true,
+  "top": 50
+}
 ```

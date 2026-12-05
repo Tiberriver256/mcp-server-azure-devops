@@ -14,7 +14,7 @@ export const GetProjectSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
 });
 
@@ -32,7 +32,7 @@ export const GetProjectDetailsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   includeProcess: z
     .boolean()
@@ -69,7 +69,7 @@ export const ListProjectsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   stateFilter: z
     .number()
@@ -93,13 +93,13 @@ export const ListTeamsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the project to list teams for (defaults to AZURE_DEVOPS_DEFAULT_PROJECT unless allProjects is true; lists org/collection-wide teams when omitted and no default project is configured)',
+      'The ID or name of the project to list teams for (defaults to AZURE_DEVOPS_DEFAULT_PROJECT unless allProjects is true, or lists organization/collection-wide teams when omitted and no default project is configured)',
     ),
   organizationId: z
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   allProjects: z
     .boolean()
@@ -131,6 +131,6 @@ export const ListTeamsSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'If true, expand identity information in the returned team objects (supported on Azure DevOps Server 2020+ and Services; automatically omitted when unset, false, or unsupported)',
+      'If true, expand identity information in the returned team objects (supported on Azure DevOps Server 2020+ and Services, and omitted when unset, false, or unsupported)',
     ),
 });

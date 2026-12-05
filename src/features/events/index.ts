@@ -26,12 +26,14 @@ export const ListEventTypesSchema = z.object({});
 export const PollEventsSchema = z.object({
   name: z
     .enum(CANONICAL_EVENT_NAMES)
-    .describe('Canonical SEP-3415 Azure DevOps event type to poll'),
+    .describe(
+      `Canonical SEP-3415 Azure DevOps event type to poll: ${CANONICAL_EVENT_NAMES.map((eventName) => `"${eventName}"`).join(', ')}`,
+    ),
   arguments: z
     .record(z.string(), z.unknown())
     .optional()
     .describe(
-      'Optional event filter arguments (e.g. projectId, repositoryId, pullRequestId, pipelineId, runId, workItemId, branch, status, state)',
+      'Optional event filter arguments (such as projectId, repositoryId, pullRequestId, pipelineId, runId, workItemId, branch, status, or state)',
     ),
   cursor: z
     .string()

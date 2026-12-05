@@ -3,7 +3,7 @@ import { z } from 'zod';
 const defaultProjectDesc =
   'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)';
 const defaultOrgDesc =
-  'The ID or name of the organization (defaults to configured organization)';
+  'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)';
 
 /**
  * Schema for getting a repository
@@ -34,12 +34,12 @@ export const GetRepositoryDetailsSchema = z.object({
   refFilter: z
     .string()
     .optional()
-    .describe('Optional filter for refs (e.g., "heads/" or "tags/")'),
+    .describe('Optional filter for refs (for example, "heads/" or "tags/")'),
   branchName: z
     .string()
     .optional()
     .describe(
-      'Name of specific branch to get statistics for (if includeStatistics is true)',
+      'Plain branch name without the "refs/heads/" prefix (such as "main") to get statistics for when includeStatistics is true',
     ),
 });
 
@@ -70,11 +70,15 @@ export const GetFileContentSchema = z.object({
   version: z
     .string()
     .optional()
-    .describe('The version (branch, tag, or commit) to get content from'),
+    .describe(
+      'The version (branch, tag, or commit) to get content from. Must be provided together with versionType because omitting either reads the default branch.',
+    ),
   versionType: z
     .enum(['branch', 'commit', 'tag'])
     .optional()
-    .describe('Type of version specified (branch, commit, or tag)'),
+    .describe(
+      'Type of version specified (branch, commit, or tag). Must be provided together with version because omitting either reads the default branch.',
+    ),
 });
 
 /**
@@ -140,18 +144,18 @@ export const CreateBranchSchema = z
     sourceBranch: z
       .string()
       .describe(
-        'Name of the branch to copy from (without "refs/heads/", e.g., "master")',
+        'Name of the branch to copy from (without "refs/heads/", for example "master")',
       ),
     newBranch: z
       .string()
       .describe(
-        'Name of the new branch to create (without "refs/heads/", e.g., "feature/my-branch")',
+        'Name of the new branch to create (without "refs/heads/", for example "feature/my-branch")',
       ),
   })
   .describe(
     'Create a new branch from an existing branch.\n' +
       '- Pass plain branch names (no "refs/heads/"). Example: sourceBranch="master", newBranch="codex/test1".\n' +
-      '- When creating pull requests later, use fully-qualified refs (e.g., "refs/heads/codex/test1").',
+      '- When creating pull requests later, use fully-qualified refs (for example, "refs/heads/codex/test1").',
   );
 
 /**
@@ -163,7 +167,9 @@ export const CreateCommitSchema = z.object({
   repositoryId: z.string().describe('The ID or name of the repository'),
   branchName: z
     .string()
-    .describe('Branch name to commit to (without "refs/heads/", e.g., "main")'),
+    .describe(
+      'Branch name to commit to (without "refs/heads/", for example "main")',
+    ),
   commitMessage: z.string().describe('Commit message'),
   changes: z
     .array(
@@ -173,7 +179,7 @@ export const CreateCommitSchema = z.object({
             .string()
             .optional()
             .describe(
-              'File path (required for search/replace; optional for patch where the diff header specifies the path)',
+              'File path (required for search/replace, optional for patch where the diff header specifies the path)',
             ),
           patch: z
             .string()
@@ -218,20 +224,24 @@ export const ListCommitsSchema = z.object({
   projectId: z.string().optional().describe(defaultProjectDesc),
   organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
-  branchName: z.string().describe('Branch name to list commits from'),
+  branchName: z
+    .string()
+    .describe(
+      'Plain branch name without the "refs/heads/" prefix (such as "main") to list commits from',
+    ),
   top: z
     .number()
     .int()
     .min(1)
     .max(100)
     .optional()
-    .describe('Maximum number of commits to return (Default: 10)'),
+    .describe('Maximum number of commits to return (1-100, default: 10)'),
   skip: z
     .number()
     .int()
     .min(0)
     .optional()
-    .describe('Number of commits to skip from the newest'),
+    .describe('Number of commits to skip from the newest (>= 0)'),
 });
 
 /**
@@ -250,7 +260,7 @@ export const ListBranchesSchema = z
       .string()
       .optional()
       .describe(
-        'Optional branch name prefix filter (e.g., "feature/" or "heads/feature/"). Automatically scoped to heads/. Cannot be combined with includeMyBranches: true.',
+        'Optional branch name prefix filter (for example, "feature/" or "heads/feature/"). Automatically scoped to heads/. Cannot be combined with includeMyBranches: true.',
       ),
     filterContains: z
       .string()
@@ -285,7 +295,7 @@ export const ListBranchesSchema = z
       .max(1000)
       .optional()
       .describe(
-        'Maximum number of branches to return per page (1–1000; supported on Azure DevOps Services and Server 2020+)',
+        'Maximum number of branches to return per page (1 to 1000, supported on Azure DevOps Services and Server 2020+)',
       ),
     continuationToken: z
       .string()

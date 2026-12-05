@@ -38,7 +38,8 @@ export const projectsFeature: FeatureModule = {
     }),
     defineTool({
       name: 'get_project',
-      description: 'Get details of a specific project',
+      description:
+        'Get core metadata for a specific project (use get_project_details for process templates, work item types, fields, and teams)',
       schema: GetProjectSchema,
       readOnly: true,
       handler: async (ctx, args) => {

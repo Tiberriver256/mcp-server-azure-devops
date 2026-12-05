@@ -1,167 +1,48 @@
-# Azure DevOps MCP Server - Development Instructions
+# Azure DevOps MCP Server Development Instructions
 
-Always reference these instructions first and fall back to search or shell commands only when you encounter unexpected information that does not match what is documented here.
+This concise reference is for GitHub Copilot and repository coding agents working on the Model Context Protocol (MCP) server `mcp-server-azure-devops`. Start with [AGENTS.md](../AGENTS.md) for non-negotiable agent rules and [CONTRIBUTING.md](../CONTRIBUTING.md) for the complete contributor walkthrough, directory layout, and pull request workflow.
 
-## Prerequisites
+## Prerequisites and Environment
 
-- **Node.js `>=24.0.0`** and **npm** (Node 24/26 LTS; uses native TypeScript execution, `node:test` + V8 coverage, `node --watch`, `fetch`, `process.loadEnvFile`, `path.posix.matchesGlob`, and `zlib`).
+- **Runtime**: Node.js `>=24.0.0` (tested on Node 24 and 26 Long-Term Support (LTS)) and `npm`.
+- **Auth methods**: `pat`, `azure-identity`, `azure-cli`, and `entra-obo`. See [docs/authentication.md](../docs/authentication.md) for setup details.
+- **Local `.env`**: Copy `.env.example` to `.env` or run `./setup_env.sh` for interactive Azure CLI setup.
 
-## Building and Running
+## High-Signal Commands
 
-### 1. Install Dependencies
+Run these offline commands before submitting a pull request:
+
 ```bash
-npm install  # NEVER CANCEL. Set timeout to 60+ seconds.
-```
-
-### 2. Build the Server
-```bash
-npm run build  # Cleans `dist/` and compiles TypeScript to `dist/` directory.
-```
-
-### 3. Run Tests
-```bash
-# Offline tests: unit + property-based + differential via node:test (no ADO credentials required; alias: npm test)
-npm run test:unit
-
-# Offline tests with native V8 coverage thresholds (lines >=70%, branches >=50%, functions >=60%)
+npm ci
+npm run format:check
+npm run lint
+npm run build
+npm run typecheck
 npm run test:coverage
-
-# Property-based tests only (fast-check)
-npm run test:prop
-
-# Differential oracle tests only
-npm run test:diff
-
-# Watch mode for offline tests (node --test --watch)
-npm run test:watch
-
-# Integration tests (requires Azure DevOps credentials)
-npm run test:int
-
-# E2E tests (requires Azure DevOps credentials)
-npm run test:e2e
+npm run test:matrix
+npm run test:e2e:offline
+npm run docs:check
 ```
 
-### 4. Code Quality
-```bash
-npm run typecheck       # Type-checks src/ and all test suites (tsconfig.test.json) with TypeScript 7
-npm run typecheck:tests # Type-checks all test suites (tsconfig.test.json)
-npm run lint            # Runs Oxlint (type-aware; configured in oxlint.config.mts)
-npm run lint:fix        # Auto-fix linting issues
-npm run format          # Runs oxfmt for code formatting
-npm run format:check    # Checks formatting with oxfmt
-```
+Additional commands for targeted workflows:
 
-### 5. Run the Server
-```bash
-# Always configure environment first using `.env` (copy from `.env.example`)
-npm run dev        # Development mode with auto-restart using native node --watch
-npm run start      # Production mode - runs compiled version from `dist/index.js`
-npm run inspector  # Debug mode with MCP Inspector (@modelcontextprotocol/inspector@2.16.0)
-```
+- `npm run test:unit` (alias `npm test`): Run offline unit, property-based (`*.spec.prop.ts`), and differential (`*.spec.diff.ts`) suites.
+- `npm run test:int` and `npm run test:e2e`: Run live integration and stdio end-to-end (E2E) tests against a real Azure DevOps instance configured in `.env`.
+- `npm run dev`, `npm run start`, and `npm run inspector`: Run watch mode, compiled output (`dist/index.js`), or MCP Inspector.
+- `npm run commit`: Launch the Conventional Commits prompt.
 
-## Environment Setup
+## Architecture Quick Map
 
-Copy `.env.example` to `.env` and configure Azure DevOps credentials:
+- **Entry points**: `src/index.ts` (CLI and startup) and `src/server.ts` (MCP server, tool filtering, resources, events).
+- **Transports (`src/transport/`)**: Streamable HTTP transport, security headers, `--trusted-proxies`, `entra-obo` middleware, and bounded Server-Sent Events (SSE) event store.
+- **Feature modules (`src/features/*`)**: 13 toolsets (`analytics`, `events`, `organizations`, `pipelines`, `projects`, `pull-requests`, `repositories`, `search`, `test-plans`, `users`, `wikis`, `work`, `work-items`) exporting `FeatureModule` via `defineTool()`.
+- **Shared seams (`src/shared/*`)**: `auth/`, `config/`, `enums/`, `errors/`, `events/`, `http/`, `registry/`, `resources/`, `security/`, `session/`, `test/`, `types/`, `utils/`, `azure-devops-url.ts`, and `logging.ts`. `events/` houses the SEP-3415 event engine, ring buffer, polling watcher, and webhook normalizer, while `security/` holds the Spotlighting wrapper.
 
-```bash
-cp .env.example .env
-# Edit .env with your Azure DevOps credentials
-```
+## Coding Guardrails
 
-**Required environment variables:**
-```
-AZURE_DEVOPS_ORG_URL=https://dev.azure.com/your-organization
-AZURE_DEVOPS_AUTH_METHOD=pat  # Options: pat, azure-identity, azure-cli
-AZURE_DEVOPS_PAT=your-personal-access-token  # For PAT auth
-AZURE_DEVOPS_DEFAULT_PROJECT=your-project-name  # Optional
-```
-
-**Alternative setup methods:**
-- Use `./setup_env.sh` script for interactive environment setup with Azure CLI
-- See `docs/authentication.md` for comprehensive authentication guides
-- Copy from `docs/examples/` directory for ready-to-use configurations (PAT, Azure Identity, Azure CLI)
-- For CI/CD environments: Reference `docs/ci-setup.md` for secrets configuration
-
-## Submitting Changes
-
-Before submitting a PR, ensure:
-
-1. **Linting and formatting pass:**
-   ```bash
-   npm run lint:fix && npm run format && npm run format:check
-   ```
-
-2. **Build and typecheck succeed:**
-   ```bash
-   npm run build && npm run typecheck
-   ```
-
-3. **Offline test suites & coverage pass:**
-   ```bash
-   npm run test:coverage
-   ```
-
-4. **Integration/E2E tests pass** (when Azure DevOps credentials are available):
-   ```bash
-   npm run test:int && npm run test:e2e
-   ```
-
-5. **Conventional commits:**
-   ```bash
-   npm run commit  # Guided commit message creation (@commitlint/prompt-cli)
-   ```
-
-## Project Architecture
-
-- **TypeScript 7** with strict, erasable configuration (`tsconfig.json` targeting `ES2024`, `erasableSyntaxOnly: true`, CJS `dist/` output; use explicit `.ts` / `/index.ts` relative imports, `.js` for `azure-devops-node-api` / `typed-rest-client` subpaths, and `as const` objects instead of `enum` — no `@/` path aliases)
-- **Declarative Feature Modules (`src/features/*`)**: Each of the 13 toolsets (`users`, `organizations`, `projects`, `repositories`, `work-items`, `search`, `pull-requests`, `pipelines`, `wikis`, `test-plans`, `work`, `analytics`, `events`) exports a `FeatureModule` built with `defineTool(...)`.
-- **Deep Shared Seams (`src/shared/*`)**:
-  - `src/shared/session/azure-devops-session.ts` — Single cached `AzureDevOpsSession` (`ToolContext`) per server instance (caches `WebApi` connections, manages config/project resolution, provides `requestAzureDevOps`).
-  - `src/shared/auth/auth-factory.ts` — Lazy-loads `@azure/identity` (only for non-PAT) and `azure-devops-node-api`, caches/refreshes Entra tokens, deduplicates in-flight token refreshes.
-  - `src/shared/http/http-client.ts` — Zero-dependency native `fetch` HTTP client with response-size caps, timeouts, secret-free `HttpError`, and typed status mapping.
-  - `src/shared/registry/tool-registry.ts` — `defineTool` + lazy Draft-07 `input` JSON Schema generation.
-  - `src/shared/logging.ts` — Stdio-safe stderr logger (`no-console` enforced on `src/`).
-  - `src/shared/resources/ado-resource-uri.ts` — `ado://` resource URI parser/builder.
-  - `src/shared/utils/` — Stream helpers, bounded concurrency, zero-dep glob matcher, zero-dep ZIP reader, Zod-to-JSON-Schema helper.
-- **Test Strategy:** Native `node:test` + `node:assert/strict` with V8 coverage, following the Testing Trophy + Property-Based & Differential Testing (see `docs/testing/README.md`):
-  - Unit tests: `*.spec.unit.ts`
-  - Property-based tests: `*.spec.prop.ts` (`fast-check`)
-  - Differential tests: `*.spec.diff.ts`
-  - Integration tests: `*.spec.int.ts`
-  - E2E tests: `*.spec.e2e.ts`
-
-### Key Directories
-- `src/index.ts` and `src/server.ts` — CLI entry point and MCP Server wiring
-- `src/features/<toolset>/` — Declarative feature modules (`schemas.ts`, `types.ts`, `index.ts`, `<tool>/feature.ts`)
-- `src/shared/` — Deep shared infrastructure modules
-- `tests/setup.ts` — Native Node test runner preload setup (`--import ./tests/setup.ts`) for integration and E2E tests
-- `docs/` — Documentation (authentication, testing, tools, important knowledge)
-
-## Adding or Modifying a Tool
-
-1. Add or update the Zod input schema in `src/features/<toolset>/schemas.ts`
-2. Implement or update core logic in `src/features/<toolset>/<tool-name>/feature.ts`
-3. Register the tool in `src/features/<toolset>/index.ts` via `defineTool({ name, description, schema, readOnly, handler })`
-4. Add/update co-located tests (`*.spec.unit.ts`, plus `*.spec.prop.ts` / `*.spec.diff.ts` for pure logic)
-5. Update `README.md` and `docs/tools/`
-6. Run `npm run format && npm run lint && npm run build && npm run typecheck && npm run test:coverage`
-
-## Runtime Dependencies
-
-Minimal runtime dependency surface (5 packages):
-- `@modelcontextprotocol/sdk` — MCP protocol implementation
-- `azure-devops-node-api` — Azure DevOps typed SDK clients
-- `@azure/identity` — Lazy-loaded Entra ID / Azure CLI credentials
-- `zod` — Runtime input validation and Draft-07 JSON Schema generation
-- `diff` — Unified patch parsing and generation for commits/PR diffs
-
-## Troubleshooting
-
-- **Build fails:** Run `npm run build` and `npm run typecheck` to verify strict TypeScript errors and explicit `.ts` relative imports.
-- **Lint errors:** Run `npm run lint:fix` and inspect `oxlint.config.mts`. Never use `console.log` in `src/` (corrupts MCP stdio JSON-RPC; use `src/shared/logging.ts`).
-- **Tests fail:** Offline tests (`npm run test:unit`) must pass without Azure DevOps credentials. Integration/E2E tests require `.env`.
-- **Authentication issues:** See `docs/authentication.md`.
+- **TypeScript 7 (`erasableSyntaxOnly: true`)**: Use explicit `.ts` or `/index.ts` relative imports, `.js` for `azure-devops-node-api` and `typed-rest-client` deep subpaths, and `as const` objects instead of `enum`. Never use `@/` path aliases.
+- **Stdio protection**: Never call `console.*` in `src/` (`no-console` enforced by Oxlint). Log through `src/shared/logging.ts`.
+- **Docs parity**: Update [docs/tools/README.md](../docs/tools/README.md), the matching toolset file, [docs/configuration.md](../docs/configuration.md), and `.env.example` in the same pull request, following [docs/standards/technical-writing-standards.md](../docs/standards/technical-writing-standards.md). For full repository links, consult [llms.txt](../llms.txt). For testing conventions and Continuous Integration (CI) secrets, see [docs/testing/README.md](../docs/testing/README.md) and [docs/ci-setup.md](../docs/ci-setup.md).
 
 ## Available Skills
 

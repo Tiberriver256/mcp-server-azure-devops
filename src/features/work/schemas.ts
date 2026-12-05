@@ -14,13 +14,13 @@ export const ListIterationsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   path: z
     .string()
     .optional()
     .describe(
-      'Optional relative iteration path beneath the project root (e.g., "Release 1")',
+      'Optional relative iteration path beneath the project root (for example, "Release 1")',
     ),
   depth: z
     .number()
@@ -30,7 +30,7 @@ export const ListIterationsSchema = z.object({
     .optional()
     .default(5)
     .describe(
-      'Depth of child iteration nodes to return (0-10; defaults to 5 so child iterations are included)',
+      'Depth of child iteration nodes to return (0 to 10, defaults to 5 so child iterations are included)',
     ),
 });
 
@@ -54,7 +54,7 @@ export const ListTeamIterationsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   timeframe: z
     .enum(['past', 'current', 'future'])
@@ -84,7 +84,7 @@ export const GetTeamSettingsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   includeAreaPaths: z
     .boolean()
@@ -115,13 +115,13 @@ export const GetIterationWorkItemsSchema = z.object({
     .string()
     .optional()
     .describe(
-      'The ID or name of the organization (defaults to configured organization)',
+      'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   iterationId: z
     .string()
     .min(1)
     .describe(
-      'The iteration UUID (identifier from list_iterations or id from list_team_iterations; integer IDs are not accepted)',
+      'The iteration UUID (identifier from list_iterations or id from list_team_iterations). Integer IDs are not accepted.',
     ),
   includeWorkItemDetails: z
     .boolean()

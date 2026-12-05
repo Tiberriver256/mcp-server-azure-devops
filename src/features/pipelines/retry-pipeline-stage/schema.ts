@@ -29,14 +29,14 @@ export const RetryPipelineStageSchema = z
       .int()
       .min(1)
       .optional()
-      .describe('Optional pipeline numeric ID; scopes buildNumber lookups'),
+      .describe('Optional pipeline numeric ID that scopes buildNumber lookups'),
     pipelineName: pipelineNameField,
     stageRefName: z
       .string()
       .trim()
       .min(1)
       .describe(
-        'Reference name (identifier) of the pipeline stage to update (e.g. "Test", "Build", "Deploy")',
+        'Reference name (identifier) of the pipeline stage to update (for example, "Test", "Build", or "Deploy")',
       ),
     state: z
       .enum(STAGE_ACTION_STATES)
@@ -48,7 +48,7 @@ export const RetryPipelineStageSchema = z
       .boolean()
       .optional()
       .describe(
-        'When retrying a stage, set true to re-run all jobs including previously succeeded jobs; false (default) retries only failed or canceled jobs.',
+        'When retrying a stage, set true to re-run all jobs including previously succeeded jobs. False (default) retries only failed or canceled jobs.',
       ),
     retryDependencies: z
       .boolean()

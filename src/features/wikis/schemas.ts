@@ -22,7 +22,7 @@ const orgIdField = z
   .optional()
   .nullable()
   .describe(
-    'The ID or name of the organization (defaults to configured organization)',
+    'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
   );
 
 const projectIdField = z
@@ -60,7 +60,7 @@ export const CreateWikiSchema = z
       .optional()
       .nullable()
       .describe(
-        'The ID of the repository to associate with the wiki (required for codeWiki)',
+        'Git repository GUID to associate with the wiki (required when type is codeWiki)',
       ),
     mappedPath: z
       .string()

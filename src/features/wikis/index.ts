@@ -43,7 +43,8 @@ export const wikisFeature: FeatureModule = {
     }),
     defineTool({
       name: 'get_wiki_page',
-      description: 'Get the content of a wiki page',
+      description:
+        'Get the content of a wiki page by path (use search_wiki to find pages by keyword or list_wiki_pages to browse page paths)',
       schema: GetWikiPageSchema,
       readOnly: true,
       handler: (ctx, args) =>

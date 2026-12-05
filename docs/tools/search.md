@@ -1,77 +1,60 @@
-# Search Tools
+# Search Toolset Reference
 
-This document describes the search tools available in the Azure DevOps MCP server.
+This reference document covers the 3 tools in the `search` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
 
-## Azure DevOps Services vs Server base URLs
+## Overview
 
-- **Azure DevOps Services (cloud)** uses the dedicated Search host: `https://almsearch.dev.azure.com/{organization}`.
-- **Azure DevOps Server (on-prem)** hosts Search under the same collection URL you use for the core APIs: `https://{server}/{virtualDir?}/{collection}`.
+The `search` toolset queries the Azure DevOps Search REST API for source code, wiki pages, and work items. All 3 tools are read-only and negotiate the supported Search API version automatically.
 
-For Azure DevOps Server, set `AZURE_DEVOPS_ORG_URL` to the **collection URL** (not a project URL). Project-level URLs are ambiguous on Server installs with custom virtual directories and are not supported.
+- **Azure DevOps Services**: Sends Search requests to `https://almsearch.dev.azure.com/{organization}`.
+- **Azure DevOps Server**: Sends Search requests to the same collection URL configured in `AZURE_DEVOPS_ORG_URL`, such as `https://server:8080/tfs/DefaultCollection`. Set `AZURE_DEVOPS_ORG_URL` to the collection URL rather than a project URL because project URLs are ambiguous when custom virtual directories exist.
 
-Example:
+- [`search_code`](#search_code)
+- [`search_wiki`](#search_wiki)
+- [`search_work_items`](#search_work_items)
 
-```bash
-AZURE_DEVOPS_ORG_URL=https://server:8080/tfs/DefaultCollection
-```
+## Tools
 
-## search_code
+### `search_code`
 
-The `search_code` tool allows you to search for code across repositories in an Azure DevOps project. It uses the Azure DevOps Search API to find code matching your search criteria and can optionally include the full content of the files in the results.
+Search source code across repositories in an Azure DevOps project and optionally enrich matching results with full file content.
 
-### Parameters
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server (requires the Search service extension to be installed and indexed on Server)
+
+**Parameters**
 
 | Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| searchText | string | Yes | The text to search for in the code |
-| organizationId | string | No | Optional organization override (defaults to the organization in `AZURE_DEVOPS_ORG_URL`) |
-| projectId | string | Yes* | The ID or name of the project to search in. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is set. |
-| filters | object | No | Optional filters to narrow search results |
-| filters.Repository | string[] | No | Filter by repository names |
-| filters.Path | string[] | No | Filter by file paths |
-| filters.Branch | string[] | No | Filter by branch names |
-| filters.CodeElement | string[] | No | Filter by code element types (function, class, etc.) |
-| top | number | No | Number of results to return (default: 100, max: 1000) |
-| skip | number | No | Number of results to skip for pagination (default: 0) |
-| includeSnippet | boolean | No | Whether to include code snippets in results (default: true) |
-| includeContent | boolean | No | Whether to include full file content in results (default: true) |
+| --- | --- | --- | --- |
+| `searchText` | string | Yes | Query text to search for in source code. Supports wildcards, exact phrases, and boolean operators. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `projectId` | string | Conditional | Project ID or name to scope the search. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `filters` | object | No | Optional filter object to narrow code search results. |
+| `filters.Repository` | string[] | No | Filter results to specific repository names. |
+| `filters.Path` | string[] | No | Filter results to specific folder or file paths. |
+| `filters.Branch` | string[] | No | Filter results to specific branch names. |
+| `filters.CodeElement` | string[] | No | Filter by code element types such as `function`, `class`, `method`, `property`, `variable`, or `comment`. |
+| `top` | integer | No | Maximum number of results to return (`1` to `1000`, default `100`). Capped at `10` when `includeContent` is `true`. |
+| `skip` | integer | No | Number of results to skip for pagination (`>= 0`, default `0`). |
+| `includeSnippet` | boolean | No | Include matched code snippets in results. Defaults to `true`. |
+| `includeContent` | boolean | No | Fetch full file content (up to 1 MiB per file) for matched files. Defaults to `true`. Set to `false` for larger `top` values and faster queries. |
 
-### Response
+**Response**
 
-The response includes:
+Returns a `CodeSearchResponse` object containing:
 
-- `count`: The total number of matching files
-- `results`: An array of search results, each containing:
-  - `fileName`: The name of the file
-  - `path`: The path to the file
-  - `content`: The full content of the file (if `includeContent` is true)
-  - `matches`: Information about where the search text was found in the file
-  - `collection`: Information about the collection
-  - `project`: Information about the project
-  - `repository`: Information about the repository
-  - `versions`: Information about the versions of the file
-- `facets`: Aggregated information about the search results, such as counts by repository, path, etc.
+- `count`: Total matching file count.
+- `results`: Array of matches with `fileName`, `path`, `matches`, `collection`, `project`, `repository`, `versions`, and optional `content` when `includeContent` is `true`.
+- `facets`: Aggregated facet counts by repository, branch, and path.
 
-### Examples
+**Error Cases**
 
-#### Basic Search
+- Validation error when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Validation error when `top` is outside `1` to `1000` or `skip` is negative.
+- HTTP 404 or service error when Code Search is not installed or indexed on Azure DevOps Server.
+- Authentication or permission error when credentials lack code read access (`vso.code`).
 
-```json
-{
-  "searchText": "function searchCode",
-  "projectId": "MyProject"
-}
-```
-
-#### Using Default Project
-
-```json
-{
-  "searchText": "function searchCode"
-}
-```
-
-#### Search with Filters
+**Example**
 
 ```json
 {
@@ -82,84 +65,106 @@ The response includes:
     "Path": ["/src"],
     "Branch": ["main"],
     "CodeElement": ["function", "class"]
-  }
-}
-```
-
-#### Search with Pagination
-
-```json
-{
-  "searchText": "function",
-  "projectId": "MyProject",
+  },
   "top": 10,
-  "skip": 20
-}
-```
-
-#### Search without File Content
-
-```json
-{
-  "searchText": "function",
-  "projectId": "MyProject",
   "includeContent": false
 }
 ```
 
-### Notes
+### `search_wiki`
 
-- The search is performed using the Azure DevOps Search API, which is separate from the core Azure DevOps API.
-- Azure DevOps Services uses a different base URL (`almsearch.dev.azure.com`) than the regular Azure DevOps API.
-- Azure DevOps Server uses the **same** base URL as the regular Azure DevOps API (your Server collection URL).
-- When `includeContent` is true, the tool makes additional API calls to fetch the full content of each file in the search results.
-- The search API supports a variety of search syntax, including wildcards, exact phrases, and boolean operators. See the [Azure DevOps Search documentation](https://learn.microsoft.com/en-us/azure/devops/project/search/get-started-search?view=azure-devops) for more information.
-- The `CodeElement` filter allows you to filter by code element types such as `function`, `class`, `method`, `property`, `variable`, `comment`, etc.
-- If `projectId` is omitted, the tool uses `AZURE_DEVOPS_DEFAULT_PROJECT` when available.
+Search wiki page titles and markdown content across a project or organization.
 
-## search_wiki
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services (organization-wide or project-scoped) and Azure DevOps Server (project-scoped only)
 
-The `search_wiki` tool searches wiki pages in Azure DevOps projects.
-
-### Parameters
+**Parameters**
 
 | Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| searchText | string | Yes | The text to search for in wiki pages |
-| organizationId | string | No | Optional organization override (defaults to the organization in `AZURE_DEVOPS_ORG_URL`) |
-| projectId | string | No | The project to scope the search to (required for Azure DevOps Server) |
-| filters.Project | string[] | No | Filter by project names |
-| top | number | No | Number of results to return (default: 100, max: 1000) |
-| skip | number | No | Number of results to skip for pagination (default: 0) |
-| includeFacets | boolean | No | Whether to include faceting in results (default: true) |
+| --- | --- | --- | --- |
+| `searchText` | string | Yes | Query text to search for in wiki pages. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `projectId` | string | Conditional | Project ID or name to scope the search. Optional on Azure DevOps Services (omitting searches across the organization). Required on Azure DevOps Server unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `filters` | object | No | Optional filter object to narrow wiki search results. |
+| `filters.Project` | string[] | No | Filter results to specific project names. |
+| `top` | integer | No | Maximum number of results to return (`1` to `1000`, default `100`). |
+| `skip` | integer | No | Number of results to skip for pagination (`>= 0`, default `0`). |
+| `includeFacets` | boolean | No | Include facet aggregations in the response. Defaults to `true`. |
 
-### Notes
+**Response**
 
-- Azure DevOps Services allows organization-wide wiki search when `projectId` is omitted.
-- Azure DevOps Server requires `projectId`.
+Returns a `WikiSearchResponse` object containing `count`, `results` (each with `fileName`, `path`, `collection`, `project`, `wiki`, and `hits`), and optional `facets`.
 
-## search_work_items
+**Error Cases**
 
-The `search_work_items` tool searches work items across Azure DevOps projects.
+- Validation error on Azure DevOps Server when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Validation error when `top` is outside `1` to `1000` or `skip` is negative.
+- Authentication or permission error when credentials lack wiki read access (`vso.wiki`).
 
-### Parameters
+**Example**
+
+```json
+{
+  "searchText": "deployment runbook",
+  "projectId": "MyProject",
+  "filters": {
+    "Project": ["MyProject"]
+  },
+  "top": 25
+}
+```
+
+### `search_work_items`
+
+Search work items across one project or an entire organization with optional field filters and sorting.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services (organization-wide or project-scoped) and Azure DevOps Server (project-scoped only)
+
+**Parameters**
 
 | Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| searchText | string | Yes | The text to search for in work items |
-| organizationId | string | No | Optional organization override (defaults to the organization in `AZURE_DEVOPS_ORG_URL`) |
-| projectId | string | No | The project to scope the search to (required for Azure DevOps Server) |
-| filters.System.TeamProject | string[] | No | Filter by project names |
-| filters.System.WorkItemType | string[] | No | Filter by work item types |
-| filters.System.State | string[] | No | Filter by work item states |
-| filters.System.AssignedTo | string[] | No | Filter by assigned users |
-| filters.System.AreaPath | string[] | No | Filter by area paths |
-| top | number | No | Number of results to return (default: 100, max: 1000) |
-| skip | number | No | Number of results to skip for pagination (default: 0) |
-| includeFacets | boolean | No | Whether to include faceting in results (default: true) |
-| orderBy | array | No | Sort options (field + ASC/DESC) |
+| --- | --- | --- | --- |
+| `searchText` | string | Yes | Query text to search for in work item titles, descriptions, and discussions. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `projectId` | string | Conditional | Project ID or name to scope the search. Optional on Azure DevOps Services (omitting searches across the organization). Required on Azure DevOps Server unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `filters` | object | No | Optional filter object to narrow work item search results. |
+| `filters.System.TeamProject` | string[] | No | Filter results by project names. |
+| `filters.System.WorkItemType` | string[] | No | Filter results by work item types such as `Bug`, `Task`, or `User Story`. |
+| `filters.System.State` | string[] | No | Filter results by work item states such as `New`, `Active`, or `Closed`. |
+| `filters.System.AssignedTo` | string[] | No | Filter results by assigned user display names or emails. |
+| `filters.System.AreaPath` | string[] | No | Filter results by area paths. |
+| `top` | integer | No | Maximum number of results to return (`1` to `1000`, default `100`). |
+| `skip` | integer | No | Number of results to skip for pagination (`>= 0`, default `0`). |
+| `includeFacets` | boolean | No | Include facet aggregations in the response. Defaults to `true`. |
+| `orderBy` | array | No | Sort directives. Each object requires `field` (string) and `sortOrder` (`ASC` or `DESC`). |
 
-### Notes
+**Response**
 
-- Azure DevOps Services allows organization-wide work item search when `projectId` is omitted.
-- Azure DevOps Server requires `projectId`.
+Returns a `WorkItemSearchResponse` object containing `count`, `results` (each with `project`, `fields`, `hits`, and `url`), and optional `facets`.
+
+**Error Cases**
+
+- Validation error on Azure DevOps Server when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Validation error when `top` is outside `1` to `1000`, `skip` is negative, or `orderBy` has an invalid `sortOrder`.
+- Authentication or permission error when credentials lack work item read access (`vso.work`).
+
+**Example**
+
+```json
+{
+  "searchText": "timeout",
+  "projectId": "MyProject",
+  "filters": {
+    "System.WorkItemType": ["Bug"],
+    "System.State": ["Active"]
+  },
+  "orderBy": [
+    {
+      "field": "system.changeddate",
+      "sortOrder": "DESC"
+    }
+  ],
+  "top": 20
+}
+```
