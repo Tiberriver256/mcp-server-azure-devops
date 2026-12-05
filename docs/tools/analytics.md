@@ -1,6 +1,8 @@
 # Analytics Tools
 
-This reference documents the three read-only tools in the `analytics` toolset (alias: `odata`) for Model Context Protocol (MCP) users and runtime MCP client agents. Use these tools to inspect Open Data Protocol (OData) v4 metadata, run guarded queries and `$apply` aggregations, and compute curated Azure DevOps metrics.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The `analytics` Model Context Protocol (MCP) toolset (alias: `odata`) exposes three read-only tools. Use them to inspect Open Data Protocol (OData) v4 metadata, run guarded queries and `$apply` aggregations, and compute curated Azure DevOps metrics.
 
 ## Compatibility and Access Caveats
 

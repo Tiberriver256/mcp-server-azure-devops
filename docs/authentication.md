@@ -1,6 +1,8 @@
 # Authentication Guide
 
-This how-to and reference guide serves local Model Context Protocol (MCP) users (`USER`) and self-hosting operators (`OPS`). Use it to select, configure, verify, and troubleshoot all four authentication methods supported by `@tiberriver256/mcp-server-azure-devops`.
+<!-- doc-meta: mode=how-to, audience=USER, OPS -->
+
+Select, configure, verify, and troubleshoot all four authentication methods supported by the Model Context Protocol (MCP) server `@tiberriver256/mcp-server-azure-devops`.
 
 ## Authentication Method Comparison
 

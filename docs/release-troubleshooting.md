@@ -1,6 +1,8 @@
 # Release Troubleshooting Guide
 
-This how-to runbook is for repository maintainers who operate the automated Release Please and npm publishing workflow. It reflects the current workflow configuration in `.github/workflows/release-please.yml`.
+<!-- doc-meta: mode=how-to, audience=CONTRIB -->
+
+Diagnose and recover from automated Release Please and npm publishing failures. Every workflow step reflects `.github/workflows/release-please.yml`.
 
 ## Understanding the Release Process
 

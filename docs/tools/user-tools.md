@@ -1,6 +1,8 @@
 # Azure DevOps User Tools
 
-This reference documents the `users` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. The toolset exposes one read-only tool (`get_me`) for retrieving profile details of the authenticated caller on Azure DevOps Services.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The `users` Model Context Protocol (MCP) toolset exposes one read-only tool (`get_me`) to retrieve profile details of the authenticated caller on Azure DevOps Services.
 
 > **Azure DevOps Services only:** `get_me` calls the Azure DevOps Services profile endpoint (`https://vssps.dev.azure.com/{organization}/_apis/profile/profiles/me?api-version=7.1`). Calling this tool against an on-premises Azure DevOps Server URL returns `AzureDevOpsValidationError`.
 

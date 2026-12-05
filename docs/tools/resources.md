@@ -1,6 +1,8 @@
 # Azure DevOps Resource URIs
 
-This reference documents all nine `ado://` resource URI templates (`ADO_RESOURCE_TEMPLATES`) and resource subscription methods for Model Context Protocol (MCP) users and runtime MCP client agents. Use resource URIs to read Git repository files directly or subscribe to live Azure DevOps event feeds.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The Model Context Protocol (MCP) server advertises nine `ado://` resource URI templates (`ADO_RESOURCE_TEMPLATES`) plus resource subscription methods. Use resource URIs to read Git repository files directly or subscribe to live Azure DevOps event feeds.
 
 ## Resource URI Templates
 

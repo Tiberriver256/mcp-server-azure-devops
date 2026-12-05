@@ -1,6 +1,8 @@
 # Search Toolset Reference
 
-This reference document covers the 3 tools in the `search` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The `search` Model Context Protocol (MCP) toolset exposes 3 read-only tools for searching code, wiki pages, and work items. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 

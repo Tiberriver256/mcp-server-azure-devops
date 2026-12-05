@@ -1,6 +1,8 @@
 # Testing Strategy and Setup
 
-This reference and how-to guide is for TypeScript contributors and maintainers who write, run, or debug tests in `mcp-server-azure-devops`. It covers every offline and live test layer, environment setup, and editor configuration.
+<!-- doc-meta: mode=how-to, audience=CONTRIB -->
+
+Write, run, and debug every offline and live test layer in `mcp-server-azure-devops`. Use the commands below to verify unit, property, differential, matrix, end-to-end, and documentation suites.
 
 ## Overview
 

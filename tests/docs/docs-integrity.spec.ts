@@ -1139,12 +1139,12 @@ void describe('Documentation Integrity Suite', () => {
       const readme = readRepoFile('README.md');
       const contribRow = readme
         .split(/\r?\n/)
-        .find((line) => line.startsWith('| `CONTRIB` |'));
+        .find((line) => line.startsWith('| **Contributors** |'));
       assert.ok(
         contribRow &&
           contribRow.includes('./CONTRIBUTING.md') &&
           contribRow.includes('./docs/testing/README.md'),
-        'README.md CONTRIB audience row must link both ./CONTRIBUTING.md and ./docs/testing/README.md [USER-03]',
+        'README.md Contributors row must link both ./CONTRIBUTING.md and ./docs/testing/README.md [USER-03]',
       );
       const optionAStart = readme.indexOf(
         '### Option A: Azure DevOps Services (Cloud)',
@@ -1383,10 +1383,33 @@ void describe('Documentation Integrity Suite', () => {
             );
           }
 
-          // Skip prose checks on HTML/XML tags or exact quotes of banned words in technical-writing-standards.md
+          // Skip prose checks on HTML/XML tags and hidden HTML metadata comments
+          if (trimmed.startsWith('<!--') && trimmed.endsWith('-->')) {
+            continue;
+          }
           const prose = stripInlineCode(rawLine);
           if (/^\s*<\/?[a-z-]+/i.test(prose)) {
             continue;
+          }
+
+          if (
+            docRel !== 'docs/standards/technical-writing-standards.md' &&
+            docRel !== '.github/pull_request_template.md'
+          ) {
+            if (/`(?:USER|OPS|CONTRIB|AGENT-REPO|AGENT-MCP)`/.test(rawLine)) {
+              errors.push(
+                `${docRel}:${lineNo} [LANG-18]: internal audience tag leaked into visible prose (keep tags inside <!-- doc-meta: ... -->)`,
+              );
+            }
+            if (
+              /\bThis (?:tutorial|how-to|reference|explanation|concise reference|runbook|guide)\b/i.test(
+                prose,
+              )
+            ) {
+              errors.push(
+                `${docRel}:${lineNo} [LANG-18]: author meta-opener in visible prose (state user value directly and keep mode in <!-- doc-meta: ... -->)`,
+              );
+            }
           }
 
           for (const rule of bannedProsePatterns) {
@@ -1460,6 +1483,24 @@ void describe('Documentation Integrity Suite', () => {
           errors.push(
             `${docRel} [LANG-19]: expected 1 H1 heading, found ${h1Count}`,
           );
+        }
+
+        if (
+          docRel !== 'llms.txt' &&
+          docRel !== '.github/pull_request_template.md'
+        ) {
+          const hasDocMeta = lines
+            .slice(0, 10)
+            .some((l) =>
+              /^<!--\s*doc-meta:\s*mode=[a-z-]+(?:,\s*audience=[A-Z0-9,\s-]+)?\s*-->$/.test(
+                l.trim(),
+              ),
+            );
+          if (!hasDocMeta) {
+            errors.push(
+              `${docRel} [LANG-18]: missing hidden <!-- doc-meta: mode=..., audience=... --> comment near top of file`,
+            );
+          }
         }
       }
 

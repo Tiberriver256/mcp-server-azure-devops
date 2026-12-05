@@ -1,6 +1,8 @@
 # Work Items Toolset Reference
 
-This reference document covers the 11 tools in the `work-items` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. Each tool section lists MCP annotations, platform compatibility, Zod schema parameters, response fields, error cases, and valid JSON argument payloads.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The `work-items` Model Context Protocol (MCP) toolset exposes 11 tools for managing work items, links, comments, revisions, and attachments. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 

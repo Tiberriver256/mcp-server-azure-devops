@@ -1,6 +1,8 @@
 # Roadmap
 
-This explanation and planning guide is for users and contributors evaluating the direction of `mcp-server-azure-devops`. This community server continues alongside Microsoft's official Azure DevOps Model Context Protocol (MCP) server ([microsoft/azure-devops-mcp](https://github.com/microsoft/azure-devops-mcp)).
+<!-- doc-meta: mode=explanation, audience=USER, CONTRIB -->
+
+`mcp-server-azure-devops` continues as a community server alongside Microsoft's official Azure DevOps Model Context Protocol (MCP) server ([microsoft/azure-devops-mcp](https://github.com/microsoft/azure-devops-mcp)).
 
 If you use Azure DevOps Services (cloud), start with the official Microsoft server unless you need features specific to this repository. See [Discussion #237](https://github.com/Tiberriver256/mcp-server-azure-devops/discussions/237) for background.
 

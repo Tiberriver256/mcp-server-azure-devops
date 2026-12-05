@@ -1,6 +1,8 @@
 # Azure DevOps Organizations Tools
 
-This reference documents the `organizations` toolset for Model Context Protocol (MCP) users and runtime MCP client agents. The toolset exposes one read-only tool (`list_organizations`) for listing all Azure DevOps Services organizations accessible to the active credentials.
+<!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
+
+The `organizations` Model Context Protocol (MCP) toolset exposes one read-only tool (`list_organizations`) to list all Azure DevOps Services organizations accessible to the active credentials.
 
 > **Azure DevOps Services only:** `list_organizations` calls the Azure DevOps Services profile and accounts endpoints (`https://app.vssps.visualstudio.com`). Calling this tool against an on-premises Azure DevOps Server URL returns `AzureDevOpsValidationError`.
 

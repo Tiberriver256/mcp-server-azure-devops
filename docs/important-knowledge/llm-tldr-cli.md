@@ -1,6 +1,8 @@
 # llm-tldr CLI usage (uv)
 
-This reference guide is for repository coding agents (`AGENT-REPO`) and contributors (`CONTRIB`) who analyze this codebase with `llm-tldr`. Use the CLI only via `uv` instead of `pip` and skip the Model Context Protocol (MCP) server mode.
+<!-- doc-meta: mode=how-to, audience=AGENT-REPO, CONTRIB -->
+
+Analyze this codebase with `llm-tldr` through `uv` instead of `pip` and skip the Model Context Protocol (MCP) server mode.
 
 ## Install (uv)
 

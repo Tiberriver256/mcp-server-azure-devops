@@ -1,6 +1,8 @@
 # Contributing to Azure DevOps MCP Server
 
-This how-to guide and contributor reference is for TypeScript contributors and maintainers who extend, test, or release the Model Context Protocol (MCP) server `mcp-server-azure-devops`. Follow these conventions to keep tools, tests, and documentation synchronized with the codebase.
+<!-- doc-meta: mode=how-to, audience=CONTRIB -->
+
+Follow these conventions when extending, testing, or releasing the Model Context Protocol (MCP) server `mcp-server-azure-devops`. Keeping tools, tests, and documentation synchronized prevents drift.
 
 ## Prerequisites
 
