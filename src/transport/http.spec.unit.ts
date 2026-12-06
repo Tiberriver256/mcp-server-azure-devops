@@ -11,10 +11,12 @@ import {
 import {
   buildEffectiveHttpSessionConfig,
   buildStartupProbeConfig,
-  createHttpServerFactory,
-  createHttpWebhookHandler,
   shouldRequirePerRequestPat,
 } from '../index.ts';
+import {
+  createHttpServerFactory,
+  createHttpWebhookHandler,
+} from './http-server-factory.ts';
 import { createAzureDevOpsServer } from '../server.ts';
 import { AuthenticationMethod } from '../shared/auth/index.ts';
 import { AzureDevOpsValidationError } from '../shared/errors/index.ts';
@@ -1343,6 +1345,7 @@ void describe('startStreamableHttpServer', () => {
           eventPollIntervalMs: 15_000,
         },
         sharedEventEngine,
+        createAzureDevOpsServer,
       ),
     });
     t.after(() => started.close());

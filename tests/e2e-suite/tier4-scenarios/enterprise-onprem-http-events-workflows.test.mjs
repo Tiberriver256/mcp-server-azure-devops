@@ -361,7 +361,7 @@ function buildPullRequestUpdatedWebhook(collectionUrl) {
   };
 }
 
-describe('Tier 4 — Enterprise On-Prem, Streamable HTTP & MCP Events Workflows', () => {
+describe('Tier 4 — Enterprise On-Prem, Streamable HTTP & MCP Events Workflows', { concurrency: 2 }, () => {
   it('Workflow 5: On-Prem Enterprise Server 2022 over Streamable HTTP + Service Hooks -> SEP-3415 Stream & Resource Subscriptions + Graceful SIGTERM Drain', async (t) => {
     const addCleanup = createLifoCleanup(t);
     const mcpToken = 'ent-tok-5';

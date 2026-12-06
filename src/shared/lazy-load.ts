@@ -1,0 +1,33 @@
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+
+const cjsDistRoot =
+  typeof __filename === 'string' ? resolve(dirname(__filename), '..') : null;
+const cjsRequire: ((id: string) => unknown) | null =
+  typeof __filename === 'string' ? createRequire(__filename) : null;
+
+/**
+ * Load a module lazily without triggering Node's CJS+ESM dual-package hazard
+ * when running from compiled CommonJS `dist/`.
+ *
+ * - In compiled `dist/` (CommonJS): resolves via `createRequire` so shared
+ *   packages (`@modelcontextprotocol/sdk`, `zod`) stay on a single CJS graph.
+ * - In direct TypeScript execution (`node src/...`, ESM): uses native `import()`.
+ *
+ * @param distRelativeOrBarePath Path relative to `dist/` (e.g. `./server-core.js`)
+ *   or a bare package specifier (e.g. `@modelcontextprotocol/sdk/server/stdio.js`).
+ * @param esmImport Typed dynamic import fallback for ESM execution and type inference.
+ */
+export async function loadLazy<T>(
+  distRelativeOrBarePath: string,
+  esmImport: () => Promise<T>,
+): Promise<T> {
+  if (cjsRequire && cjsDistRoot) {
+    const target = distRelativeOrBarePath.startsWith('.')
+      ? resolve(cjsDistRoot, distRelativeOrBarePath)
+      : distRelativeOrBarePath;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- CJS dynamic require matches the typed esmImport module contract
+    return cjsRequire(target) as T;
+  }
+  return await esmImport();
+}

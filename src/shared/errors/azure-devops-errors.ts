@@ -184,3 +184,17 @@ export function formatAzureDevOpsError(error: unknown): string {
 
   return message;
 }
+
+/**
+ * Scrub Authorization header values and URL-embedded credentials from any
+ * error message or stack trace before emitting to stderr or MCP tool output.
+ */
+export function redactSecrets(input: string): string {
+  return input
+    .replace(
+      /(authorization["']?\s*[:=]\s*["']?(?:basic|bearer)\s+)[^\s"',;}\])]+/gi,
+      '$1[REDACTED]',
+    )
+    .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9+/=._-]{16,}/gi, '$1 [REDACTED]')
+    .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[REDACTED]@');
+}

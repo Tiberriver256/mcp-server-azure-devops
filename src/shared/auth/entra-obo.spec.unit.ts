@@ -29,10 +29,21 @@ const OPTIONS: EntraOboOptions = {
   clientSecret: 'test-secret',
 };
 
-async function makeSigner() {
-  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
-    modulusLength: 2048,
-  });
+const PRIMARY_RSA_KEY_PAIR = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+});
+let secondaryRsaKeyPair: typeof PRIMARY_RSA_KEY_PAIR | undefined;
+
+function getTestRsaKeyPair(alternateKey = false) {
+  if (!alternateKey) {
+    return PRIMARY_RSA_KEY_PAIR;
+  }
+  secondaryRsaKeyPair ??= generateKeyPairSync('rsa', { modulusLength: 2048 });
+  return secondaryRsaKeyPair;
+}
+
+async function makeSigner(options: { alternateKey?: boolean } = {}) {
+  const { publicKey, privateKey } = getTestRsaKeyPair(options.alternateKey);
   const sign = async (
     claims: Record<string, unknown>,
     overrides: { iss?: string; aud?: string; exp?: number } = {},
@@ -179,7 +190,7 @@ void describe('createEntraUserTokenVerifier', () => {
 
   void it('rejects a token signed by a different key', async () => {
     const { sign } = await makeSigner();
-    const other = await makeSigner();
+    const other = await makeSigner({ alternateKey: true });
     const verify = createEntraUserTokenVerifier(OPTIONS, {
       getKey: other.getKey,
     });

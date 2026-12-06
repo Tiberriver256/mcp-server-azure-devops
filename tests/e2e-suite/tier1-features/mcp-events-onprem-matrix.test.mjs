@@ -268,7 +268,7 @@ function isVersionLte(actual, maxVersion) {
   return aMaj < mMaj || (aMaj === mMaj && aMin <= mMin);
 }
 
-describe('Tier 1 — Area 10: MCP Events Primitive — SEP-3415, Resource Subscriptions, Webhooks & Polling (F24, F25)', () => {
+describe('Tier 1 — Area 10: MCP Events Primitive — SEP-3415, Resource Subscriptions, Webhooks & Polling (F24, F25)', { concurrency: 2 }, () => {
   it('T8.1 [F24, F25] initialize advertises resources.subscribe & events extension; events/list & resources/templates/list expose all 5 canonical events & 4 URI templates', async (t) => {
     const addCleanup = registerCleanup(t);
     const mockAdo = await createMockAdoServer({ profile: 'services' });
@@ -853,7 +853,7 @@ describe('Tier 1 — Area 10: MCP Events Primitive — SEP-3415, Resource Subscr
   });
 });
 
-describe('Tier 1 — Area 11: On-Prem api-version Compatibility Matrix & Direct-HTTP Resilience (F26)', () => {
+describe('Tier 1 — Area 11: On-Prem api-version Compatibility Matrix & Direct-HTTP Resilience (F26)', { concurrency: 2 }, () => {
   it('T8.8 [F26] Checked-in server profiles, matrix test suite, and updated azure-devops-rest-api-research.md (Server 2019/2020/2022 + OData matrix) exist', () => {
     const profilesDirRel = 'tests/fixtures/ado-server-profiles';
     assert.equal(

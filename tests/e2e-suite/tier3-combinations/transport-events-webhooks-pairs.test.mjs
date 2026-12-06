@@ -346,7 +346,7 @@ function buildGitPushWebhook(collectionUrl, overrides = {}) {
   };
 }
 
-describe('Tier 3 — Transport, Events & Webhooks Pairwise Combinations', () => {
+describe('Tier 3 — Transport, Events & Webhooks Pairwise Combinations', { concurrency: 2 }, () => {
   it('pair 1: Streamable HTTP + POST /webhooks/ado (Basic Auth) drives SEP-3415 events/poll cursor progression and rejects wrong Basic Auth', async (t) => {
     const addCleanup = createLifoCleanup(t);
     const webhookSecret = 'wh-basic-secret';
