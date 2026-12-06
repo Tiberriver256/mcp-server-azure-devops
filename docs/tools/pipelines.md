@@ -137,8 +137,8 @@ List recent runs for a pipeline identified by `pipelineId` or `pipelineName`, wi
 | `top` | integer | No | Maximum number of runs to return (`1` to `100`, default `50`). |
 | `continuationToken` | string | No | Continuation token returned by a previous page response. |
 | `branch` | string | No | Filter runs by branch name such as `main` or `refs/heads/main`. |
-| `state` | string | No | Filter by run state: `notStarted`, `inProgress`, `completed`, `cancelling`, or `postponed`. |
-| `result` | string | No | Filter by final result: `succeeded`, `partiallySucceeded`, `failed`, `canceled`, or `none`. |
+| `state` | string | No | Filter by run state: `unknown`, `notStarted`, `inProgress`, `completed`, `canceling`, `cancelling`, or `postponed`. |
+| `result` | string | No | Filter by final result: `unknown`, `succeeded`, `partiallySucceeded`, `failed`, `canceled`, or `none`. |
 | `createdFrom` | string | No | Filter runs created at or after this ISO 8601 timestamp. |
 | `createdTo` | string | No | Filter runs created at or before this ISO 8601 timestamp. |
 | `orderBy` | string | No | Sort order: `createdDate desc` (default) or `createdDate asc`. |

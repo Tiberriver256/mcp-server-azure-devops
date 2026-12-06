@@ -91,14 +91,67 @@ void describe('listPipelineRuns unit', () => {
     assert.ok(requestUrl);
     const url = new URL(requestUrl);
     assert.strictEqual(url.searchParams.get('api-version'), '7.1');
-    assert.strictEqual(url.searchParams.get('$top'), '50');
+    assert.deepStrictEqual(Array.from(url.searchParams.keys()), [
+      'api-version',
+    ]);
   });
 
-  void it('applies filters, pagination, and branch normalization', async () => {
+  void it('filters, sorts, and slices runs client-side with OpenAPI-compliant request URL', async () => {
+    const mixedRuns: Run[] = [
+      {
+        id: 201,
+        name: 'Run 201',
+        createdDate: new Date('2024-01-10T10:00:00Z'),
+        state: RunState.Completed,
+        result: RunResult.Succeeded,
+        resources: {
+          repositories: {
+            self: { refName: 'refs/heads/main' },
+          },
+        },
+      },
+      {
+        id: 202,
+        name: 'Run 202',
+        createdDate: new Date('2024-01-05T10:00:00Z'),
+        state: RunState.Completed,
+        result: RunResult.Succeeded,
+        resources: {
+          repositories: {
+            self: { refName: 'refs/heads/main' },
+          },
+        },
+      },
+      {
+        id: 203,
+        name: 'Run 203',
+        createdDate: new Date('2024-01-12T10:00:00Z'),
+        state: RunState.Completed,
+        result: RunResult.Failed,
+        resources: {
+          repositories: {
+            self: { refName: 'refs/heads/main' },
+          },
+        },
+      },
+      {
+        id: 204,
+        name: 'Run 204',
+        createdDate: new Date('2024-01-08T10:00:00Z'),
+        state: RunState.Completed,
+        result: RunResult.Succeeded,
+        resources: {
+          repositories: {
+            self: { refName: 'refs/heads/develop' },
+          },
+        },
+      },
+    ];
+
     mockRestGet.mock.mockImplementation(() =>
       Promise.resolve({
         statusCode: 200,
-        result: { value: [], continuationToken: 'body-token' },
+        result: { value: mixedRuns, continuationToken: 'body-token' },
         headers: {},
       }),
     );
@@ -106,7 +159,7 @@ void describe('listPipelineRuns unit', () => {
     const createdFrom = '2024-01-01T00:00:00Z';
     const createdTo = '2024-01-31T23:59:59Z';
 
-    await listPipelineRuns(mockConnection, {
+    const result = await listPipelineRuns(mockConnection, {
       projectId: 'test-project',
       pipelineId: 42,
       top: 20,
@@ -124,26 +177,38 @@ void describe('listPipelineRuns unit', () => {
     assert.ok(requestUrl);
     const url = new URL(requestUrl);
 
-    assert.strictEqual(url.searchParams.get('$top'), '20');
-    assert.strictEqual(url.searchParams.get('continuationToken'), 'next-token');
-    assert.strictEqual(url.searchParams.get('branch'), 'refs/heads/main');
-    assert.strictEqual(url.searchParams.get('state'), 'completed');
-    assert.strictEqual(url.searchParams.get('result'), 'succeeded');
-    assert.strictEqual(url.searchParams.get('createdDate/min'), createdFrom);
-    assert.strictEqual(url.searchParams.get('createdDate/max'), createdTo);
-    assert.strictEqual(url.searchParams.get('orderBy'), 'createdDate asc');
+    assert.deepStrictEqual(Array.from(url.searchParams.keys()), [
+      'api-version',
+    ]);
+    assert.deepStrictEqual(
+      result.runs.map((r) => r.id),
+      [202, 201],
+    );
   });
 
-  void it('clamps top to 100 and preserves ref-prefixed branches', async () => {
+  void it('clamps top to 100 and matches ref-prefixed branches', async () => {
+    const manyRuns: Run[] = Array.from({ length: 120 }, (_, i) => ({
+      id: i + 1,
+      name: `Run ${i + 1}`,
+      createdDate: new Date(Date.UTC(2024, 0, 1, 0, i)),
+      state: RunState.Completed,
+      result: RunResult.Succeeded,
+      resources: {
+        repositories: {
+          self: { refName: 'refs/heads/develop' },
+        },
+      },
+    }));
+
     mockRestGet.mock.mockImplementation(() =>
       Promise.resolve({
         statusCode: 200,
-        result: { value: [] },
+        result: { value: manyRuns },
         headers: {},
       }),
     );
 
-    await listPipelineRuns(mockConnection, {
+    const result = await listPipelineRuns(mockConnection, {
       projectId: 'test-project',
       pipelineId: 42,
       top: 150,
@@ -151,12 +216,8 @@ void describe('listPipelineRuns unit', () => {
     });
 
     assert.strictEqual(mockRestGet.mock.callCount(), 1);
-    const requestUrl = mockRestGet.mock.calls[0]?.arguments[0];
-    assert.ok(requestUrl);
-    const url = new URL(requestUrl);
-
-    assert.strictEqual(url.searchParams.get('$top'), '100');
-    assert.strictEqual(url.searchParams.get('branch'), 'refs/heads/develop');
+    assert.strictEqual(result.runs.length, 100);
+    assert.strictEqual(result.runs[0]?.id, 120);
   });
 
   void it('extracts continuation token from body when header missing', async () => {

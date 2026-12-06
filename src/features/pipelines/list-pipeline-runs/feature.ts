@@ -1,5 +1,9 @@
 import type { WebApi } from 'azure-devops-node-api';
-import { TypeInfo } from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
+import {
+  RunResult,
+  RunState,
+  TypeInfo,
+} from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
 import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
@@ -50,6 +54,66 @@ function extractContinuationToken(
   return undefined;
 }
 
+function normalizeRunState(value: unknown): string | undefined {
+  if (typeof value === 'number') {
+    const name = RunState[value];
+    if (typeof name === 'string') {
+      return name.toLowerCase();
+    }
+    return undefined;
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const lower = value.trim().toLowerCase();
+    return lower === 'cancelling' ? 'canceling' : lower;
+  }
+  return undefined;
+}
+
+function normalizeRunResult(value: unknown): string | undefined {
+  if (typeof value === 'number') {
+    const name = RunResult[value];
+    if (typeof name === 'string') {
+      return name.toLowerCase();
+    }
+    return undefined;
+  }
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return value.trim().toLowerCase();
+  }
+  return undefined;
+}
+
+function getRunBranch(run: Run): string | undefined {
+  const selfRepo = run.resources?.repositories?.self;
+  const refName =
+    selfRepo && typeof selfRepo.refName === 'string'
+      ? selfRepo.refName.trim()
+      : undefined;
+  return refName && refName.length > 0 ? refName : undefined;
+}
+
+function isDateLike(value: unknown): value is { getTime: () => number } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'getTime' in value &&
+    typeof value.getTime === 'function'
+  );
+}
+
+function getRunCreatedMs(run: Run): number | undefined {
+  const raw: unknown = run.createdDate;
+  if (isDateLike(raw)) {
+    const ms = raw.getTime();
+    return Number.isFinite(ms) ? ms : undefined;
+  }
+  if (typeof raw === 'string' && raw.length > 0) {
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : undefined;
+  }
+  return undefined;
+}
+
 export async function listPipelineRuns(
   connection: WebApi,
   options: ListPipelineRunsOptions,
@@ -72,40 +136,24 @@ export async function listPipelineRuns(
     });
     const pipelineId = options.pipelineId;
 
+    // Azure DevOps Pipelines `Runs_List` (GET /{project}/_apis/pipelines/{pipelineId}/runs)
+    // only defines `api-version` in the OpenAPI contract; filtering, sorting, and `top`
+    // slicing are applied client-side so callers receive deterministic results.
     const route = `${encodeURIComponent(projectId)}/_apis/pipelines/${pipelineId}/runs`;
     const url = new URL(`${route}`, `${baseUrl}/`);
-
     url.searchParams.set('api-version', apiVersion);
 
     const top = Math.min(Math.max(options.top ?? 50, 1), 100);
-    url.searchParams.set('$top', top.toString());
-
-    if (options.continuationToken) {
-      url.searchParams.set('continuationToken', options.continuationToken);
-    }
-
     const branch = normalizeBranch(options.branch);
-    if (branch) {
-      url.searchParams.set('branch', branch);
-    }
-
-    if (options.state) {
-      url.searchParams.set('state', options.state);
-    }
-
-    if (options.result) {
-      url.searchParams.set('result', options.result);
-    }
-
-    if (options.createdFrom) {
-      url.searchParams.set('createdDate/min', options.createdFrom);
-    }
-
-    if (options.createdTo) {
-      url.searchParams.set('createdDate/max', options.createdTo);
-    }
-
-    url.searchParams.set('orderBy', options.orderBy ?? 'createdDate desc');
+    const expectedState = normalizeRunState(options.state);
+    const expectedResult = normalizeRunResult(options.result);
+    const createdFromMs = options.createdFrom
+      ? Date.parse(options.createdFrom)
+      : undefined;
+    const createdToMs = options.createdTo
+      ? Date.parse(options.createdTo)
+      : undefined;
+    const orderBy = options.orderBy ?? 'createdDate desc';
 
     const requestOptions = pipelinesApi.createRequestOptions(
       'application/json',
@@ -128,7 +176,54 @@ export async function listPipelineRuns(
       TypeInfo.Run,
       true,
     );
-    const runs: Run[] = isRunArray(formatted) ? formatted : [];
+    const rawRuns: Run[] = isRunArray(formatted) ? formatted : [];
+
+    const filtered = rawRuns.filter((run) => {
+      if (branch) {
+        const runBranch = getRunBranch(run);
+        if (!runBranch || runBranch.toLowerCase() !== branch.toLowerCase()) {
+          return false;
+        }
+      }
+      if (expectedState) {
+        const runState = normalizeRunState(run.state);
+        if (runState !== expectedState) {
+          return false;
+        }
+      }
+      if (expectedResult) {
+        const runResult = normalizeRunResult(run.result);
+        if (runResult !== expectedResult) {
+          return false;
+        }
+      }
+      if (createdFromMs !== undefined && Number.isFinite(createdFromMs)) {
+        const ms = getRunCreatedMs(run);
+        if (ms === undefined || ms < createdFromMs) {
+          return false;
+        }
+      }
+      if (createdToMs !== undefined && Number.isFinite(createdToMs)) {
+        const ms = getRunCreatedMs(run);
+        if (ms === undefined || ms > createdToMs) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      const aMs = getRunCreatedMs(a) ?? 0;
+      const bMs = getRunCreatedMs(b) ?? 0;
+      if (aMs !== bMs) {
+        return orderBy === 'createdDate asc' ? aMs - bMs : bMs - aMs;
+      }
+      const aId = a.id ?? 0;
+      const bId = b.id ?? 0;
+      return orderBy === 'createdDate asc' ? aId - bId : bId - aId;
+    });
+
+    const runs = sorted.slice(0, top);
 
     const continuationToken = extractContinuationToken(
       response.headers,

@@ -38,21 +38,30 @@ export const ListPipelineRunsSchema = z
       ),
     state: z
       .enum([
+        'unknown',
         'notStarted',
         'inProgress',
         'completed',
+        'canceling',
         'cancelling',
         'postponed',
       ])
       .optional()
       .describe(
-        'Filter by current run state: "notStarted", "inProgress", "completed", "cancelling", or "postponed"',
+        'Filter by current run state: "unknown", "notStarted", "inProgress", "completed", "canceling", "cancelling", or "postponed"',
       ),
     result: z
-      .enum(['succeeded', 'partiallySucceeded', 'failed', 'canceled', 'none'])
+      .enum([
+        'unknown',
+        'succeeded',
+        'partiallySucceeded',
+        'failed',
+        'canceled',
+        'none',
+      ])
       .optional()
       .describe(
-        'Filter by final run result: "succeeded", "partiallySucceeded", "failed", "canceled", or "none"',
+        'Filter by final run result: "unknown", "succeeded", "partiallySucceeded", "failed", "canceled", or "none"',
       ),
     createdFrom: z
       .string()

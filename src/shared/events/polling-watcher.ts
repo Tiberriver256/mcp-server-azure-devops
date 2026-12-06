@@ -127,6 +127,9 @@ function negotiateVersionFromLocation(
   }
 
   if (min && compareApiVersions(req, min) < 0) {
+    if (!req.isPreview && released !== null) {
+      return `${released.major}.${released.minor}`;
+    }
     return latestVersion();
   }
 
@@ -141,7 +144,9 @@ function negotiateVersionFromLocation(
 
   if (compareApiVersions(req, max) <= 0) {
     const num =
-      req.previewNum !== undefined && req.previewNum <= rv
+      req.previewNum !== undefined &&
+      req.previewNum >= 1 &&
+      req.previewNum <= rv
         ? req.previewNum
         : rv;
     return `${req.major}.${req.minor}-preview.${num}`;

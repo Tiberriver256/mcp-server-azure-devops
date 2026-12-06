@@ -1,0 +1,1848 @@
+{
+  "schemaVersion": "1.0",
+  "source": {
+    "repository": "MicrosoftDocs/vsts-rest-api-specs (archived/removed from GitHub)",
+    "releaseMilestone": "releases/M279 (#736)",
+    "commitDate": "2026-09-03T01:41:28Z",
+    "gitCommitSha": "c7e66d986b369dce462d04c02288a6c26c155002",
+    "softwareHeritageSnapshot": "swh:1:snp:6083d3dcf93abb2678b2535c32f86ae6888b140b",
+    "softwareHeritageRevision": "swh:1:rev:c7e66d986b369dce462d04c02288a6c26c155002",
+    "softwareHeritageSpecificationDir": "swh:1:dir:eb5a1ee87e2a2fe00bd29c737b8f12aa68693ac3"
+  },
+  "operations": {
+    "core.projects.list": {
+      "area": "core",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Projects_List",
+      "pathTemplate": "/{organization}/_apis/projects",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.4"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "$skip",
+          "$top",
+          "api-version",
+          "continuationToken",
+          "getDefaultTeamImageUrl",
+          "stateFilter"
+        ],
+        "6.0": [
+          "$skip",
+          "$top",
+          "api-version",
+          "continuationToken",
+          "getDefaultTeamImageUrl",
+          "stateFilter"
+        ],
+        "7.0": [
+          "$skip",
+          "$top",
+          "api-version",
+          "continuationToken",
+          "getDefaultTeamImageUrl",
+          "stateFilter"
+        ],
+        "7.1": [
+          "$skip",
+          "$top",
+          "api-version",
+          "continuationToken",
+          "getDefaultTeamImageUrl",
+          "stateFilter"
+        ],
+        "7.2": [
+          "$skip",
+          "$top",
+          "api-version",
+          "continuationToken",
+          "getDefaultTeamImageUrl",
+          "stateFilter"
+        ]
+      }
+    },
+    "core.projects.get": {
+      "area": "core",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Projects_Get",
+      "pathTemplate": "/{organization}/_apis/projects/{projectId}",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "projectId",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.4"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version",
+          "includeCapabilities",
+          "includeHistory"
+        ],
+        "6.0": [
+          "api-version",
+          "includeCapabilities",
+          "includeHistory"
+        ],
+        "7.0": [
+          "api-version",
+          "includeCapabilities",
+          "includeHistory"
+        ],
+        "7.1": [
+          "api-version",
+          "includeCapabilities",
+          "includeHistory"
+        ],
+        "7.2": [
+          "api-version",
+          "includeCapabilities",
+          "includeHistory"
+        ]
+      }
+    },
+    "core.teams.listAll": {
+      "area": "core",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Teams_Get All Teams",
+      "pathTemplate": "/{organization}/_apis/teams",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0-preview.2",
+        "6.0": "6.0-preview.3",
+        "7.0": "7.0-preview.3",
+        "7.1": "7.1-preview.3",
+        "7.2": "7.2-preview.3"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ],
+        "6.0": [
+          "$expandIdentity",
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ],
+        "7.0": [
+          "$expandIdentity",
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ],
+        "7.1": [
+          "$expandIdentity",
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ],
+        "7.2": [
+          "$expandIdentity",
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ]
+      }
+    },
+    "core.teams.listProject": {
+      "area": "core",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Teams_Get Teams",
+      "pathTemplate": "/{organization}/_apis/projects/{projectId}/teams",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "projectId",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.3"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ],
+        "6.0": [
+          "$expandIdentity",
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ],
+        "7.0": [
+          "$expandIdentity",
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ],
+        "7.1": [
+          "$expandIdentity",
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ],
+        "7.2": [
+          "$expandIdentity",
+          "$mine",
+          "$skip",
+          "$top",
+          "api-version"
+        ]
+      }
+    },
+    "ims.identities.read": {
+      "area": "ims",
+      "method": "GET",
+      "host": "vssps.dev.azure.com",
+      "operationId": "Identities_Read Identities",
+      "pathTemplate": "/{organization}/_apis/identities",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "6.0": [
+          "api-version",
+          "descriptors",
+          "filterValue",
+          "identityIds",
+          "queryMembership",
+          "searchFilter",
+          "subjectDescriptors"
+        ],
+        "7.0": [
+          "api-version",
+          "descriptors",
+          "filterValue",
+          "identityIds",
+          "queryMembership",
+          "searchFilter",
+          "subjectDescriptors"
+        ],
+        "7.1": [
+          "api-version",
+          "descriptors",
+          "filterValue",
+          "identityIds",
+          "queryMembership",
+          "searchFilter",
+          "subjectDescriptors"
+        ],
+        "7.2": [
+          "api-version",
+          "descriptors",
+          "filterValue",
+          "identityIds",
+          "queryMembership",
+          "searchFilter",
+          "subjectDescriptors"
+        ]
+      }
+    },
+    "pipelines.pipelines.list": {
+      "area": "pipelines",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Pipelines_List",
+      "pathTemplate": "/{organization}/{project}/_apis/pipelines",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "6.0": [
+          "$top",
+          "api-version",
+          "continuationToken",
+          "orderBy"
+        ],
+        "7.0": [
+          "$top",
+          "api-version",
+          "continuationToken",
+          "orderBy"
+        ],
+        "7.1": [
+          "$top",
+          "api-version",
+          "continuationToken",
+          "orderBy"
+        ],
+        "7.2": [
+          "$top",
+          "api-version",
+          "continuationToken",
+          "orderBy"
+        ]
+      }
+    },
+    "pipelines.pipelines.get": {
+      "area": "pipelines",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Pipelines_Get",
+      "pathTemplate": "/{organization}/{project}/_apis/pipelines/{pipelineId}",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "pipelineId",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "6.0": [
+          "api-version",
+          "pipelineVersion"
+        ],
+        "7.0": [
+          "api-version",
+          "pipelineVersion"
+        ],
+        "7.1": [
+          "api-version",
+          "pipelineVersion"
+        ],
+        "7.2": [
+          "api-version",
+          "pipelineVersion"
+        ]
+      }
+    },
+    "pipelines.runs.list": {
+      "area": "pipelines",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Runs_List",
+      "pathTemplate": "/{organization}/{project}/_apis/pipelines/{pipelineId}/runs",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "pipelineId",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "pipelines.runs.get": {
+      "area": "pipelines",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Runs_Get",
+      "pathTemplate": "/{organization}/{project}/_apis/pipelines/{pipelineId}/runs/{runId}",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "pipelineId",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "runId",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "pipelines.runs.run": {
+      "area": "pipelines",
+      "method": "POST",
+      "host": "dev.azure.com",
+      "operationId": "Runs_Run Pipeline",
+      "pathTemplate": "/{organization}/{project}/_apis/pipelines/{pipelineId}/runs",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "pipelineId",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "bodySchemaName": "RunPipelineParameters",
+      "bodyProperties": [
+        "previewRun",
+        "resources",
+        "stagesToSkip",
+        "templateParameters",
+        "variables",
+        "yamlOverride"
+      ],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "6.0": [
+          "api-version",
+          "pipelineVersion"
+        ],
+        "7.0": [
+          "api-version",
+          "pipelineVersion"
+        ],
+        "7.1": [
+          "api-version",
+          "pipelineVersion"
+        ],
+        "7.2": [
+          "api-version",
+          "pipelineVersion"
+        ]
+      }
+    },
+    "build.timeline.get": {
+      "area": "build",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Timeline_Get",
+      "pathTemplate": "/{organization}/{project}/_apis/build/builds/{buildId}/timeline/{timelineId}",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "buildId",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "timelineId",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.3"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version",
+          "changeId",
+          "planId"
+        ],
+        "6.0": [
+          "api-version",
+          "changeId",
+          "planId"
+        ],
+        "7.0": [
+          "api-version",
+          "changeId",
+          "planId"
+        ],
+        "7.1": [
+          "api-version",
+          "changeId",
+          "planId"
+        ],
+        "7.2": [
+          "api-version",
+          "changeId",
+          "planId"
+        ]
+      }
+    },
+    "build.logs.list": {
+      "area": "build",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Builds_Get Build Logs",
+      "pathTemplate": "/{organization}/{project}/_apis/build/builds/{buildId}/logs",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "buildId",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.2"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version"
+        ],
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "build.logs.get": {
+      "area": "build",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Builds_Get Build Log",
+      "pathTemplate": "/{organization}/{project}/_apis/build/builds/{buildId}/logs/{logId}",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "buildId",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "logId",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.2"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version",
+          "endLine",
+          "startLine"
+        ],
+        "6.0": [
+          "api-version",
+          "endLine",
+          "startLine"
+        ],
+        "7.0": [
+          "api-version",
+          "endLine",
+          "startLine"
+        ],
+        "7.1": [
+          "api-version",
+          "endLine",
+          "startLine"
+        ],
+        "7.2": [
+          "api-version",
+          "endLine",
+          "startLine"
+        ]
+      }
+    },
+    "build.stages.update": {
+      "area": "build",
+      "method": "PATCH",
+      "host": "dev.azure.com",
+      "operationId": "Stages_Update",
+      "pathTemplate": "/{organization}/{project}/_apis/build/builds/{buildId}/stages/{stageRefName}",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "buildId",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "stageRefName",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": "UpdateStageParameters",
+      "bodyProperties": [
+        "forceRetryAllJobs",
+        "state"
+      ],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "wiki.wikis.list": {
+      "area": "wiki",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Wikis_List",
+      "pathTemplate": "/{organization}/{project}/_apis/wiki/wikis",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.2"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version"
+        ],
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "wiki.wikis.create": {
+      "area": "wiki",
+      "method": "POST",
+      "host": "dev.azure.com",
+      "operationId": "Wikis_Create",
+      "pathTemplate": "/{organization}/{project}/_apis/wiki/wikis",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": "WikiCreateParametersV2",
+      "bodyProperties": [
+        "mappedPath",
+        "name",
+        "projectId",
+        "repositoryId",
+        "type",
+        "version"
+      ],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.2"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version"
+        ],
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "wiki.pages.get": {
+      "area": "wiki",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Pages_Get Page",
+      "pathTemplate": "/{organization}/{project}/_apis/wiki/wikis/{wikiIdentifier}/pages",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "wikiIdentifier",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version",
+          "includeContent",
+          "path",
+          "recursionLevel",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "6.0": [
+          "api-version",
+          "includeContent",
+          "path",
+          "recursionLevel",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "7.0": [
+          "api-version",
+          "includeContent",
+          "path",
+          "recursionLevel",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "7.1": [
+          "api-version",
+          "includeContent",
+          "path",
+          "recursionLevel",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "7.2": [
+          "api-version",
+          "includeContent",
+          "path",
+          "recursionLevel",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ]
+      }
+    },
+    "wiki.pages.createOrUpdate": {
+      "area": "wiki",
+      "method": "PUT",
+      "host": "dev.azure.com",
+      "operationId": "Pages_Create Or Update",
+      "pathTemplate": "/{organization}/{project}/_apis/wiki/wikis/{wikiIdentifier}/pages",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "wikiIdentifier",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": "WikiPageCreateOrUpdateParameters",
+      "bodyProperties": [
+        "content"
+      ],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version",
+          "comment",
+          "path"
+        ],
+        "6.0": [
+          "api-version",
+          "comment",
+          "path",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "7.0": [
+          "api-version",
+          "comment",
+          "path",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "7.1": [
+          "api-version",
+          "comment",
+          "path",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "7.2": [
+          "api-version",
+          "comment",
+          "path",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ]
+      }
+    },
+    "wiki.pagesBatch.get": {
+      "area": "wiki",
+      "method": "POST",
+      "host": "dev.azure.com",
+      "operationId": "Pages Batch_Get",
+      "pathTemplate": "/{organization}/{project}/_apis/wiki/wikis/{wikiIdentifier}/pagesbatch",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "wikiIdentifier",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": "WikiPagesBatchRequest",
+      "bodyProperties": [
+        "continuationToken",
+        "pageViewsForDays",
+        "top"
+      ],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "6.0": [
+          "api-version",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "7.0": [
+          "api-version",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "7.1": [
+          "api-version",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ],
+        "7.2": [
+          "api-version",
+          "versionDescriptor.version",
+          "versionDescriptor.versionOptions",
+          "versionDescriptor.versionType"
+        ]
+      }
+    },
+    "search.code.fetch": {
+      "area": "search",
+      "method": "POST",
+      "host": "almsearch.dev.azure.com",
+      "operationId": "Code Search Results_Fetch Code Search Results",
+      "pathTemplate": "/{organization}/{project}/_apis/search/codesearchresults",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": "CodeSearchRequest",
+      "bodyProperties": [
+        "$orderBy",
+        "$skip",
+        "$top",
+        "filters",
+        "includeFacets",
+        "includeSnippet",
+        "searchText"
+      ],
+      "apiVersionByRelease": {
+        "5.0": "5.0-preview.1",
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version"
+        ],
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "search.wiki.fetch": {
+      "area": "search",
+      "method": "POST",
+      "host": "almsearch.dev.azure.com",
+      "operationId": "Wiki Search Results_Fetch Wiki Search Results",
+      "pathTemplate": "/{organization}/{project}/_apis/search/wikisearchresults",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": "WikiSearchRequest",
+      "bodyProperties": [
+        "$orderBy",
+        "$skip",
+        "$top",
+        "filters",
+        "includeFacets",
+        "searchText"
+      ],
+      "apiVersionByRelease": {
+        "5.0": "5.0-preview.1",
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version"
+        ],
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "search.workItem.fetch": {
+      "area": "search",
+      "method": "POST",
+      "host": "almsearch.dev.azure.com",
+      "operationId": "Work Item Search Results_Fetch Work Item Search Results",
+      "pathTemplate": "/{organization}/{project}/_apis/search/workitemsearchresults",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": "WorkItemSearchRequest",
+      "bodyProperties": [
+        "$orderBy",
+        "$skip",
+        "$top",
+        "filters",
+        "includeFacets",
+        "searchText"
+      ],
+      "apiVersionByRelease": {
+        "5.0": "5.0-preview.1",
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version"
+        ],
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "wit.comments.list": {
+      "area": "wit",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Comments_Get Comments Batch",
+      "pathTemplate": "/{organization}/{project}/_apis/wit/workItems/{workItemId}/comments",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "workItemId",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0-preview.2",
+        "6.0": "6.0-preview.3",
+        "7.0": "7.0-preview.3",
+        "7.1": "7.1-preview.4",
+        "7.2": "7.2-preview.4"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "$top",
+          "api-version",
+          "fromRevision",
+          "order"
+        ],
+        "6.0": [
+          "$expand",
+          "api-version",
+          "ids",
+          "includeDeleted"
+        ],
+        "7.0": [
+          "$expand",
+          "api-version",
+          "ids",
+          "includeDeleted"
+        ],
+        "7.1": [
+          "$expand",
+          "api-version",
+          "ids",
+          "includeDeleted"
+        ],
+        "7.2": [
+          "$expand",
+          "api-version",
+          "ids",
+          "includeDeleted"
+        ]
+      }
+    },
+    "wit.comments.add": {
+      "area": "wit",
+      "method": "POST",
+      "host": "dev.azure.com",
+      "operationId": "Comments_Add Comment",
+      "pathTemplate": "/{organization}/{project}/_apis/wit/workItems/{workItemId}/comments",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "workItemId",
+          "required": true,
+          "type": "integer"
+        }
+      ],
+      "bodySchemaName": "CommentCreate",
+      "bodyProperties": [
+        "text"
+      ],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": "6.0-preview.3",
+        "7.0": "7.0-preview.3",
+        "7.1": "7.1-preview.4",
+        "7.2": "7.2-preview.4"
+      },
+      "queryParamsByRelease": {
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "git.refs.list": {
+      "area": "git",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Refs_List",
+      "pathTemplate": "/{organization}/{project}/_apis/git/repositories/{repositoryId}/refs",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "repositoryId",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.2"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "$top",
+          "api-version",
+          "continuationToken",
+          "filter",
+          "filterContains",
+          "includeLinks",
+          "includeMyBranches",
+          "includeStatuses",
+          "latestStatusesOnly",
+          "peelTags"
+        ],
+        "6.0": [
+          "$top",
+          "api-version",
+          "continuationToken",
+          "filter",
+          "filterContains",
+          "includeLinks",
+          "includeMyBranches",
+          "includeStatuses",
+          "latestStatusesOnly",
+          "peelTags"
+        ],
+        "7.0": [
+          "$top",
+          "api-version",
+          "continuationToken",
+          "filter",
+          "filterContains",
+          "includeLinks",
+          "includeMyBranches",
+          "includeStatuses",
+          "latestStatusesOnly",
+          "peelTags"
+        ],
+        "7.1": [
+          "$top",
+          "api-version",
+          "continuationToken",
+          "filter",
+          "filterContains",
+          "includeLinks",
+          "includeMyBranches",
+          "includeStatuses",
+          "latestStatusesOnly",
+          "peelTags"
+        ],
+        "7.2": [
+          "$top",
+          "api-version",
+          "continuationToken",
+          "filter",
+          "filterContains",
+          "includeLinks",
+          "includeMyBranches",
+          "includeStatuses",
+          "includeTargetBranches",
+          "latestStatusesOnly",
+          "peelTags"
+        ]
+      }
+    },
+    "git.pullRequests.get": {
+      "area": "git",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Pull Requests_Get Pull Request By Id",
+      "pathTemplate": "/{organization}/{project}/_apis/git/pullrequests/{pullRequestId}",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "pullRequestId",
+          "required": true,
+          "type": "integer"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.2"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version"
+        ],
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "work.iterations.workItems": {
+      "area": "work",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Iterations_Get Iteration Work Items",
+      "pathTemplate": "/{organization}/{project}/{team}/_apis/work/teamsettings/iterations/{iterationId}/workitems",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "iterationId",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "team",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0-preview.1",
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version"
+        ],
+        "6.0": [
+          "api-version"
+        ],
+        "7.0": [
+          "api-version"
+        ],
+        "7.1": [
+          "api-version"
+        ],
+        "7.2": [
+          "api-version"
+        ]
+      }
+    },
+    "profile.profiles.get": {
+      "area": "profile",
+      "method": "GET",
+      "host": "app.vssps.visualstudio.com",
+      "operationId": "Profiles_Get",
+      "pathTemplate": "/_apis/profile/profiles/{id}",
+      "pathParams": [
+        {
+          "name": "id",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.3"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version",
+          "coreAttributes",
+          "details",
+          "forceRefresh",
+          "partition",
+          "withAttributes"
+        ],
+        "6.0": [
+          "api-version",
+          "coreAttributes",
+          "details",
+          "forceRefresh",
+          "partition",
+          "withAttributes"
+        ],
+        "7.0": [
+          "api-version",
+          "coreAttributes",
+          "details",
+          "forceRefresh",
+          "partition",
+          "withAttributes"
+        ],
+        "7.1": [
+          "api-version",
+          "coreAttributes",
+          "details",
+          "forceRefresh",
+          "partition",
+          "withAttributes"
+        ],
+        "7.2": [
+          "api-version",
+          "coreAttributes",
+          "details",
+          "forceRefresh",
+          "partition",
+          "withAttributes"
+        ]
+      }
+    },
+    "account.accounts.list": {
+      "area": "account",
+      "method": "GET",
+      "host": "app.vssps.visualstudio.com",
+      "operationId": "Accounts_List",
+      "pathTemplate": "/_apis/accounts",
+      "pathParams": [],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0",
+        "6.0": "6.0",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version",
+          "memberId",
+          "ownerId",
+          "properties"
+        ],
+        "6.0": [
+          "api-version",
+          "memberId",
+          "ownerId",
+          "properties"
+        ],
+        "7.0": [
+          "api-version",
+          "memberId",
+          "ownerId",
+          "properties"
+        ],
+        "7.1": [
+          "api-version",
+          "memberId",
+          "ownerId",
+          "properties"
+        ],
+        "7.2": [
+          "api-version",
+          "memberId",
+          "ownerId",
+          "properties"
+        ]
+      }
+    },
+    "testPlan.plans.list": {
+      "area": "testPlan",
+      "method": "GET",
+      "host": "dev.azure.com",
+      "operationId": "Test  Plans_List",
+      "pathTemplate": "/{organization}/{project}/_apis/testplan/plans",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": "5.0-preview.1",
+        "6.0": "6.0-preview.1",
+        "7.0": "7.0",
+        "7.1": "7.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "5.0": [
+          "api-version",
+          "continuationToken",
+          "filterActivePlans",
+          "includePlanDetails",
+          "owner"
+        ],
+        "6.0": [
+          "api-version",
+          "continuationToken",
+          "filterActivePlans",
+          "includePlanDetails",
+          "owner"
+        ],
+        "7.0": [
+          "api-version",
+          "continuationToken",
+          "filterActivePlans",
+          "includePlanDetails",
+          "owner"
+        ],
+        "7.1": [
+          "api-version",
+          "continuationToken",
+          "filterActivePlans",
+          "includePlanDetails",
+          "owner"
+        ],
+        "7.2": [
+          "api-version",
+          "continuationToken",
+          "filterActivePlans",
+          "includePlanDetails",
+          "owner"
+        ]
+      }
+    },
+    "testResults.resultDetailsByBuild.get": {
+      "area": "testResults",
+      "method": "GET",
+      "host": "vstmr.dev.azure.com",
+      "operationId": "Resultdetailsbybuild_Get",
+      "pathTemplate": "/{organization}/{project}/_apis/testresults/resultdetailsbybuild",
+      "pathParams": [
+        {
+          "name": "organization",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "project",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "bodySchemaName": null,
+      "bodyProperties": [],
+      "apiVersionByRelease": {
+        "5.0": null,
+        "6.0": null,
+        "7.0": null,
+        "7.1": "7.1-preview.1",
+        "7.2": "7.2-preview.1"
+      },
+      "queryParamsByRelease": {
+        "7.1": [
+          "$filter",
+          "$orderby",
+          "api-version",
+          "buildId",
+          "groupBy",
+          "publishContext",
+          "queryRunSummaryForInProgress",
+          "shouldIncludeResults"
+        ],
+        "7.2": [
+          "$filter",
+          "$orderby",
+          "api-version",
+          "buildId",
+          "groupBy",
+          "publishContext",
+          "queryRunSummaryForInProgress",
+          "shouldIncludeResults"
+        ]
+      }
+    }
+  },
+  "enums": {
+    "RunState": [
+      "unknown",
+      "inProgress",
+      "canceling",
+      "completed"
+    ],
+    "RunResult": [
+      "unknown",
+      "succeeded",
+      "failed",
+      "canceled"
+    ],
+    "WikiType": [
+      "projectWiki",
+      "codeWiki"
+    ]
+  }
+}
