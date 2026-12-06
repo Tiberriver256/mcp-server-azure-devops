@@ -166,40 +166,46 @@ void describe('Round 2 Hegel property invariants (auth, events, URIs, utils)', (
     );
 
     // Non-integer / negative workItemId is rejected instead of emitting an invalid schema value
-    const rejectedNonInt = normalizeAdoWebhookPayload({
-      eventType: 'workitem.updated',
-      createdDate: '1',
-      resource: {
-        workItemId: 1.5,
-        revision: {
-          id: -42,
-          fields: {
-            'System.TeamProject': 'Proj',
-            'System.Title': 'Title',
+    const fallbackTimestampIso = '2026-12-06T00:00:00.000Z';
+    const rejectedNonInt = normalizeAdoWebhookPayload(
+      {
+        eventType: 'workitem.updated',
+        createdDate: '1',
+        resource: {
+          workItemId: 1.5,
+          revision: {
+            id: -42,
+            fields: {
+              'System.TeamProject': 'Proj',
+              'System.Title': 'Title',
+            },
           },
         },
       },
-    });
+      fallbackTimestampIso,
+    );
     assert.strictEqual(rejectedNonInt.kind, 'ignored');
 
     // Valid integer workItemId with bogus non-ISO createdDate falls back to valid ISO timestamp
-    const normalized = normalizeAdoWebhookPayload({
-      eventType: 'workitem.updated',
-      createdDate: '1',
-      resource: {
-        workItemId: 42,
-        revision: {
-          id: 42,
-          fields: {
-            'System.TeamProject': 'Proj',
-            'System.Title': 'Title',
+    const normalized = normalizeAdoWebhookPayload(
+      {
+        eventType: 'workitem.updated',
+        createdDate: '1',
+        resource: {
+          workItemId: 42,
+          revision: {
+            id: 42,
+            fields: {
+              'System.TeamProject': 'Proj',
+              'System.Title': 'Title',
+            },
           },
         },
       },
-    });
+      fallbackTimestampIso,
+    );
     assert.strictEqual(normalized.kind, 'event');
-    assert.notStrictEqual(normalized.occurrence.timestamp, '1');
-    assert.match(normalized.occurrence.timestamp, /^\d{4}-\d{2}-\d{2}T/);
+    assert.strictEqual(normalized.occurrence.timestamp, fallbackTimestampIso);
     assert.strictEqual(normalized.occurrence.data.workItemId, 42);
   });
 

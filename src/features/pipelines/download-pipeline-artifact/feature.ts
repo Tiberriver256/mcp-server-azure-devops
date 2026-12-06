@@ -14,14 +14,13 @@ import {
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { streamToBuffer } from '../../../shared/utils/stream.ts';
 import { readZipArchive } from '../../../shared/utils/zip-reader.ts';
-import type {
-  ZipArchive,
-  ZipEntryMeta,
-} from '../../../shared/utils/zip-reader.ts';
 import {
-  MAX_ARTIFACT_ZIP_BYTES,
-  parseArtifactContainer,
-} from '../artifacts.ts';
+  buildContainerPathCandidates,
+  extractContainerInfo,
+  normalizeArtifactPath,
+  selectZipEntry,
+} from '../artifact-mapping.ts';
+import { MAX_ARTIFACT_ZIP_BYTES } from '../artifacts.ts';
 import {
   isSameOrigin,
   resolvePipelineId,
@@ -32,67 +31,7 @@ import type {
   PipelineArtifactContent,
 } from '../types.ts';
 
-export function normalizeArtifactPath(artifactPath: string): {
-  artifactName: string;
-  relativePath: string;
-} {
-  const trimmed = artifactPath.trim();
-  if (trimmed.length === 0) {
-    throw new AzureDevOpsResourceNotFoundError(
-      'Artifact path must include the artifact name and file path.',
-    );
-  }
-
-  const sanitized = trimmed.replace(/^[\\/]+/, '').replace(/[\\/]+$/, '');
-  const segments = sanitized
-    .split(/[\\/]+/)
-    .filter((segment) => segment.length > 0);
-
-  const artifactName = segments.shift();
-  if (!artifactName) {
-    throw new AzureDevOpsResourceNotFoundError(
-      'Artifact path must include the artifact name and file path.',
-    );
-  }
-
-  if (segments.length === 0) {
-    throw new AzureDevOpsResourceNotFoundError(
-      'Please specify a file path inside the artifact (e.g. <artifact>/<path/to/file>).',
-    );
-  }
-
-  return {
-    artifactName,
-    relativePath: segments.join('/'),
-  };
-}
-
-function joinPaths(...parts: Array<string | undefined>): string {
-  return parts
-    .filter(
-      (part): part is string => typeof part === 'string' && part.length > 0,
-    )
-    .map((part) => part.replace(/^[\\/]+|[\\/]+$/g, ''))
-    .filter((part) => part.length > 0)
-    .join('/');
-}
-
-export function buildContainerPathCandidates(
-  artifactName: string,
-  rootPath: string | undefined,
-  relativePath: string,
-): string[] {
-  const normalizedRelative = relativePath.replace(/^[\\/]+/, '');
-  const candidates = new Set<string>();
-
-  candidates.add(normalizedRelative);
-  candidates.add(joinPaths(rootPath, normalizedRelative));
-  candidates.add(joinPaths(artifactName, normalizedRelative));
-  candidates.add(joinPaths(rootPath, artifactName, normalizedRelative));
-  candidates.add(joinPaths(artifactName, rootPath, normalizedRelative));
-
-  return Array.from(candidates).filter((candidate) => candidate.length > 0);
-}
+export { buildContainerPathCandidates, normalizeArtifactPath, selectZipEntry };
 
 async function getContainerItemStream(
   connection: WebApi,
@@ -145,73 +84,6 @@ async function getContainerItemStream(
   return null;
 }
 
-function normalizeZipPath(filePath: string): string {
-  return filePath.replace(/^[\\/]+|[\\/]+$/g, '').replace(/\\+/g, '/');
-}
-
-export function selectZipEntry(
-  zip: ZipArchive,
-  relativePath: string,
-  artifactName: string,
-  rootPath?: string,
-): ZipEntryMeta | null {
-  const normalized = normalizeZipPath(relativePath);
-  const normalizedArtifactName = artifactName
-    ? normalizeZipPath(artifactName)
-    : '';
-  const normalizedRootPath = rootPath ? normalizeZipPath(rootPath) : '';
-  const candidates = [normalized];
-
-  if (normalizedArtifactName) {
-    candidates.push(`${normalizedArtifactName}/${normalized}`);
-  }
-
-  if (normalizedRootPath) {
-    candidates.push(`${normalizedRootPath}/${normalized}`);
-    if (normalizedArtifactName) {
-      candidates.push(
-        `${normalizedArtifactName}/${normalizedRootPath}/${normalized}`,
-      );
-    }
-  }
-
-  const fileEntries = (zip.entries ?? [])
-    .filter((entry) => !entry.isDirectory)
-    .map((entry) => ({
-      entry,
-      normalizedName: normalizeZipPath(entry.name),
-    }));
-
-  for (const candidate of candidates) {
-    const exact = zip.findEntry(candidate);
-    if (exact && !exact.isDirectory) {
-      return exact;
-    }
-    const normalizedMatch = fileEntries.find(
-      (item) => item.normalizedName === candidate,
-    );
-    if (normalizedMatch) {
-      return normalizedMatch.entry;
-    }
-  }
-
-  const suffix = `/${normalized}`;
-  const fallbackMatches = fileEntries.filter(
-    (item) =>
-      item.normalizedName === normalized ||
-      item.normalizedName.endsWith(suffix),
-  );
-
-  if (fallbackMatches.length > 0) {
-    fallbackMatches.sort(
-      (a, b) => a.normalizedName.length - b.normalizedName.length,
-    );
-    return fallbackMatches[0]?.entry ?? null;
-  }
-
-  return null;
-}
-
 async function downloadFromContainer(
   connection: WebApi,
   projectId: string,
@@ -219,7 +91,7 @@ async function downloadFromContainer(
   artifact: BuildArtifact,
   relativePath: string,
 ): Promise<PipelineArtifactContent | null> {
-  const { containerId, rootPath } = parseArtifactContainer(artifact.resource);
+  const { containerId, rootPath } = extractContainerInfo(artifact.resource);
   if (typeof containerId !== 'number') {
     return null;
   }
@@ -313,7 +185,7 @@ async function downloadFromPipelineArtifact(
     zip,
     relativePath,
     artifactName,
-    parseArtifactContainer(artifact.resource).rootPath,
+    extractContainerInfo(artifact.resource).rootPath,
   );
 
   if (!file) {

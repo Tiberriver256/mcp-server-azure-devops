@@ -4,7 +4,7 @@ import {
   AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
-} from '../../shared/errors/index.ts';
+} from '../../shared/errors/azure-devops-errors.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

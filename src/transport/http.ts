@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import type {
   IncomingMessage,
@@ -7,10 +7,7 @@ import type {
 } from 'node:http';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import {
-  AzureDevOpsValidationError,
-  redactSecrets,
-} from '../shared/errors/index.ts';
+import { redactSecrets } from '../shared/errors/index.ts';
 import { logDebug, logError, logInfo, logWarn } from '../shared/logging.ts';
 import type {
   AuthProvider,
@@ -18,6 +15,25 @@ import type {
   VerifiedEntraUser,
 } from '../shared/auth/index.ts';
 import { BoundedEventStore } from './bounded-event-store.ts';
+import {
+  classifyHttpRoute,
+  classifyStatefulMcpRequest,
+  evaluateHealthEndpointResponse,
+  evaluatePerRequestPat,
+  evaluatePostBodySessionGuard,
+  formatListenUrl,
+  hashPat,
+  isJsonContentType,
+  parseJsonRpcRequestBody,
+  resolveHttpTransportConfig,
+  selectIdleSessionIds,
+  verifySessionPatBinding,
+} from './http-policy.ts';
+import type {
+  HttpJsonResponseSpec,
+  HttpJsonRpcErrorSpec,
+  StreamableHttpMode,
+} from './http-policy.ts';
 import {
   HTTP_LOCKED_OUT_TOOLS,
   MAX_MCP_BODY_BYTES,
@@ -32,7 +48,7 @@ import {
   verifyHttpBearerAuth,
 } from './http-security.ts';
 
-export type StreamableHttpMode = 'stateful' | 'stateless';
+export type { StreamableHttpMode };
 
 export interface HttpServerFactoryOverrides {
   personalAccessToken?: string;
@@ -159,117 +175,11 @@ interface StatefulSessionEntry {
   cleanedUp: boolean;
 }
 
-const DEFAULT_HOST = '127.0.0.1';
-const DEFAULT_PORT = 3000;
-const DEFAULT_PATH = '/mcp';
-const DEFAULT_MAX_SESSIONS = 100;
-const DEFAULT_SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-const DEFAULT_SHUTDOWN_DRAIN_MS = 10_000;
-const DEFAULT_WEBHOOK_RATE_LIMIT_PER_MINUTE = 120;
-const DEFAULT_WEBHOOK_AUTH_FAIL_LIMIT_PER_MINUTE = 20;
-const DEFAULT_WEBHOOK_RATE_LIMIT_WINDOW_MS = 60_000;
-const DEFAULT_MCP_RATE_LIMIT_PER_MINUTE = 600;
-const DEFAULT_MCP_AUTH_FAIL_LIMIT_PER_MINUTE = 20;
-const DEFAULT_MCP_RATE_LIMIT_WINDOW_MS = 60_000;
-const DEFAULT_HEALTH_RATE_LIMIT_PER_MINUTE = 600;
-const DEFAULT_MAX_TRACKED_RATE_LIMIT_KEYS = 1_024;
-const WEBHOOK_PATH = '/webhooks/ado';
-const HEALTHZ_PATH = '/healthz';
-const READYZ_PATH = '/readyz';
-
-function normalizeHttpPath(rawPath: string): string {
-  const trimmed = rawPath.trim();
-  if (!trimmed) {
-    return DEFAULT_PATH;
-  }
-  const withLeadingSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  if (withLeadingSlash.length > 1 && withLeadingSlash.endsWith('/')) {
-    return withLeadingSlash.slice(0, -1);
-  }
-  return withLeadingSlash;
-}
-
-function formatHostForUrl(host: string): string {
-  const trimmed = host.trim();
-  if (trimmed.includes(':') && !trimmed.startsWith('[')) {
-    return `[${trimmed}]`;
-  }
-  return trimmed;
-}
-
-function isJsonContentType(
-  contentType: string | string[] | undefined,
-): boolean {
-  if (typeof contentType !== 'string') {
-    return false;
-  }
-  const essence = contentType.split(';', 1)[0].trim().toLowerCase();
-  return essence === 'application/json';
-}
-
-function getRequestPathname(req: IncomingMessage): string {
-  try {
-    return new URL(req.url ?? '/', 'http://localhost').pathname;
-  } catch {
-    return '/';
-  }
-}
-
-type ExtractedPatResult =
-  | { readonly ok: true; readonly pat: string | undefined }
-  | { readonly ok: false; readonly reason: string };
-
-function extractPerRequestPat(
-  req: IncomingMessage,
-  allowPerRequestPat: boolean,
-): ExtractedPatResult {
-  if (!allowPerRequestPat) {
-    return { ok: true, pat: undefined };
-  }
-  const header = req.headers['x-azure-devops-pat'];
-  if (Array.isArray(header)) {
-    return {
-      ok: false,
-      reason:
-        'Unauthorized: Duplicate X-Azure-DevOps-PAT headers are not allowed',
-    };
-  }
-  if (typeof header !== 'string') {
-    return { ok: true, pat: undefined };
-  }
-  const trimmed = header.trim();
-  return { ok: true, pat: trimmed.length > 0 ? trimmed : undefined };
-}
-
-function hashPat(pat: string): Buffer {
-  return createHash('sha256').update(pat, 'utf8').digest();
-}
-
-function isMatchingSessionPat(
-  boundDigest: Buffer | undefined,
-  incomingPat: string | undefined,
-): boolean {
-  if (boundDigest === undefined) {
-    return incomingPat === undefined;
-  }
-  if (incomingPat === undefined) {
-    return false;
-  }
-  return timingSafeEqual(hashPat(incomingPat), boundDigest);
-}
-
-function isInitializePayload(body: unknown): boolean {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return false;
-  }
-  return 'method' in body && body.method === 'initialize';
-}
-
 function sendJson(
   res: ServerResponse,
   status: number,
   payload: unknown,
-  extraHeaders?: Record<string, string>,
+  extraHeaders?: Readonly<Record<string, string>>,
 ): void {
   if (res.headersSent || res.writableEnded) {
     return;
@@ -283,12 +193,16 @@ function sendJson(
   res.end(body);
 }
 
+function sendJsonSpec(res: ServerResponse, spec: HttpJsonResponseSpec): void {
+  sendJson(res, spec.status, spec.body, spec.headers);
+}
+
 function sendJsonRpcError(
   res: ServerResponse,
   status: number,
   code: number,
   message: string,
-  extraHeaders?: Record<string, string>,
+  extraHeaders?: Readonly<Record<string, string>>,
 ): void {
   sendJson(
     res,
@@ -302,118 +216,11 @@ function sendJsonRpcError(
   );
 }
 
-interface NumericTransportOptions {
-  port: number;
-  maxSessions: number;
-  maxConcurrentStatelessRequests: number;
-  sessionIdleTimeoutMs: number;
-  shutdownDrainMs: number;
-  webhookRateLimitPerMinute: number;
-  webhookAuthFailLimitPerMinute: number;
-  webhookRateLimitWindowMs: number;
-  mcpRateLimitPerMinute: number;
-  mcpAuthFailLimitPerMinute: number;
-  mcpRateLimitWindowMs: number;
-  healthRateLimitPerMinute: number;
-  maxTrackedRateLimitKeys: number;
-}
-
-function validateNumericOptions(opts: NumericTransportOptions): void {
-  if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) {
-    throw new AzureDevOpsValidationError(
-      `Invalid HTTP port "${opts.port}". Port must be an integer between 0 and 65535.`,
-    );
-  }
-  if (!Number.isInteger(opts.maxSessions) || opts.maxSessions < 1) {
-    throw new AzureDevOpsValidationError(
-      `Invalid maxSessions "${opts.maxSessions}". Must be an integer >= 1.`,
-    );
-  }
-  if (
-    !Number.isInteger(opts.maxConcurrentStatelessRequests) ||
-    opts.maxConcurrentStatelessRequests < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid maxConcurrentStatelessRequests "${opts.maxConcurrentStatelessRequests}". Must be an integer >= 1.`,
-    );
-  }
-  if (
-    !Number.isFinite(opts.sessionIdleTimeoutMs) ||
-    opts.sessionIdleTimeoutMs < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid sessionIdleTimeoutMs "${opts.sessionIdleTimeoutMs}". Must be > 0.`,
-    );
-  }
-  if (!Number.isFinite(opts.shutdownDrainMs) || opts.shutdownDrainMs < 0) {
-    throw new AzureDevOpsValidationError(
-      `Invalid shutdownDrainMs "${opts.shutdownDrainMs}". Must be >= 0.`,
-    );
-  }
-  if (
-    !Number.isInteger(opts.webhookRateLimitPerMinute) ||
-    opts.webhookRateLimitPerMinute < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid webhookRateLimitPerMinute "${opts.webhookRateLimitPerMinute}". Must be an integer >= 1.`,
-    );
-  }
-  if (
-    !Number.isInteger(opts.webhookAuthFailLimitPerMinute) ||
-    opts.webhookAuthFailLimitPerMinute < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid webhookAuthFailLimitPerMinute "${opts.webhookAuthFailLimitPerMinute}". Must be an integer >= 1.`,
-    );
-  }
-  if (
-    !Number.isFinite(opts.webhookRateLimitWindowMs) ||
-    opts.webhookRateLimitWindowMs < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid webhookRateLimitWindowMs "${opts.webhookRateLimitWindowMs}". Must be > 0.`,
-    );
-  }
-  if (
-    !Number.isInteger(opts.mcpRateLimitPerMinute) ||
-    opts.mcpRateLimitPerMinute < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid mcpRateLimitPerMinute "${opts.mcpRateLimitPerMinute}". Must be an integer >= 1.`,
-    );
-  }
-  if (
-    !Number.isInteger(opts.mcpAuthFailLimitPerMinute) ||
-    opts.mcpAuthFailLimitPerMinute < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid mcpAuthFailLimitPerMinute "${opts.mcpAuthFailLimitPerMinute}". Must be an integer >= 1.`,
-    );
-  }
-  if (
-    !Number.isFinite(opts.mcpRateLimitWindowMs) ||
-    opts.mcpRateLimitWindowMs < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid mcpRateLimitWindowMs "${opts.mcpRateLimitWindowMs}". Must be > 0.`,
-    );
-  }
-  if (
-    !Number.isInteger(opts.healthRateLimitPerMinute) ||
-    opts.healthRateLimitPerMinute < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid healthRateLimitPerMinute "${opts.healthRateLimitPerMinute}". Must be an integer >= 1.`,
-    );
-  }
-  if (
-    !Number.isInteger(opts.maxTrackedRateLimitKeys) ||
-    opts.maxTrackedRateLimitKeys < 1
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid maxTrackedRateLimitKeys "${opts.maxTrackedRateLimitKeys}". Must be an integer >= 1.`,
-    );
-  }
+function sendJsonRpcErrorSpec(
+  res: ServerResponse,
+  spec: HttpJsonRpcErrorSpec,
+): void {
+  sendJsonRpcError(res, spec.status, spec.code, spec.message, spec.headers);
 }
 
 /**
@@ -423,80 +230,20 @@ function validateNumericOptions(opts: NumericTransportOptions): void {
 export async function startStreamableHttpServer(
   options: StreamableHttpTransportOptions,
 ): Promise<StartedHttpTransport> {
-  const host = options.host?.trim() || DEFAULT_HOST;
-  const port = options.port ?? DEFAULT_PORT;
-  const httpPath = normalizeHttpPath(options.path ?? DEFAULT_PATH);
-  const mode: StreamableHttpMode = options.mode ?? 'stateful';
-  const enableJsonResponse = options.enableJsonResponse ?? false;
-  const authToken = options.authToken?.trim() || undefined;
-  const allowPerRequestPat = options.allowPerRequestPat ?? false;
-  const requirePerRequestPat =
-    allowPerRequestPat && (options.requirePerRequestPat ?? false);
-  const allowUnauthenticated = options.allowUnauthenticated ?? false;
-  const maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS;
-  const maxConcurrentStatelessRequests =
-    options.maxConcurrentStatelessRequests ?? maxSessions;
-  const sessionIdleTimeoutMs =
-    options.sessionIdleTimeoutMs ?? DEFAULT_SESSION_IDLE_TIMEOUT_MS;
-  const shutdownDrainMs = options.shutdownDrainMs ?? DEFAULT_SHUTDOWN_DRAIN_MS;
-  const webhookSecret = options.webhookSecret?.trim() || undefined;
-  const webhookRateLimitPerMinute =
-    options.webhookRateLimitPerMinute ?? DEFAULT_WEBHOOK_RATE_LIMIT_PER_MINUTE;
-  const webhookAuthFailLimitPerMinute =
-    options.webhookAuthFailLimitPerMinute ??
-    DEFAULT_WEBHOOK_AUTH_FAIL_LIMIT_PER_MINUTE;
-  const webhookRateLimitWindowMs =
-    options.webhookRateLimitWindowMs ?? DEFAULT_WEBHOOK_RATE_LIMIT_WINDOW_MS;
-  const mcpRateLimitPerMinute =
-    options.mcpRateLimitPerMinute ?? DEFAULT_MCP_RATE_LIMIT_PER_MINUTE;
-  const mcpAuthFailLimitPerMinute =
-    options.mcpAuthFailLimitPerMinute ?? DEFAULT_MCP_AUTH_FAIL_LIMIT_PER_MINUTE;
-  const mcpRateLimitWindowMs =
-    options.mcpRateLimitWindowMs ?? DEFAULT_MCP_RATE_LIMIT_WINDOW_MS;
-  const healthRateLimitPerMinute =
-    options.healthRateLimitPerMinute ?? DEFAULT_HEALTH_RATE_LIMIT_PER_MINUTE;
-  const maxTrackedRateLimitKeys =
-    options.maxTrackedRateLimitKeys ?? DEFAULT_MAX_TRACKED_RATE_LIMIT_KEYS;
-  const version = options.version;
-
-  validateNumericOptions({
-    port,
-    maxSessions,
-    maxConcurrentStatelessRequests,
-    sessionIdleTimeoutMs,
-    shutdownDrainMs,
-    webhookRateLimitPerMinute,
-    webhookAuthFailLimitPerMinute,
-    webhookRateLimitWindowMs,
-    mcpRateLimitPerMinute,
-    mcpAuthFailLimitPerMinute,
-    mcpRateLimitWindowMs,
-    healthRateLimitPerMinute,
-    maxTrackedRateLimitKeys,
-  });
+  const config = resolveHttpTransportConfig(options);
   const authenticateRequest = options.authenticateRequest;
-  if (authenticateRequest) {
-    if (mode !== 'stateless') {
-      throw new AzureDevOpsValidationError(
-        "Per-user (entra-obo) authentication requires --http-mode stateless: a stateful session would pin the first request's user token past its expiry",
-      );
-    }
-    if (authToken || allowPerRequestPat) {
-      throw new AzureDevOpsValidationError(
-        'Per-user (entra-obo) authentication cannot be combined with --http-auth-token or per-request PATs',
-      );
-    }
-  } else {
+
+  if (!authenticateRequest) {
     validateHttpServerSecurityConfig({
-      host,
-      authToken,
-      allowUnauthenticated,
+      host: config.host,
+      authToken: config.authToken,
+      allowUnauthenticated: config.allowUnauthenticated,
     });
   }
 
-  if (!isLoopbackHost(host)) {
+  if (!isLoopbackHost(config.host)) {
     logWarn(
-      `SECURITY WARNING: Streamable HTTP server is binding to non-loopback host "${host}" over plaintext HTTP without TLS. ` +
+      `SECURITY WARNING: Streamable HTTP server is binding to non-loopback host "${config.host}" over plaintext HTTP without TLS. ` +
         'Authorization, X-API-Key, and X-Azure-DevOps-PAT credentials will travel unencrypted unless terminated behind a TLS-enforcing reverse proxy.',
     );
   }
@@ -505,29 +252,29 @@ export async function startStreamableHttpServer(
   const activeStatelessCleanups = new Set<() => Promise<void>>();
   const trustedProxySet = normalizeTrustedProxies(options.trustedProxies);
   const webhookRequestLimiter = new SlidingWindowRateLimiter({
-    limit: webhookRateLimitPerMinute,
-    windowMs: webhookRateLimitWindowMs,
-    maxKeys: maxTrackedRateLimitKeys,
+    limit: config.webhookRateLimitPerMinute,
+    windowMs: config.webhookRateLimitWindowMs,
+    maxKeys: config.maxTrackedRateLimitKeys,
   });
   const webhookAuthFailLimiter = new SlidingWindowRateLimiter({
-    limit: webhookAuthFailLimitPerMinute,
-    windowMs: webhookRateLimitWindowMs,
-    maxKeys: maxTrackedRateLimitKeys,
+    limit: config.webhookAuthFailLimitPerMinute,
+    windowMs: config.webhookRateLimitWindowMs,
+    maxKeys: config.maxTrackedRateLimitKeys,
   });
   const mcpRequestLimiter = new SlidingWindowRateLimiter({
-    limit: mcpRateLimitPerMinute,
-    windowMs: mcpRateLimitWindowMs,
-    maxKeys: maxTrackedRateLimitKeys,
+    limit: config.mcpRateLimitPerMinute,
+    windowMs: config.mcpRateLimitWindowMs,
+    maxKeys: config.maxTrackedRateLimitKeys,
   });
   const mcpAuthFailLimiter = new SlidingWindowRateLimiter({
-    limit: mcpAuthFailLimitPerMinute,
-    windowMs: mcpRateLimitWindowMs,
-    maxKeys: maxTrackedRateLimitKeys,
+    limit: config.mcpAuthFailLimitPerMinute,
+    windowMs: config.mcpRateLimitWindowMs,
+    maxKeys: config.maxTrackedRateLimitKeys,
   });
   const healthRequestLimiter = new SlidingWindowRateLimiter({
-    limit: healthRateLimitPerMinute,
-    windowMs: mcpRateLimitWindowMs,
-    maxKeys: maxTrackedRateLimitKeys,
+    limit: config.healthRateLimitPerMinute,
+    windowMs: config.mcpRateLimitWindowMs,
+    maxKeys: config.maxTrackedRateLimitKeys,
   });
   let pendingSessions = 0;
   let activeStatelessRequests = 0;
@@ -586,30 +333,28 @@ export async function startStreamableHttpServer(
   }
 
   async function reapIdleSessions(): Promise<void> {
-    const cutoff = Date.now() - sessionIdleTimeoutMs;
-    const stale: StatefulSessionEntry[] = [];
-    for (const entry of sessions.values()) {
-      if (entry.openResponses === 0 && entry.lastActive <= cutoff) {
-        stale.push(entry);
+    const staleIds = selectIdleSessionIds(
+      sessions.values(),
+      Date.now(),
+      config.sessionIdleTimeoutMs,
+    );
+    for (const sessionId of staleIds) {
+      const entry = sessions.get(sessionId);
+      if (!entry) {
+        continue;
       }
-    }
-    for (const entry of stale) {
       logDebug(`Reaping idle MCP session ${entry.sessionId}`);
       await finalizeSession(entry);
     }
   }
 
-  const reaperIntervalMs = Math.min(
-    Math.max(Math.floor(sessionIdleTimeoutMs / 4), 1000),
-    60_000,
-  );
   let reaperTimer: ReturnType<typeof setInterval> | undefined;
 
   async function handleWebhookRoute(
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    if (!webhookSecret || !options.onWebhookRequest) {
+    if (!config.webhookSecret || !options.onWebhookRequest) {
       sendJson(res, 404, { error: 'Not Found' });
       return;
     }
@@ -716,7 +461,7 @@ export async function startStreamableHttpServer(
       return;
     }
 
-    if (activeStatelessRequests >= maxConcurrentStatelessRequests) {
+    if (activeStatelessRequests >= config.maxConcurrentStatelessRequests) {
       sendJsonRpcError(
         res,
         503,
@@ -746,21 +491,12 @@ export async function startStreamableHttpServer(
         return;
       }
 
-      if (!isJsonContentType(req.headers['content-type'])) {
-        sendJsonRpcError(
-          res,
-          415,
-          -32000,
-          'Unsupported Media Type: Content-Type must be application/json',
-        );
-        return;
-      }
-
-      let parsedBody: unknown;
-      try {
-        parsedBody = JSON.parse(bodyResult.text);
-      } catch {
-        sendJsonRpcError(res, 400, -32700, 'Parse error: Invalid JSON');
+      const parsed = parseJsonRpcRequestBody(
+        req.headers['content-type'],
+        bodyResult.text,
+      );
+      if (!parsed.ok) {
+        sendJsonRpcErrorSpec(res, parsed.error);
         return;
       }
 
@@ -788,7 +524,7 @@ export async function startStreamableHttpServer(
 
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
-        enableJsonResponse,
+        enableJsonResponse: config.enableJsonResponse,
       });
 
       let cleaned = false;
@@ -834,7 +570,7 @@ export async function startStreamableHttpServer(
           );
           return;
         }
-        await transport.handleRequest(req, res, parsedBody);
+        await transport.handleRequest(req, res, parsed.body);
       } catch (error) {
         await cleanupRequest();
         throw error;
@@ -849,43 +585,19 @@ export async function startStreamableHttpServer(
     res: ServerResponse,
     incomingPat: string | undefined,
   ): Promise<void> {
-    const method = (req.method ?? 'GET').toUpperCase();
-    if (method !== 'POST' && method !== 'GET' && method !== 'DELETE') {
-      sendJsonRpcError(res, 405, -32000, 'Method not allowed.', {
-        Allow: 'GET, POST, DELETE',
-      });
+    const headerDecision = classifyStatefulMcpRequest(
+      req.method,
+      req.headers['mcp-session-id'],
+    );
+    if (headerDecision.kind === 'error') {
+      sendJsonRpcErrorSpec(res, headerDecision.error);
       return;
     }
 
-    const rawSessionHeader = req.headers['mcp-session-id'];
-    if (Array.isArray(rawSessionHeader)) {
-      sendJsonRpcError(
-        res,
-        400,
-        -32000,
-        'Bad Request: Duplicate Mcp-Session-Id headers are not allowed',
-      );
-      return;
-    }
-    const incomingSessionId =
-      typeof rawSessionHeader === 'string' && rawSessionHeader.trim().length > 0
-        ? rawSessionHeader.trim()
-        : undefined;
-
-    if (!incomingSessionId) {
-      if (method !== 'POST') {
-        sendJsonRpcError(
-          res,
-          400,
-          -32000,
-          'Bad Request: Mcp-Session-Id header is required',
-        );
-        return;
-      }
-
+    if (headerDecision.kind === 'initialize') {
       // Enforce session capacity BEFORE buffering request body so slow uploads
       // cannot accumulate unbounded memory past maxSessions.
-      if (sessions.size + pendingSessions >= maxSessions) {
+      if (sessions.size + pendingSessions >= config.maxSessions) {
         await reapIdleSessions();
       }
       if (draining) {
@@ -897,7 +609,7 @@ export async function startStreamableHttpServer(
         );
         return;
       }
-      if (sessions.size + pendingSessions >= maxSessions) {
+      if (sessions.size + pendingSessions >= config.maxSessions) {
         sendJsonRpcError(
           res,
           503,
@@ -932,31 +644,13 @@ export async function startStreamableHttpServer(
           return;
         }
 
-        if (!isJsonContentType(req.headers['content-type'])) {
-          sendJsonRpcError(
-            res,
-            415,
-            -32000,
-            'Unsupported Media Type: Content-Type must be application/json',
-          );
-          return;
-        }
-
-        let parsedBody: unknown;
-        try {
-          parsedBody = JSON.parse(bodyResult.text);
-        } catch {
-          sendJsonRpcError(res, 400, -32700, 'Parse error: Invalid JSON');
-          return;
-        }
-
-        if (!isInitializePayload(parsedBody)) {
-          sendJsonRpcError(
-            res,
-            400,
-            -32000,
-            'Bad Request: Mcp-Session-Id header is required',
-          );
+        const parsed = parseJsonRpcRequestBody(
+          req.headers['content-type'],
+          bodyResult.text,
+          { requireInitialize: true },
+        );
+        if (!parsed.ok) {
+          sendJsonRpcErrorSpec(res, parsed.error);
           return;
         }
 
@@ -984,7 +678,7 @@ export async function startStreamableHttpServer(
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => sessionId,
           eventStore,
-          enableJsonResponse,
+          enableJsonResponse: config.enableJsonResponse,
           onsessioninitialized: (initializedId) => {
             if (entry && !draining) {
               sessions.set(initializedId, entry);
@@ -1019,7 +713,7 @@ export async function startStreamableHttpServer(
           return;
         }
         trackSessionResponse(entry, res);
-        await transport.handleRequest(req, res, parsedBody);
+        await transport.handleRequest(req, res, parsed.body);
 
         if (!transport.sessionId || draining) {
           await finalizeSession(entry);
@@ -1037,22 +731,20 @@ export async function startStreamableHttpServer(
       return;
     }
 
+    const { method, sessionId: incomingSessionId } = headerDecision;
     const entry = sessions.get(incomingSessionId);
     if (!entry) {
       sendJsonRpcError(res, 404, -32001, 'Session not found');
       return;
     }
 
-    if (
-      allowPerRequestPat &&
-      !isMatchingSessionPat(entry.patDigest, incomingPat)
-    ) {
-      sendJsonRpcError(
-        res,
-        401,
-        -32000,
-        'Unauthorized: X-Azure-DevOps-PAT does not match session credential',
-      );
+    const patBinding = verifySessionPatBinding(
+      config.allowPerRequestPat,
+      entry.patDigest,
+      incomingPat,
+    );
+    if (!patBinding.ok) {
+      sendJsonRpcErrorSpec(res, patBinding.error);
       return;
     }
 
@@ -1086,35 +778,26 @@ export async function startStreamableHttpServer(
       return;
     }
 
-    if (draining) {
-      sendJsonRpcError(res, 503, -32000, 'Server is shutting down');
+    const guardError = evaluatePostBodySessionGuard({
+      draining,
+      entryCleanedUp: entry.cleanedUp,
+      sessionStillExists: sessions.has(incomingSessionId),
+    });
+    if (guardError) {
+      sendJsonRpcErrorSpec(res, guardError);
       return;
     }
 
-    if (entry.cleanedUp || !sessions.has(incomingSessionId)) {
-      sendJsonRpcError(res, 404, -32001, 'Session not found');
+    const parsed = parseJsonRpcRequestBody(
+      req.headers['content-type'],
+      bodyResult.text,
+    );
+    if (!parsed.ok) {
+      sendJsonRpcErrorSpec(res, parsed.error);
       return;
     }
 
-    if (!isJsonContentType(req.headers['content-type'])) {
-      sendJsonRpcError(
-        res,
-        415,
-        -32000,
-        'Unsupported Media Type: Content-Type must be application/json',
-      );
-      return;
-    }
-
-    let parsedBody: unknown;
-    try {
-      parsedBody = JSON.parse(bodyResult.text);
-    } catch {
-      sendJsonRpcError(res, 400, -32700, 'Parse error: Invalid JSON');
-      return;
-    }
-
-    await entry.transport.handleRequest(req, res, parsedBody);
+    await entry.transport.handleRequest(req, res, parsed.body);
   }
 
   async function handleMcpRoute(
@@ -1170,7 +853,7 @@ export async function startStreamableHttpServer(
     if (authenticateRequest) {
       // Token validation and the OBO exchange call Entra, so they count
       // against the stateless concurrency limit like the request itself.
-      if (activeStatelessRequests >= maxConcurrentStatelessRequests) {
+      if (activeStatelessRequests >= config.maxConcurrentStatelessRequests) {
         sendJsonRpcError(
           res,
           503,
@@ -1215,7 +898,7 @@ export async function startStreamableHttpServer(
     }
 
     // 3. Bearer / X-API-Key authentication BEFORE reading body
-    if (authToken && !verifyHttpBearerAuth(req, authToken)) {
+    if (config.authToken && !verifyHttpBearerAuth(req, config.authToken)) {
       mcpAuthFailLimiter.record(clientKey);
       sendJsonRpcError(res, 401, -32000, 'Unauthorized', {
         'WWW-Authenticate': 'Bearer',
@@ -1224,18 +907,15 @@ export async function startStreamableHttpServer(
     }
 
     // 4. Per-request PAT extraction & fail-closed requirement BEFORE reading body
-    const patResult = extractPerRequestPat(req, allowPerRequestPat);
-    if (!patResult.ok) {
-      sendJsonRpcError(res, 401, -32000, patResult.reason);
-      return;
-    }
-    if (requirePerRequestPat && !patResult.pat) {
-      sendJsonRpcError(
-        res,
-        401,
-        -32000,
-        'Unauthorized: X-Azure-DevOps-PAT header is required',
-      );
+    const patDecision = evaluatePerRequestPat(
+      req.headers['x-azure-devops-pat'],
+      {
+        allowPerRequestPat: config.allowPerRequestPat,
+        requirePerRequestPat: config.requirePerRequestPat,
+      },
+    );
+    if (!patDecision.ok) {
+      sendJsonRpcErrorSpec(res, patDecision.error);
       return;
     }
 
@@ -1245,10 +925,10 @@ export async function startStreamableHttpServer(
       return;
     }
 
-    if (mode === 'stateless') {
-      await handleStatelessMcp(req, res, patResult.pat, caller);
+    if (config.mode === 'stateless') {
+      await handleStatelessMcp(req, res, patDecision.pat, caller);
     } else {
-      await handleStatefulMcp(req, res, patResult.pat);
+      await handleStatefulMcp(req, res, patDecision.pat);
     }
   }
 
@@ -1289,61 +969,31 @@ export async function startStreamableHttpServer(
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const pathname = getRequestPathname(req);
-    const method = (req.method ?? 'GET').toUpperCase();
+    const route = classifyHttpRoute(req.url, req.method, config.httpPath);
 
-    if (pathname === HEALTHZ_PATH) {
+    if (route.kind === 'healthz' || route.kind === 'readyz') {
       if (!guardHealthEndpoint(req, res)) {
         return;
       }
-      if (method !== 'GET') {
-        sendJson(res, 405, { error: 'Method Not Allowed' }, { Allow: 'GET' });
-        return;
-      }
-      sendJson(
+      sendJsonSpec(
         res,
-        200,
-        authenticateRequest ? { status: 'ok' } : { status: 'ok', version },
+        evaluateHealthEndpointResponse(route.kind, route.method, {
+          anonymous: config.hasAuthenticateRequest,
+          version: config.version,
+          mode: config.mode,
+          activeSessions: sessions.size,
+          draining,
+        }),
       );
       return;
     }
 
-    if (pathname === READYZ_PATH) {
-      if (!guardHealthEndpoint(req, res)) {
-        return;
-      }
-      if (method !== 'GET') {
-        sendJson(res, 405, { error: 'Method Not Allowed' }, { Allow: 'GET' });
-        return;
-      }
-      // In per-user mode the server is reachable without a shared token, so
-      // anonymous health probes get only the status.
-      if (draining) {
-        sendJson(
-          res,
-          503,
-          authenticateRequest
-            ? { status: 'draining' }
-            : { status: 'draining', mode, activeSessions: sessions.size },
-        );
-        return;
-      }
-      sendJson(
-        res,
-        200,
-        authenticateRequest
-          ? { status: 'ready' }
-          : { status: 'ready', mode, activeSessions: sessions.size },
-      );
-      return;
-    }
-
-    if (pathname === WEBHOOK_PATH) {
+    if (route.kind === 'webhook') {
       await handleWebhookRoute(req, res);
       return;
     }
 
-    if (pathname === httpPath) {
+    if (route.kind === 'mcp') {
       await handleMcpRoute(req, res);
       return;
     }
@@ -1376,23 +1026,23 @@ export async function startStreamableHttpServer(
     };
     httpServer.once('error', onError);
     httpServer.once('listening', onListening);
-    httpServer.listen(port, host);
+    httpServer.listen(config.port, config.host);
   });
 
   const address = httpServer.address();
   const boundPort =
-    address && typeof address === 'object' ? address.port : port;
-  const url = `http://${formatHostForUrl(host)}:${boundPort}${httpPath}`;
+    address && typeof address === 'object' ? address.port : config.port;
+  const url = formatListenUrl(config.host, boundPort, config.httpPath);
 
-  if (mode === 'stateful') {
+  if (config.mode === 'stateful') {
     reaperTimer = setInterval(() => {
       void reapIdleSessions();
-    }, reaperIntervalMs);
+    }, config.reaperIntervalMs);
     reaperTimer.unref();
   }
 
   logInfo(
-    `Azure DevOps MCP Server listening on ${url} (mode=${mode}, jsonResponse=${enableJsonResponse})`,
+    `Azure DevOps MCP Server listening on ${url} (mode=${config.mode}, jsonResponse=${config.enableJsonResponse})`,
   );
 
   const close = (): Promise<void> => {
@@ -1427,7 +1077,7 @@ export async function startStreamableHttpServer(
         const drainTimer = setTimeout(() => {
           httpServer.closeAllConnections();
           finish();
-        }, shutdownDrainMs);
+        }, config.shutdownDrainMs);
         drainTimer.unref();
 
         httpServer.close(() => {

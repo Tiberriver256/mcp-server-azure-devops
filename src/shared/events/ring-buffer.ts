@@ -1,18 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { EventsErrorCode, EventsProtocolError } from './errors.ts';
+import { CURSOR_PATTERN, formatCursor, parseCursor } from './event-uri.ts';
+import type { ParsedCursor } from './event-uri.ts';
+
+export { CURSOR_PATTERN, formatCursor, parseCursor };
+export type { ParsedCursor };
 
 export const DEFAULT_RING_BUFFER_SIZE = 1000;
 export const MIN_RING_BUFFER_SIZE = 1;
 export const MAX_RING_BUFFER_SIZE = 10_000;
 export const DEFAULT_RING_BUFFER_MAX_AGE_MS = 3_600_000;
-
-export const CURSOR_PATTERN = /^v1:([0-9a-f]{8}):(\d+)$/;
-
-export interface ParsedCursor {
-  readonly version: 'v1';
-  readonly epoch: string;
-  readonly seq: number;
-}
 
 export interface RingBufferEntry<T> {
   readonly cursor: string;
@@ -50,35 +47,6 @@ export function clampRingBufferSize(size?: number): number {
     return MAX_RING_BUFFER_SIZE;
   }
   return intVal;
-}
-
-/**
- * Format a cursor string `v1:<8-hex-epoch>:<seq>`.
- */
-export function formatCursor(epoch: string, seq: number): string {
-  return `v1:${epoch}:${seq}`;
-}
-
-/**
- * Parse and strictly validate a SEP-3415 cursor string (`v1:<8-hex>:<seq>`).
- * Returns `null` when the syntax or sequence number is invalid.
- */
-export function parseCursor(cursor: string): ParsedCursor | null {
-  const match = CURSOR_PATTERN.exec(cursor);
-  if (!match) {
-    return null;
-  }
-  const epoch = match[1];
-  const seqStr = match[2];
-  // Reject leading zeros on multi-digit sequence numbers to keep canonical form
-  if (seqStr.length > 1 && seqStr.startsWith('0')) {
-    return null;
-  }
-  const seq = Number(seqStr);
-  if (!Number.isSafeInteger(seq) || seq < 0) {
-    return null;
-  }
-  return { version: 'v1', epoch, seq };
 }
 
 /**

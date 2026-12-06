@@ -3,9 +3,7 @@ import { describe, it } from 'node:test';
 import { loadHegel } from '../../shared/test/hegel.ts';
 import { VsoClient } from 'azure-devops-node-api/VsoClient.js';
 import type { ApiResourceLocation } from 'azure-devops-node-api/interfaces/common/VsoBaseInterfaces.js';
-import { negotiateVersionFromLocation as negotiatePipelineVersion } from './api-version.ts';
-import { negotiateWikiVersionFromLocation as negotiateWikiVersion } from '../wikis/api-version.ts';
-import { negotiateSearchVersionFromLocation as negotiateSearchVersion } from '../search/api-version.ts';
+import { negotiateVersionFromLocation } from '../../shared/api-version.ts';
 
 const vsoClient = new VsoClient('https://dev.azure.com/contoso', {} as never);
 const vsoAutoNegotiate = (
@@ -17,8 +15,8 @@ const vsoAutoNegotiate = (
   }
 ).autoNegotiateApiVersion.bind(vsoClient);
 
-void describe('Direct-HTTP api-version negotiators vs VsoClient Hegel differential tests', () => {
-  void it('all direct-HTTP negotiators agree identically, never emit -preview.0, and preserve GA semantics', async () => {
+void describe('Shared api-version negotiator vs VsoClient Hegel differential tests', () => {
+  void it('negotiateVersionFromLocation never emits -preview.0, preserves GA semantics, and matches VsoClient', async () => {
     const { hegel, gs } = await loadHegel();
     hegel.test((tc) => {
       const minMaj = tc.draw(
@@ -80,26 +78,20 @@ void describe('Direct-HTTP api-version negotiators vs VsoClient Hegel differenti
         releasedVersion: `${relMaj}.${relMin}`,
       };
 
-      const pipe = negotiatePipelineVersion(loc, requested);
-      const wiki = negotiateWikiVersion(loc, requested);
-      const search = negotiateSearchVersion(loc, requested);
+      const negotiated = negotiateVersionFromLocation(loc, requested);
 
-      // 1. All direct-HTTP area negotiators must behave identically
-      assert.equal(pipe, wiki);
-      assert.equal(pipe, search);
+      // 1. Output must always be a valid Azure DevOps api-version with preview revision >= 1
+      assert.match(negotiated, /^\d+\.\d+(?:-preview\.[1-9]\d*)?$/);
 
-      // 2. Output must always be a valid Azure DevOps api-version with preview revision >= 1
-      assert.match(pipe, /^\d+\.\d+(?:-preview\.[1-9]\d*)?$/);
-
-      // 3. A GA request against an endpoint with a GA releasedVersion must never downgrade to preview
+      // 2. A GA request against an endpoint with a GA releasedVersion must never downgrade to preview
       if (!reqPreview && !isPreviewOnly) {
         assert.ok(
-          !pipe.includes('-preview'),
-          `GA request ${requested} unexpectedly returned preview ${pipe}`,
+          !negotiated.includes('-preview'),
+          `GA request ${requested} unexpectedly returned preview ${negotiated}`,
         );
       }
 
-      // 4. When requested version is in-range and GA (or preview with valid revision >= 1),
+      // 3. When requested version is in-range and GA,
       //    check differential agreement with Microsoft's VsoClient.autoNegotiateApiVersion
       const inRangeGa =
         !reqPreview &&
@@ -107,7 +99,7 @@ void describe('Direct-HTTP api-version negotiators vs VsoClient Hegel differenti
         reqMaj >= minMaj &&
         (reqMaj < relMaj || (reqMaj === relMaj && reqMin <= relMin));
       if (inRangeGa) {
-        assert.equal(pipe, vsoAutoNegotiate(loc, requested));
+        assert.equal(negotiated, vsoAutoNegotiate(loc, requested));
       }
     });
   });

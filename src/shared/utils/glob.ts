@@ -1,4 +1,4 @@
-import { posix } from 'path';
+import { matchesGlob as posixMatchesGlob } from 'node:path/posix';
 
 /**
  * Zero-dependency glob matcher backed by Node.js 22 native path.posix.matchesGlob.
@@ -21,7 +21,7 @@ export function matchesGlob(value: string, pattern: string): boolean {
     return negated ? value !== '' : value === '';
   }
 
-  const matched = posix.matchesGlob(value, effectivePattern);
+  const matched = posixMatchesGlob(value, effectivePattern);
   return negated ? !matched : matched;
 }
 
@@ -49,6 +49,6 @@ export function compileGlobMatcher(
   }
 
   return negated
-    ? (value: string) => !posix.matchesGlob(value, effectivePattern)
-    : (value: string) => posix.matchesGlob(value, effectivePattern);
+    ? (value: string) => !posixMatchesGlob(value, effectivePattern)
+    : (value: string) => posixMatchesGlob(value, effectivePattern);
 }

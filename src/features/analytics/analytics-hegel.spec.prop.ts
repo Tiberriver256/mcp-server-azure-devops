@@ -82,11 +82,15 @@ void describe('Analytics EDMX and OData Hegel property tests', () => {
         'suffix',
       );
       assert.throws(
-        () => buildSingleOpBatchPayload(`${prefix}${badChar}${suffix}`),
+        () =>
+          buildSingleOpBatchPayload(
+            `${prefix}${badChar}${suffix}`,
+            'batch_hegel_test',
+          ),
         AzureDevOpsValidationError,
       );
 
-      const safe = buildSingleOpBatchPayload(prefix);
+      const safe = buildSingleOpBatchPayload(prefix, 'batch_hegel_test');
       const httpOps =
         safe.body.match(
           /^(?:GET|POST|PUT|PATCH|DELETE)\s+.+\s+HTTP\/1\.[01]/gm,

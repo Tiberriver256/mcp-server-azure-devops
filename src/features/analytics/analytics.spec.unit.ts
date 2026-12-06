@@ -308,6 +308,81 @@ void describe('Analytics feature module & handlers', () => {
     assert.equal((body.match(/^GET\s+/gm) ?? []).length, 1);
   });
 
+  void it('query_analytics upgrades >2,800-char nextLink pagination URLs to single-op POST $batch and maps inner errors', async () => {
+    const respBoundary = 'batchresponse_nextlink_test';
+    const base =
+      'https://analytics.dev.azure.com/myorg/DemoProject/_odata/v3.0-preview/WorkItems';
+    const longFilter = Array.from(
+      { length: 180 },
+      (_, idx) => `WorkItemId%20eq%20${101 + idx}`,
+    ).join('%20or%20');
+    const longNextLink = `${base}?$select=WorkItemId,Title&$filter=${longFilter}&$skiptoken=2`;
+
+    const { ctx, requests } = createMockToolContext(() => ({
+      status: 200,
+      headers: {
+        'content-type': `multipart/mixed; boundary=${respBoundary}`,
+      },
+      data:
+        `--${respBoundary}\r\n` +
+        `Content-Type: application/http\r\n` +
+        `Content-Transfer-Encoding: binary\r\n\r\n` +
+        `HTTP/1.1 200 OK\r\n` +
+        `Content-Type: application/json\r\n\r\n` +
+        `{"value":[{"WorkItemId":202,"Title":"Batch Page 2"}]}\r\n` +
+        `--${respBoundary}--\r\n`,
+    }));
+
+    const res = await queryAnalytics(ctx, {
+      entitySet: 'WorkItems',
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      nextLink: longNextLink,
+    });
+
+    assert.equal(res.usedBatch, true);
+    assert.equal(res.value[0].WorkItemId, 202);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].method, 'POST');
+    assert.equal(
+      requests[0].url,
+      'https://analytics.dev.azure.com/myorg/DemoProject/_odata/v3.0-preview/$batch',
+    );
+    const body = String(requests[0].body ?? '');
+    assert.equal((body.match(/^GET\s+/gm) ?? []).length, 1);
+    assert.ok(body.includes('GET WorkItems?'));
+    assert.ok(body.includes('$skiptoken=2'));
+
+    // Inner 403 inside $batch maps cleanly to AzureDevOpsPermissionError
+    const errMock = createMockToolContext(() => ({
+      status: 200,
+      headers: {
+        'content-type': `multipart/mixed; boundary=${respBoundary}`,
+      },
+      data:
+        `--${respBoundary}\r\n` +
+        `Content-Type: application/http\r\n` +
+        `Content-Transfer-Encoding: binary\r\n\r\n` +
+        `HTTP/1.1 403 Forbidden\r\n` +
+        `Content-Type: application/json\r\n\r\n` +
+        `{"error":{"code":"VS403483","message":"View analytics required"}}\r\n` +
+        `--${respBoundary}--\r\n`,
+    }));
+
+    await assert.rejects(
+      () =>
+        queryAnalytics(errMock.ctx, {
+          entitySet: 'WorkItems',
+          projectId: 'DemoProject',
+          scope: 'project',
+          version: 'v3.0-preview',
+          nextLink: longNextLink,
+        }),
+      AzureDevOpsPermissionError,
+    );
+  });
+
   void it('query_analytics strips cross-origin @odata.nextLink and blocks untrusted nextLink input before HTTP', async () => {
     const { ctx, requests } = createMockToolContext(() => ({
       status: 200,

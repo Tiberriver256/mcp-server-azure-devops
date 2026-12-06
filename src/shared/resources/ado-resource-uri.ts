@@ -1,4 +1,4 @@
-import { AzureDevOpsResourceNotFoundError } from '../errors/index.ts';
+import { AzureDevOpsResourceNotFoundError } from '../errors/azure-devops-errors.ts';
 import { ADO_EVENT_RESOURCE_TEMPLATES } from '../events/event-uri.ts';
 
 export { ADO_EVENT_RESOURCE_TEMPLATES };

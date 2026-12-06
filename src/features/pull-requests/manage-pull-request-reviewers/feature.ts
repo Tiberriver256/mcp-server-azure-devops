@@ -10,6 +10,7 @@ import {
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
 import type {
+  ManagePullRequestReviewersMutationResponse,
   ManagePullRequestReviewersOptions,
   ManagePullRequestReviewersResponse,
   ReviewerInput,
@@ -20,7 +21,7 @@ const GIT_AREA = 'git';
 const PR_REVIEWERS_LOCATION_ID = '4b6702c7-aa35-4b89-9c96-b9abf6d3e540';
 const PR_REVIEWERS_API_VERSION = '7.2-preview.1';
 
-interface NormalizedReviewerEntry {
+export interface NormalizedReviewerEntry {
   input: string;
   isRequired?: boolean;
 }
@@ -102,8 +103,11 @@ function mapReviewerError(error: unknown, context: string): AzureDevOpsError {
   }
 }
 
-function collectReviewerEntries(
-  options: ManagePullRequestReviewersOptions,
+export function collectReviewerEntries(
+  options: Pick<
+    ManagePullRequestReviewersOptions,
+    'reviewers' | 'reviewerId' | 'isRequired'
+  >,
 ): NormalizedReviewerEntry[] {
   const entries: NormalizedReviewerEntry[] = [];
 
@@ -142,6 +146,40 @@ function normalizeReviewerInput(
   return {
     input: identifier,
     isRequired: raw.isRequired,
+  };
+}
+
+export function finalizeReviewerMutationResults(params: {
+  action: 'add' | 'update' | 'remove';
+  pullRequestId: number;
+  repositoryId: string;
+  results: readonly ReviewerMutationResult[];
+  rawErrors: readonly AzureDevOpsError[];
+}): ManagePullRequestReviewersMutationResponse {
+  const results = [...params.results];
+  const succeeded = results.filter((r) => r.status === 'succeeded');
+  const failed = results.filter((r) => r.status === 'failed');
+
+  if (succeeded.length === 0 && failed.length > 0) {
+    if (params.rawErrors.length === 1) {
+      throw params.rawErrors[0];
+    }
+    const summary = failed
+      .map((item) => `${item.input}: ${item.error ?? 'unknown error'}`)
+      .join('; ');
+    throw new AzureDevOpsError(
+      `Failed to ${params.action} reviewers on pull request ${params.pullRequestId}: ${summary}`,
+    );
+  }
+
+  return {
+    action: params.action,
+    pullRequestId: params.pullRequestId,
+    repositoryId: params.repositoryId,
+    results,
+    succeeded,
+    failed,
+    hasErrors: failed.length > 0,
   };
 }
 
@@ -368,30 +406,13 @@ export async function managePullRequestReviewers(
       }
     }
 
-    const succeeded = results.filter((r) => r.status === 'succeeded');
-    const failed = results.filter((r) => r.status === 'failed');
-
-    if (succeeded.length === 0 && failed.length > 0) {
-      if (rawErrors.length === 1) {
-        throw rawErrors[0];
-      }
-      const summary = failed
-        .map((item) => `${item.input}: ${item.error ?? 'unknown error'}`)
-        .join('; ');
-      throw new AzureDevOpsError(
-        `Failed to ${options.action} reviewers on pull request ${options.pullRequestId}: ${summary}`,
-      );
-    }
-
-    return {
+    return finalizeReviewerMutationResults({
       action: options.action,
       pullRequestId: options.pullRequestId,
       repositoryId: resolvedRepositoryId,
       results,
-      succeeded,
-      failed,
-      hasErrors: failed.length > 0,
-    };
+      rawErrors,
+    });
   } catch (error) {
     throw mapReviewerError(
       error,
