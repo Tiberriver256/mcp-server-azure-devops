@@ -44,6 +44,7 @@ export interface AddCommentResponse {
  * Options for creating a pull request
  */
 export interface CreatePullRequestOptions {
+  organizationId?: string;
   title: string;
   description?: string;
   sourceRefName: string;
@@ -112,6 +113,7 @@ export interface AddPullRequestCommentOptions {
  * Options for updating a pull request
  */
 export interface UpdatePullRequestOptions {
+  organizationId?: string;
   projectId: string;
   repositoryId: string;
   pullRequestId: number;

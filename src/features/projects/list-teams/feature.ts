@@ -8,7 +8,7 @@ import {
 import type { ListTeamsOptions, WebApiTeam } from '../types.ts';
 
 const CORE_AREA = 'core';
-const PROJECT_TEAMS_LOCATION_ID = 'd30a3dd1-f8ba-442a-b86a-bd0c0c383e59';
+export const PROJECT_TEAMS_LOCATION_ID = 'd30a3dd1-f8ba-442a-b86a-bd0c0c383e59';
 const ALL_TEAMS_LOCATION_ID = '7a4d9ee9-3433-4347-b47a-7a80f1cf307e';
 const DEFAULT_TOP = 100;
 const MAX_TOP = 1000;
@@ -35,7 +35,7 @@ function isNotFoundError(error: unknown): boolean {
  * 2. When `expandIdentity === true`, probe the target `core` location's `maxVersion`
  *    and omit it on servers reporting `< 6.0`.
  */
-async function resolveExpandIdentityParam(
+export async function resolveExpandIdentityParam(
   coreApi: ICoreApi,
   expandIdentity: boolean | undefined,
   locationId: string,

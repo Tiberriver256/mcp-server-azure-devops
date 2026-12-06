@@ -279,4 +279,36 @@ void describe('listPullRequests', () => {
       "Results limited to 10 items. Use 'skip: 15' to get the next page.",
     );
   });
+
+  void test('should send PullRequestStatus.All when status is "all"', async () => {
+    const mockGitApi = {
+      getPullRequests: mock.fn((..._args: unknown[]) => Promise.resolve([])),
+    };
+    const mockConnection = {
+      getGitApi: mock.fn(() => Promise.resolve(mockGitApi)),
+    };
+
+    await listPullRequests(
+      mockConnection as unknown as WebApi,
+      'test-project',
+      'test-repo',
+      {
+        projectId: 'test-project',
+        repositoryId: 'test-repo',
+        status: 'all',
+      },
+    );
+
+    assert.deepStrictEqual(
+      mockGitApi.getPullRequests.mock.calls[0]?.arguments,
+      [
+        'test-repo',
+        { status: PullRequestStatus.All },
+        'test-project',
+        undefined,
+        0,
+        10,
+      ],
+    );
+  });
 });

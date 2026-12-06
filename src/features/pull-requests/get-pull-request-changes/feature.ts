@@ -69,7 +69,11 @@ export async function getPullRequestChanges(
       artifactId,
     );
 
-    const changeEntries = changes.changeEntries ?? [];
+    const safeChanges: GitPullRequestIterationChanges = changes ?? {
+      changeEntries: [],
+    };
+    const safeEvaluations = evaluations ?? [];
+    const changeEntries = safeChanges.changeEntries ?? [];
     const files = await buildGitChangesDiffs(
       gitApi,
       options.repositoryId,
@@ -78,8 +82,8 @@ export async function getPullRequestChanges(
     );
 
     return {
-      changes,
-      evaluations,
+      changes: safeChanges,
+      evaluations: safeEvaluations,
       files,
       sourceRefName: pullRequest?.sourceRefName,
       targetRefName: pullRequest?.targetRefName,

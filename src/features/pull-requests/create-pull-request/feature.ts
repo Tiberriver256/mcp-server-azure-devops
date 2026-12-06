@@ -1,5 +1,7 @@
 import type { WebApi } from 'azure-devops-node-api';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
 import type { CreatePullRequestOptions, PullRequest } from '../types.ts';
 
 function normalizeTags(tags?: string[]): string[] {
@@ -42,6 +44,7 @@ export async function createPullRequest(
   projectId: string,
   repositoryId: string,
   options: CreatePullRequestOptions,
+  ctx?: ToolContext,
 ): Promise<PullRequest> {
   try {
     if (!options.title) {
@@ -60,6 +63,22 @@ export async function createPullRequest(
 
     const normalizedTags = normalizeTags(options.tags);
 
+    const resolvedReviewerIds = options.reviewers
+      ? await Promise.all(
+          options.reviewers.map(async (reviewer) => {
+            if (!ctx) {
+              return reviewer;
+            }
+            const identity = await resolveIdentityId(
+              ctx,
+              reviewer,
+              options.organizationId,
+            );
+            return identity.id;
+          }),
+        )
+      : undefined;
+
     // Create the pull request object
     const pullRequest: PullRequest = {
       title: options.title,
@@ -70,8 +89,8 @@ export async function createPullRequest(
       workItemRefs: options.workItemRefs?.map((id) => ({
         id: id.toString(),
       })),
-      reviewers: options.reviewers?.map((reviewer) => ({
-        id: reviewer,
+      reviewers: resolvedReviewerIds?.map((reviewerId) => ({
+        id: reviewerId,
         isRequired: true,
       })),
     };

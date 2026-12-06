@@ -38,19 +38,28 @@ export async function getPullRequestComments(
         options.threadId,
         projectId,
       );
-      return thread ? [transformThread(thread)] : [];
+      if (!thread) {
+        return [];
+      }
+      if (!options.includeDeleted && thread.isDeleted) {
+        return [];
+      }
+      return [transformThread(thread, options.includeDeleted === true)];
     } else {
-      // Otherwise, get all threads
+      // Get all threads without passing $baseIteration (5th param is $baseIteration, not includeDeleted)
       const threads = await gitApi.getThreads(
         repositoryId,
         pullRequestId,
         projectId,
-        undefined, // iteration
-        options.includeDeleted ? 1 : undefined, // Convert boolean to number (1 = include deleted)
       );
 
-      // Transform and return all threads (with pagination if top is specified)
-      const transformedThreads = (threads || []).map(transformThread);
+      const includeDeleted = options.includeDeleted === true;
+      const filteredThreads = (threads || []).filter(
+        (thread) => includeDeleted || !thread.isDeleted,
+      );
+      const transformedThreads = filteredThreads.map((thread) =>
+        transformThread(thread, includeDeleted),
+      );
       if (options.top) {
         return transformedThreads.slice(0, options.top);
       }
@@ -73,6 +82,7 @@ export async function getPullRequestComments(
  */
 function transformThread(
   thread: GitPullRequestCommentThread,
+  includeDeleted = false,
 ): CommentThreadWithStringEnums {
   if (!thread.comments) {
     return {
@@ -101,8 +111,12 @@ function transformThread(
       ? thread.threadContext.rightFileEnd
       : undefined;
 
+  const visibleComments = includeDeleted
+    ? thread.comments
+    : thread.comments.filter((comment) => !comment.isDeleted);
+
   // Transform each comment to include the new fields and string enums
-  const transformedComments = thread.comments.map((comment) => ({
+  const transformedComments = visibleComments.map((comment) => ({
     ...comment,
     filePath,
     leftFileStart,

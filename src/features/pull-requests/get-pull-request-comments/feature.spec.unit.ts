@@ -103,10 +103,75 @@ void describe('getPullRequestComments', () => {
       repositoryId,
       pullRequestId,
       projectId,
-      undefined,
-      undefined,
     ]);
     assert.strictEqual(mockGitApi.getPullRequestThread.mock.callCount(), 0);
+  });
+
+  void test('should filter deleted threads and comments client-side without passing $baseIteration', async () => {
+    const mockCommentThreads: GitPullRequestCommentThread[] = [
+      {
+        id: 1,
+        status: 1,
+        isDeleted: true,
+        comments: [{ id: 10, content: 'Deleted thread comment' }],
+      },
+      {
+        id: 2,
+        status: 1,
+        isDeleted: false,
+        comments: [
+          { id: 20, content: 'Visible comment', isDeleted: false },
+          { id: 21, content: 'Deleted comment', isDeleted: true },
+        ],
+      },
+    ];
+
+    const mockGitApi = {
+      getThreads: mock.fn((..._args: unknown[]) =>
+        Promise.resolve(mockCommentThreads),
+      ),
+      getPullRequestThread: mock.fn(),
+    };
+    const mockConnection = {
+      getGitApi: mock.fn(() => Promise.resolve(mockGitApi)),
+    } as unknown as WebApi;
+
+    const withoutDeleted = await getPullRequestComments(
+      mockConnection,
+      'p',
+      'r',
+      7,
+      { projectId: 'p', repositoryId: 'r', pullRequestId: 7 },
+    );
+    assert.strictEqual(withoutDeleted.length, 1);
+    assert.strictEqual(withoutDeleted[0].id, 2);
+    assert.strictEqual(withoutDeleted[0].comments?.length, 1);
+    assert.strictEqual(withoutDeleted[0].comments?.[0].id, 20);
+    assert.deepStrictEqual(mockGitApi.getThreads.mock.calls[0]?.arguments, [
+      'r',
+      7,
+      'p',
+    ]);
+
+    const withDeleted = await getPullRequestComments(
+      mockConnection,
+      'p',
+      'r',
+      7,
+      {
+        projectId: 'p',
+        repositoryId: 'r',
+        pullRequestId: 7,
+        includeDeleted: true,
+      },
+    );
+    assert.strictEqual(withDeleted.length, 2);
+    assert.strictEqual(withDeleted[1].comments?.length, 2);
+    assert.deepStrictEqual(mockGitApi.getThreads.mock.calls[1]?.arguments, [
+      'r',
+      7,
+      'p',
+    ]);
   });
 
   void test('should handle comments without thread context', async () => {

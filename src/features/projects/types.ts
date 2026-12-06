@@ -3,11 +3,20 @@ import type {
   WebApiTeam,
 } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
 
+export type ProjectStateFilter =
+  | 'all'
+  | 'wellFormed'
+  | 'createPending'
+  | 'deleting'
+  | 'new'
+  | 'unchanged'
+  | 'deleted';
+
 /**
  * Options for listing projects
  */
 export interface ListProjectsOptions {
-  stateFilter?: number;
+  stateFilter?: ProjectStateFilter;
   top?: number;
   skip?: number;
   continuationToken?: number;
