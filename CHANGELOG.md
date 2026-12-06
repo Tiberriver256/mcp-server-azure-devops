@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.3](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.2...mcp-server-azure-devops-v0.2.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **analytics:** harden EDMX quoted tags, OData batch boundaries, and quote balance ([#447](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/447)) ([09e73c9](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/09e73c953c678c347cdbe35c5bc5fee767314528))
+* **http:** harden mid-body timeouts, truncated JSON, and slowloris drain with netem suite ([#448](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/448)) ([62c7372](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/62c7372c8617d00293e19a82791d90fb243f05c2))
+* **http:** harden Retry-After bounds, polling abort/hydration, wiki ETags, and session delete race ([#454](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/454)) ([0aba1c9](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/0aba1c989596956ba1b2c5f0e1710a981cf3858d))
+* **openapi:** align test plans, identity, work items, search, repos, and pipelines with M279 ([#452](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/452)) ([b82680b](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/b82680bac036d83142890b16347a69379fcedd83))
+* **pipelines:** align timeline, runs, and api-version negotiation with M279 OpenAPI ([#445](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/445)) ([90634f7](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/90634f7a143422187f5f8ff9b35e4afee8144924))
+* **pull-requests:** align pull request and project calls with M279 OpenAPI contracts ([#451](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/451)) ([d236315](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/d23631531b7ea60eae56e064109c9bab1bbca0a8))
+* **repositories:** allow empty string replace in create_commit schema ([#443](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/443)) ([aee4afa](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/aee4afacf0b10c5a3db998c31775d8b219022967))
+* **repositories:** prevent headerless patch file deletion and compose multi-edits in create_commit ([#449](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/449)) ([49015c1](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/49015c1f4896ffa09961e8807c55fdee2fb429b6))
+* **shared:** harden auth, events, URIs, and utils against Hegel Round 2 counterexamples ([#453](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/453)) ([beff0ae](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/beff0ae2121f1628caa55b77e0999ca3cb81d127))
+* **transport:** harden rate-limiter LRU, loopback host, proxy port, and event store ([#446](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/446)) ([fcef505](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/fcef505c3d8bf163c067e9c38451fd203bb3a5f0))
+
 ## [0.2.2](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.1...mcp-server-azure-devops-v0.2.2) (2026-12-05)
 
 
