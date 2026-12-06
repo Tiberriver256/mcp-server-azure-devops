@@ -91,8 +91,29 @@ export function stripODataSingleQuotes(expr: string): string {
 }
 
 /**
- * Escape a string literal value for safe embedding inside OData `'...'` quotes.
+ * Return true if an OData expression contains an unclosed single-quoted literal.
  */
+export function hasUnclosedODataSingleQuote(expr: string): boolean {
+  let inQuote = false;
+  for (let i = 0; i < expr.length; i += 1) {
+    if (expr[i] === "'") {
+      if (inQuote && expr[i + 1] === "'") {
+        i += 1;
+      } else {
+        inQuote = !inQuote;
+      }
+    }
+  }
+  return inQuote;
+}
+
+function validateBalancedQuotes(clauseName: string, expr?: string): void {
+  if (expr && hasUnclosedODataSingleQuote(expr)) {
+    throw new AzureDevOpsValidationError(
+      `Invalid OData ${clauseName} expression: unbalanced single quote ('). Escape literal apostrophes by doubling them ('').`,
+    );
+  }
+}
 export function escapeODataStringLiteral(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
@@ -286,6 +307,12 @@ export function validateAnalyticsQuery(
   const apply = input.apply?.trim() || undefined;
   const expand = input.expand?.trim() || undefined;
   const orderby = input.orderby?.trim() || undefined;
+
+  // Guard #1b: reject unbalanced single quotes before stripping literals
+  validateBalancedQuotes('filter', filter);
+  validateBalancedQuotes('apply', apply);
+  validateBalancedQuotes('expand', expand);
+  validateBalancedQuotes('orderby', orderby);
 
   // Guard #2: block non-aggregated queries on *Snapshot entities
   if (SNAPSHOT_ENTITY_SETS.has(entitySet)) {
@@ -592,6 +619,15 @@ export function buildSingleOpBatchPayload(relativeTargetUrl: string): {
   contentType: string;
   body: string;
 } {
+  if (
+    relativeTargetUrl.includes('\r') ||
+    relativeTargetUrl.includes('\n') ||
+    relativeTargetUrl.includes('\u0000')
+  ) {
+    throw new AzureDevOpsValidationError(
+      'Invalid OData $batch target URL: CR, LF, and NUL characters are forbidden.',
+    );
+  }
   const boundary = `batch_${randomUUID()}`;
   const body =
     `--${boundary}\r\n` +
@@ -637,7 +673,11 @@ export function parseSingleOpBatchResponse(
     );
   }
 
-  const rawParts = responseBody.split(`--${boundary}`);
+  const escapedBoundary = boundary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const boundaryDelimiterRe = new RegExp(
+    `(?:^|\\r?\\n)--${escapedBoundary}(?:--)?(?=\\r?\\n|$)`,
+  );
+  const rawParts = responseBody.split(boundaryDelimiterRe);
   for (const rawPart of rawParts) {
     const trimmed = rawPart.trim();
     if (!trimmed || trimmed === '--') {
