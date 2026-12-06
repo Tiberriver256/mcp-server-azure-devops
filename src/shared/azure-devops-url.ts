@@ -1,4 +1,4 @@
-import { AzureDevOpsValidationError } from './errors/index.ts';
+import { AzureDevOpsValidationError } from './errors/azure-devops-errors.ts';
 
 export type AzureDevOpsUrlType = 'services' | 'server';
 

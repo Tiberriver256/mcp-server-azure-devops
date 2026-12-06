@@ -6,8 +6,9 @@ export {
   buildODataQueryParams,
   buildSingleOpBatchPayload,
   escapeODataStringLiteral,
+  extractODataServiceRelativeTarget,
   findDateTimeWithoutTimezone,
-  mapAnalyticsHttpError,
+  mapAnalyticsStatusError,
   normalizeSelectColumns,
   parseSingleOpBatchResponse,
   stripODataSingleQuotes,
@@ -17,14 +18,19 @@ export {
   validateNextLinkQueryOptions,
   validateSameOriginNextLink,
 } from './odata-guardrails.ts';
+export {
+  executeAnalyticsHttpRequest,
+  executeODataGetOrBatch,
+  mapAnalyticsHttpError,
+} from './odata-transport.ts';
 export { getAnalyticsSchema } from './get-analytics-schema/feature.ts';
 export { queryAnalytics } from './query-analytics/feature.ts';
 export {
   compileAnalyticsMetricPreset,
   formatUtcDateSk,
   formatUtcIsoDateTime,
-  getAnalyticsMetrics,
-} from './get-analytics-metrics/feature.ts';
+} from './get-analytics-metrics/metric-presets.ts';
+export { getAnalyticsMetrics } from './get-analytics-metrics/feature.ts';
 
 import { defineTool } from '../../shared/registry/tool-registry.ts';
 import type { RegisteredTool } from '../../shared/registry/tool-registry.ts';

@@ -193,6 +193,7 @@ void describe('OData Analytics guardrails properties', () => {
           }));
           const batchReq = buildSingleOpBatchPayload(
             'WorkItems?$select=WorkItemId,Title',
+            'batch_prop_test',
           );
           assert.equal((batchReq.body.match(/^GET\s+/gm) ?? []).length, 1);
 

@@ -1,4 +1,4 @@
-import { AzureDevOpsError } from '../../shared/errors/index.ts';
+import { AzureDevOpsError } from '../../shared/errors/azure-devops-errors.ts';
 import type {
   EdmxEntitySet,
   EdmxEntityType,

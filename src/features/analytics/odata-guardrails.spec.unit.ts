@@ -9,12 +9,13 @@ import {
   AzureDevOpsValidationError,
 } from '../../shared/errors/index.ts';
 import { HttpError, buildRequestUrl } from '../../shared/http/http-client.ts';
+import { parseRetryAfterValue } from '../../shared/http/http-primitives.ts';
 import {
   buildODataBaseUrl,
   buildODataQueryParams,
   buildSingleOpBatchPayload,
+  extractODataServiceRelativeTarget,
   findDateTimeWithoutTimezone,
-  mapAnalyticsHttpError,
   parseSingleOpBatchResponse,
   validateAnalyticsQuery,
   validateEntitySet,
@@ -22,6 +23,7 @@ import {
   validateNextLinkQueryOptions,
   validateSameOriginNextLink,
 } from './odata-guardrails.ts';
+import { mapAnalyticsHttpError } from './odata-transport.ts';
 import { SNAPSHOT_ENTITY_SETS } from './types.ts';
 
 void describe('OData Analytics Poka-Yoke Guardrails', () => {
@@ -298,9 +300,35 @@ void describe('OData Analytics Poka-Yoke Guardrails', () => {
     assert.match(url, /%2B08%3A00/i);
 
     // Single-op $batch build & parse round-trip
-    const batch = buildSingleOpBatchPayload('WorkItems?$select=WorkItemId');
-    assert.match(batch.contentType, /^multipart\/mixed; boundary=batch_/);
+    const batch = buildSingleOpBatchPayload(
+      'WorkItems?$select=WorkItemId',
+      'batch_unit_test',
+    );
+    assert.equal(batch.boundary, 'batch_unit_test');
+    assert.equal(
+      batch.contentType,
+      'multipart/mixed; boundary=batch_unit_test',
+    );
     assert.equal((batch.body.match(/^GET\s+/gm) ?? []).length, 1);
+
+    for (const badBoundary of ['', '   ', 'batch bad', 'batch\r\nX', 'b;c']) {
+      assert.throws(
+        () =>
+          buildSingleOpBatchPayload(
+            'WorkItems?$select=WorkItemId',
+            badBoundary,
+          ),
+        AzureDevOpsValidationError,
+      );
+    }
+
+    assert.equal(
+      extractODataServiceRelativeTarget(
+        `${projectBase}/WorkItems?$select=WorkItemId&$skiptoken=2`,
+        projectBase,
+      ),
+      'WorkItems?$select=WorkItemId&$skiptoken=2',
+    );
 
     const respBody =
       `--batchresp_1\r\n` +
@@ -483,6 +511,7 @@ void describe('OData Analytics Poka-Yoke Guardrails', () => {
     );
     assert.ok(err401 instanceof AzureDevOpsAuthenticationError);
 
+    const fixedNowMs = Date.parse('2026-12-06T00:00:00Z');
     const err429 = mapAnalyticsHttpError(
       new HttpError({
         message: 'Too Many Requests',
@@ -493,8 +522,42 @@ void describe('OData Analytics Poka-Yoke Guardrails', () => {
       }),
       'querying WorkItems',
       'v3.0-preview',
+      fixedNowMs,
     );
     assert.ok(err429 instanceof AzureDevOpsRateLimitError);
+    assert.equal(err429.resetAt.getTime(), fixedNowMs + 15_000);
+
+    // Pure parseRetryAfterValue tests with explicit nowMs
+    assert.equal(
+      parseRetryAfterValue('15', fixedNowMs).getTime(),
+      fixedNowMs + 15_000,
+    );
+    assert.equal(
+      parseRetryAfterValue(undefined, fixedNowMs).getTime(),
+      fixedNowMs + 60_000,
+    );
+    assert.equal(
+      parseRetryAfterValue('-5', fixedNowMs).getTime(),
+      fixedNowMs + 60_000,
+    );
+    assert.equal(
+      parseRetryAfterValue('999999999', fixedNowMs).getTime(),
+      fixedNowMs + 86_400_000,
+    );
+    assert.equal(
+      parseRetryAfterValue(
+        'Sun, 06 Dec 2026 00:05:00 GMT',
+        fixedNowMs,
+      ).getTime(),
+      Date.parse('2026-12-06T00:05:00Z'),
+    );
+    assert.equal(
+      parseRetryAfterValue(
+        'Sat, 05 Dec 2026 00:00:00 GMT',
+        fixedNowMs,
+      ).getTime(),
+      fixedNowMs,
+    );
 
     const errTimeout = mapAnalyticsHttpError(
       new HttpError({

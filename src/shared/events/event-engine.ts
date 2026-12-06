@@ -1,10 +1,8 @@
 import type { ToolContext } from '../session/azure-devops-session.ts';
 import {
-  isCanonicalEventName,
   listCanonicalEventDescriptors,
   matchesEventFilter,
   sanitizeEventOccurrence,
-  validateEventFilterArguments,
 } from './catalog.ts';
 import type {
   CanonicalEventName,
@@ -13,35 +11,53 @@ import type {
 } from './catalog.ts';
 import { EventsErrorCode, EventsProtocolError } from './errors.ts';
 import {
+  INITIAL_RATE_LIMIT_BACKOFF_STATE,
+  assertStreamQuota,
+  buildSessionWatcherKey,
+  buildStreamNotification,
+  computeNextPollMs,
+  drainOrderedStreamEntries,
+  parseOpenStreamRequest,
+  parsePollEventsRequest,
+  parseReadEventResourceRequest,
+  planResourceSubscription,
+  planStreamReplay,
+  recordRateLimitBackoffState,
+  resolveEventEngineConfig,
+} from './event-engine-core.ts';
+import type {
+  RateLimitBackoffState,
+  ResolvedEventEngineConfig,
+  StreamNotificationMessage,
+} from './event-engine-core.ts';
+import {
   canonicalizeEventResourceUri,
   matchesEventResourceUri,
   parseEventResourceUri,
 } from './event-uri.ts';
 import type { ParsedEventResourceUri } from './event-uri.ts';
-import {
-  clampPollIntervalMs,
-  ResourcePollingWatcher,
-} from './polling-watcher.ts';
+import { ResourcePollingWatcher } from './polling-watcher.ts';
 import {
   BoundedRingBuffer,
   DEFAULT_RING_BUFFER_MAX_AGE_MS,
-  parseCursor,
 } from './ring-buffer.ts';
 import type { RingBufferEntry } from './ring-buffer.ts';
 import { normalizeAdoWebhookPayload } from './webhook-normalizer.ts';
 
-export const DEFAULT_NEXT_POLL_MS = 15_000;
-export const DEFAULT_MAX_POLL_EVENTS = 50;
-export const MAX_POLL_EVENTS = 200;
-export const DEFAULT_HEARTBEAT_MS = 30_000;
-export const MIN_HEARTBEAT_MS = 5_000;
-export const MAX_HEARTBEAT_MS = 60_000;
-export const DEFAULT_MAX_SUBSCRIPTIONS_PER_SESSION = 20;
-export const DEFAULT_MAX_GLOBAL_WATCHERS = 100;
-export const DEFAULT_MAX_ACTIVE_STREAMS_PER_SESSION = 20;
-export const DEFAULT_MAX_GLOBAL_STREAMS = 100;
-export const SUBSCRIPTION_ID_META_KEY =
-  'io.modelcontextprotocol/subscriptionId';
+export {
+  DEFAULT_HEARTBEAT_MS,
+  DEFAULT_MAX_ACTIVE_STREAMS_PER_SESSION,
+  DEFAULT_MAX_GLOBAL_STREAMS,
+  DEFAULT_MAX_GLOBAL_WATCHERS,
+  DEFAULT_MAX_POLL_EVENTS,
+  DEFAULT_MAX_SUBSCRIPTIONS_PER_SESSION,
+  DEFAULT_NEXT_POLL_MS,
+  MAX_HEARTBEAT_MS,
+  MAX_POLL_EVENTS,
+  MIN_HEARTBEAT_MS,
+  SUBSCRIPTION_ID_META_KEY,
+} from './event-engine-core.ts';
+export type { StreamNotificationMessage } from './event-engine-core.ts';
 
 export interface EventEngineOptions {
   readonly bufferSize?: number;
@@ -89,14 +105,6 @@ export type WebhookIngestResult =
       readonly eventType?: string;
     };
 
-export interface StreamNotificationMessage {
-  readonly method:
-    | 'notifications/events/active'
-    | 'notifications/events/event'
-    | 'notifications/events/heartbeat';
-  readonly params: Record<string, unknown>;
-}
-
 export type StreamNotificationSender = (
   notification: StreamNotificationMessage,
 ) => void | Promise<void>;
@@ -143,10 +151,6 @@ function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
   }
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /**
  * Core in-memory MCP Events Engine backing:
  * 1. SEP-3415 `events/list`, `events/poll`, `events/stream`
@@ -156,11 +160,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  */
 export class EventEngine {
   private readonly ringBuffer: BoundedRingBuffer<EventOccurrence>;
-  private readonly pollIntervalMs: number;
-  private readonly maxSubscriptionsPerSession: number;
-  private readonly maxGlobalWatchers: number;
-  private readonly maxActiveStreamsPerSession: number;
-  private readonly maxGlobalStreams: number;
+  private readonly config: ResolvedEventEngineConfig;
   private readonly now: () => number;
   private readonly scheduleTimeout: (
     fn: () => void,
@@ -180,8 +180,8 @@ export class EventEngine {
   private readonly activeStreams = new Set<ActiveStreamRecord>();
   // sessionId -> Set<ActiveStreamRecord>
   private readonly sessionStreams = new Map<string, Set<ActiveStreamRecord>>();
-  private backoffUntilMs = 0;
-  private backoffPollMs = DEFAULT_NEXT_POLL_MS;
+  private rateLimitBackoff: RateLimitBackoffState =
+    INITIAL_RATE_LIMIT_BACKOFF_STATE;
   private closed = false;
 
   constructor(options: EventEngineOptions = {}) {
@@ -192,31 +192,7 @@ export class EventEngine {
       epoch: options.epoch,
       now: this.now,
     });
-    this.pollIntervalMs = clampPollIntervalMs(options.pollIntervalMs);
-    this.maxSubscriptionsPerSession =
-      options.maxSubscriptionsPerSession !== undefined &&
-      Number.isInteger(options.maxSubscriptionsPerSession) &&
-      options.maxSubscriptionsPerSession >= 1
-        ? options.maxSubscriptionsPerSession
-        : DEFAULT_MAX_SUBSCRIPTIONS_PER_SESSION;
-    this.maxGlobalWatchers =
-      options.maxGlobalWatchers !== undefined &&
-      Number.isInteger(options.maxGlobalWatchers) &&
-      options.maxGlobalWatchers >= 1
-        ? options.maxGlobalWatchers
-        : DEFAULT_MAX_GLOBAL_WATCHERS;
-    this.maxActiveStreamsPerSession =
-      options.maxActiveStreamsPerSession !== undefined &&
-      Number.isInteger(options.maxActiveStreamsPerSession) &&
-      options.maxActiveStreamsPerSession >= 1
-        ? options.maxActiveStreamsPerSession
-        : DEFAULT_MAX_ACTIVE_STREAMS_PER_SESSION;
-    this.maxGlobalStreams =
-      options.maxGlobalStreams !== undefined &&
-      Number.isInteger(options.maxGlobalStreams) &&
-      options.maxGlobalStreams >= 1
-        ? options.maxGlobalStreams
-        : DEFAULT_MAX_GLOBAL_STREAMS;
+    this.config = resolveEventEngineConfig(options);
     this.scheduleTimeout =
       options.scheduleTimeout ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearScheduledTimeout =
@@ -228,7 +204,7 @@ export class EventEngine {
   }
 
   get configuredPollIntervalMs(): number {
-    return this.pollIntervalMs;
+    return this.config.pollIntervalMs;
   }
 
   get bufferCapacity(): number {
@@ -263,64 +239,13 @@ export class EventEngine {
    * SEP-3415 `events/poll` — cursor bootstrap (`cursor: null`) and incremental polling.
    */
   pollEvents(rawParams: unknown): PollEventsResult {
-    if (!isPlainObject(rawParams)) {
-      throw new EventsProtocolError(
-        EventsErrorCode.InvalidParams,
-        'events/poll params must be a JSON object',
-      );
-    }
-
-    const name = rawParams.name;
-    if (typeof name !== 'string' || name.length === 0) {
-      throw new EventsProtocolError(
-        EventsErrorCode.InvalidParams,
-        'events/poll requires a non-empty string "name"',
-      );
-    }
-
-    const filterArgs = validateEventFilterArguments(name, rawParams.arguments);
-
-    let maxEvents = DEFAULT_MAX_POLL_EVENTS;
-    if (rawParams.maxEvents !== undefined) {
-      if (
-        typeof rawParams.maxEvents !== 'number' ||
-        !Number.isInteger(rawParams.maxEvents) ||
-        rawParams.maxEvents < 1
-      ) {
-        throw new EventsProtocolError(
-          EventsErrorCode.InvalidParams,
-          'maxEvents must be a positive integer',
-          { maxEvents: rawParams.maxEvents },
-        );
-      }
-      maxEvents = Math.min(rawParams.maxEvents, MAX_POLL_EVENTS);
-    }
-
-    const rawCursor = rawParams.cursor;
-    let cursor: string | null;
-    if (rawCursor === null || rawCursor === undefined) {
-      cursor = null;
-    } else if (typeof rawCursor === 'string') {
-      if (!parseCursor(rawCursor)) {
-        throw new EventsProtocolError(
-          EventsErrorCode.InvalidParams,
-          `Invalid cursor "${rawCursor}": expected v1:<8-hex-epoch>:<seq>`,
-          { cursor: rawCursor },
-        );
-      }
-      cursor = rawCursor;
-    } else {
-      throw new EventsProtocolError(
-        EventsErrorCode.InvalidParams,
-        'cursor must be a string or null',
-      );
-    }
-
+    const request = parsePollEventsRequest(rawParams);
     const read = this.ringBuffer.readSince(
-      cursor,
-      maxEvents,
+      request.cursor,
+      request.maxEvents,
       (occurrence) =>
-        occurrence.name === name && matchesEventFilter(occurrence, filterArgs),
+        occurrence.name === request.name &&
+        matchesEventFilter(occurrence, request.filterArgs),
     );
 
     return {
@@ -329,7 +254,7 @@ export class EventEngine {
       cursor: read.cursor,
       truncated: read.truncated,
       hasMore: read.hasMore,
-      nextPollMs: this.getNextPollMs(),
+      nextPollMs: computeNextPollMs(this.rateLimitBackoff, this.now()),
     };
   }
 
@@ -341,7 +266,6 @@ export class EventEngine {
     const sanitized = sanitizeEventOccurrence(occurrence);
     const entry = this.ringBuffer.push(sanitized);
 
-    // 1. Fan out to matching live SEP-3415 streams
     for (const stream of this.activeStreams) {
       if (
         stream.eventName === sanitized.name &&
@@ -352,19 +276,17 @@ export class EventEngine {
         } else if (entry.seq > stream.lastDeliveredSeq) {
           stream.lastDeliveredSeq = entry.seq;
           stream.lastCursor = entry.cursor;
-          this.safeNotifyStream(stream, {
-            method: 'notifications/events/event',
-            params: {
-              ...sanitized,
-              cursor: entry.cursor,
-              ...(stream.meta ? { _meta: stream.meta } : {}),
-            },
-          });
+          this.safeNotifyStream(
+            stream,
+            buildStreamNotification(
+              { kind: 'event', occurrence: sanitized, cursor: entry.cursor },
+              stream.meta,
+            ),
+          );
         }
       }
     }
 
-    // 2. Fan out to matching resource subscriptions
     for (const subs of this.sessionSubscriptions.values()) {
       for (const record of subs.values()) {
         if (matchesEventResourceUri(record.parsed, sanitized)) {
@@ -381,11 +303,11 @@ export class EventEngine {
    * ADO Test events return `{ kind: 'test' }` without writing to the ring buffer.
    */
   ingestWebhook(payload: unknown): WebhookIngestResult {
-    const normalized = normalizeAdoWebhookPayload(payload);
-    if (normalized.kind === 'test') {
-      return normalized;
-    }
-    if (normalized.kind === 'ignored') {
+    const normalized = normalizeAdoWebhookPayload(
+      payload,
+      new Date(this.now()).toISOString(),
+    );
+    if (normalized.kind === 'test' || normalized.kind === 'ignored') {
       return normalized;
     }
     const entry = this.publish(normalized.occurrence);
@@ -394,13 +316,6 @@ export class EventEngine {
 
   /**
    * Subscribe an MCP session to an `ado://{org}/{project}/events/...` resource URI.
-   *
-   * - Enforces per-session quota (`20`) and global watcher cap (`100`),
-   *   throwing `EventsProtocolError(-32025)` (`ResourceExhausted`) when exceeded.
-   * - Starts a strictly per-session bounded polling watcher (keyed by
-   *   `${sessionId}::${canonicalKey}`) for PR, pipeline, and work item URIs so
-   *   credentials/PATs are never shared across sessions.
-   * - Idempotent for duplicate subscriptions to the same URI in the same session.
    */
   async subscribeResource(
     sessionId: string,
@@ -408,54 +323,23 @@ export class EventEngine {
     ctx: ToolContext,
     onNotify: ResourceUpdateNotifier,
   ): Promise<void> {
-    if (this.closed) {
-      throw new EventsProtocolError(
-        EventsErrorCode.Internal,
-        'EventEngine is closed',
-      );
-    }
-
-    const parsed = parseEventResourceUri(uri);
-    if (!parsed) {
-      throw new EventsProtocolError(
-        EventsErrorCode.InvalidParams,
-        `Unsupported event resource URI "${uri}"`,
-        { uri },
-      );
-    }
-
-    const canonicalKey = canonicalizeEventResourceUri(parsed);
     const existingSessionSubs = this.sessionSubscriptions.get(sessionId);
-    const existingSub = existingSessionSubs?.get(canonicalKey);
-    if (existingSub) {
-      existingSub.onNotify = onNotify;
+    const decision = planResourceSubscription({
+      closed: this.closed,
+      sessionId,
+      uri,
+      existingSessionKeys: existingSessionSubs,
+      activeWatcherCount: this.watchers.size,
+      maxSubscriptionsPerSession: this.config.maxSubscriptionsPerSession,
+      maxGlobalWatchers: this.config.maxGlobalWatchers,
+    });
+
+    if (decision.action === 'update-existing') {
+      const existingSub = existingSessionSubs?.get(decision.canonicalKey);
+      if (existingSub) {
+        existingSub.onNotify = onNotify;
+      }
       return;
-    }
-
-    const currentSessionSubCount = existingSessionSubs?.size ?? 0;
-    if (currentSessionSubCount >= this.maxSubscriptionsPerSession) {
-      throw new EventsProtocolError(
-        EventsErrorCode.ResourceExhausted,
-        `Subscription quota exceeded: session may subscribe to at most ${this.maxSubscriptionsPerSession} event resources`,
-        {
-          limit: this.maxSubscriptionsPerSession,
-          current: currentSessionSubCount,
-        },
-      );
-    }
-
-    const needsWatcher = parsed.kind !== 'feed';
-    const watcherKey = `${sessionId}::${canonicalKey}`;
-
-    if (needsWatcher && this.watchers.size >= this.maxGlobalWatchers) {
-      throw new EventsProtocolError(
-        EventsErrorCode.ResourceExhausted,
-        `Global watcher limit exceeded: server supports at most ${this.maxGlobalWatchers} active polling watchers`,
-        {
-          limit: this.maxGlobalWatchers,
-          current: this.watchers.size,
-        },
-      );
     }
 
     let sessionSubs = existingSessionSubs;
@@ -464,30 +348,33 @@ export class EventEngine {
       this.sessionSubscriptions.set(sessionId, sessionSubs);
     }
 
-    sessionSubs.set(canonicalKey, {
+    sessionSubs.set(decision.canonicalKey, {
       sessionId,
       uri,
-      canonicalKey,
-      parsed,
+      canonicalKey: decision.canonicalKey,
+      parsed: decision.parsed,
       onNotify,
     });
 
-    if (needsWatcher) {
+    if (decision.needsWatcher) {
       const watcher = new ResourcePollingWatcher({
-        parsedUri: parsed,
+        parsedUri: decision.parsed,
         ctx,
-        pollIntervalMs: this.pollIntervalMs,
+        pollIntervalMs: this.config.pollIntervalMs,
         onEvent: (occurrence) => {
           this.publish(occurrence);
         },
         onRateLimit: (retryAfterMs) => {
-          this.recordRateLimitBackoff(retryAfterMs);
+          this.rateLimitBackoff = recordRateLimitBackoffState(
+            retryAfterMs,
+            this.now(),
+          );
         },
         now: this.now,
         scheduleTimeout: this.scheduleTimeout,
         clearScheduledTimeout: this.clearScheduledTimeout,
       });
-      this.watchers.set(watcherKey, watcher);
+      this.watchers.set(decision.watcherKey, watcher);
       await watcher.start();
     }
   }
@@ -510,7 +397,7 @@ export class EventEngine {
       this.sessionSubscriptions.delete(sessionId);
     }
 
-    this.releaseWatcher(`${sessionId}::${canonicalKey}`);
+    this.releaseWatcher(buildSessionWatcherKey(sessionId, canonicalKey));
     return true;
   }
 
@@ -524,7 +411,7 @@ export class EventEngine {
       const keys = Array.from(sessionSubs.keys());
       this.sessionSubscriptions.delete(sessionId);
       for (const key of keys) {
-        this.releaseWatcher(`${sessionId}::${key}`);
+        this.releaseWatcher(buildSessionWatcherKey(sessionId, key));
       }
     }
 
@@ -548,29 +435,18 @@ export class EventEngine {
       readonly maxEvents?: number;
     } = {},
   ): EventResourceFeed {
-    const parsed = parseEventResourceUri(uri);
-    if (!parsed) {
-      throw new EventsProtocolError(
-        EventsErrorCode.NotFound,
-        `Unknown event resource URI "${uri}"`,
-        { uri },
-      );
-    }
-
-    const maxEvents =
-      options.maxEvents !== undefined &&
-      Number.isInteger(options.maxEvents) &&
-      options.maxEvents > 0
-        ? Math.min(options.maxEvents, MAX_POLL_EVENTS)
-        : MAX_POLL_EVENTS;
-
+    const request = parseReadEventResourceRequest(uri, options);
     const predicate = (occurrence: EventOccurrence) =>
-      matchesEventResourceUri(parsed, occurrence);
+      matchesEventResourceUri(request.parsedUri, occurrence);
 
     const read =
-      options.cursor !== undefined && options.cursor !== null
-        ? this.ringBuffer.readSince(options.cursor, maxEvents, predicate)
-        : this.ringBuffer.snapshot(maxEvents, predicate);
+      request.cursor !== null
+        ? this.ringBuffer.readSince(
+            request.cursor,
+            request.maxEvents,
+            predicate,
+          )
+        : this.ringBuffer.snapshot(request.maxEvents, predicate);
 
     return {
       cursor: read.cursor,
@@ -581,17 +457,6 @@ export class EventEngine {
 
   /**
    * SEP-3415 `events/stream` — long-lived push stream.
-   *
-   * 1. Validates event name (`-32023`), filter args (`-32602`), cursor (`-32602`),
-   *    clamps `heartbeatMs` to `[5_000, 60_000]` (default `30_000`), and enforces
-   *    per-session (`20`) and global (`100`) stream caps (`-32025`).
-   * 2. Registers the live listener BEFORE awaiting `notifications/events/active`
-   *    and replay notifications, queueing concurrent live events and flushing
-   *    them in strict cursor/seq order with zero drops or duplicates.
-   * 3. Forwards live matching occurrences as flat `notifications/events/event`.
-   * 4. Sends periodic `notifications/events/heartbeat` notifications.
-   * 5. Tears down timers and listeners cleanly on `signal` abort, `cleanupSession`,
-   *    or `close()`.
    */
   async openStream(
     rawParams: unknown,
@@ -600,131 +465,23 @@ export class EventEngine {
     subscriptionId?: string | number,
     sessionId?: string,
   ): Promise<void> {
-    if (!isPlainObject(rawParams)) {
-      throw new EventsProtocolError(
-        EventsErrorCode.InvalidParams,
-        'events/stream params must be a JSON object',
-      );
-    }
-
-    const name = rawParams.name;
-    if (typeof name !== 'string' || name.length === 0) {
-      throw new EventsProtocolError(
-        EventsErrorCode.InvalidParams,
-        'events/stream requires a non-empty string "name"',
-      );
-    }
-
-    if (!isCanonicalEventName(name)) {
-      throw new EventsProtocolError(
-        EventsErrorCode.NotFound,
-        `Unknown event type "${name}"`,
-        { name },
-      );
-    }
-
-    const filterArgs = validateEventFilterArguments(name, rawParams.arguments);
-    const eventName: CanonicalEventName = name;
-
-    let grantedHeartbeatMs = DEFAULT_HEARTBEAT_MS;
-    if (rawParams.heartbeatMs !== undefined) {
-      if (
-        typeof rawParams.heartbeatMs !== 'number' ||
-        !Number.isFinite(rawParams.heartbeatMs) ||
-        rawParams.heartbeatMs <= 0
-      ) {
-        throw new EventsProtocolError(
-          EventsErrorCode.InvalidParams,
-          'heartbeatMs must be a positive number',
-          { heartbeatMs: rawParams.heartbeatMs },
-        );
-      }
-      grantedHeartbeatMs = Math.min(
-        MAX_HEARTBEAT_MS,
-        Math.max(MIN_HEARTBEAT_MS, Math.trunc(rawParams.heartbeatMs)),
-      );
-    }
-
-    const rawCursor = rawParams.cursor;
-    let initialCursor = this.ringBuffer.headCursor;
-    let truncated = false;
-    let replayEntries: readonly RingBufferEntry<EventOccurrence>[] = [];
-    let initialDeliveredSeq = this.ringBuffer.currentSeq;
-
-    if (rawCursor !== null && rawCursor !== undefined) {
-      if (typeof rawCursor !== 'string' || !parseCursor(rawCursor)) {
-        throw new EventsProtocolError(
-          EventsErrorCode.InvalidParams,
-          `Invalid cursor "${String(rawCursor)}": expected v1:<8-hex-epoch>:<seq>`,
-          { cursor: rawCursor },
-        );
-      }
-      const allReplayEntries: RingBufferEntry<EventOccurrence>[] = [];
-      let pageCursor = rawCursor;
-      let firstPage = true;
-      for (;;) {
-        const read = this.ringBuffer.readSince(
-          pageCursor,
-          MAX_POLL_EVENTS,
-          (occurrence) =>
-            occurrence.name === eventName &&
-            matchesEventFilter(occurrence, filterArgs),
-        );
-        if (firstPage) {
-          truncated = read.truncated;
-          firstPage = false;
-        }
-        allReplayEntries.push(...read.items);
-        initialCursor = read.cursor;
-        if (!read.hasMore || read.cursor === pageCursor) {
-          break;
-        }
-        pageCursor = read.cursor;
-      }
-      replayEntries = allReplayEntries;
-      // Emit the pre-replay starting cursor in notifications/events/active when replaying events
-      // so cursors advance monotonically across replay and a client disconnecting mid-replay never loses events.
-      if (replayEntries.length > 0) {
-        const epochPrefix = this.ringBuffer.headCursor.replace(/:\d+$/, '');
-        initialCursor = truncated ? `${epochPrefix}:0` : rawCursor;
-      }
-      initialDeliveredSeq = 0;
-    }
+    const request = parseOpenStreamRequest(rawParams, subscriptionId);
+    const replayPlan = planStreamReplay(this.ringBuffer, request);
 
     if (signal.aborted || this.closed) {
       return;
     }
 
-    if (sessionId !== undefined) {
-      const currentSessionStreams =
-        this.sessionStreams.get(sessionId)?.size ?? 0;
-      if (currentSessionStreams >= this.maxActiveStreamsPerSession) {
-        throw new EventsProtocolError(
-          EventsErrorCode.ResourceExhausted,
-          `Stream quota exceeded: session may open at most ${this.maxActiveStreamsPerSession} concurrent event streams`,
-          {
-            limit: this.maxActiveStreamsPerSession,
-            current: currentSessionStreams,
-          },
-        );
-      }
-    }
-
-    if (this.activeStreams.size >= this.maxGlobalStreams) {
-      throw new EventsProtocolError(
-        EventsErrorCode.ResourceExhausted,
-        `Global stream limit exceeded: server supports at most ${this.maxGlobalStreams} concurrent event streams`,
-        {
-          limit: this.maxGlobalStreams,
-          current: this.activeStreams.size,
-        },
-      );
-    }
-
-    const meta =
-      subscriptionId !== undefined
-        ? { [SUBSCRIPTION_ID_META_KEY]: subscriptionId }
-        : undefined;
+    assertStreamQuota({
+      sessionId,
+      currentSessionStreams:
+        sessionId !== undefined
+          ? (this.sessionStreams.get(sessionId)?.size ?? 0)
+          : 0,
+      activeGlobalStreams: this.activeStreams.size,
+      maxActiveStreamsPerSession: this.config.maxActiveStreamsPerSession,
+      maxGlobalStreams: this.config.maxGlobalStreams,
+    });
 
     await new Promise<void>((resolve, reject) => {
       let cleanedUp = false;
@@ -740,15 +497,15 @@ export class EventEngine {
             return;
           }
           record.lastCursor = this.ringBuffer.headCursor;
-          this.safeNotifyStream(record, {
-            method: 'notifications/events/heartbeat',
-            params: {
-              cursor: record.lastCursor,
-              ...(meta ? { _meta: meta } : {}),
-            },
-          });
+          this.safeNotifyStream(
+            record,
+            buildStreamNotification(
+              { kind: 'heartbeat', cursor: record.lastCursor },
+              request.meta,
+            ),
+          );
           scheduleHeartbeat();
-        }, grantedHeartbeatMs);
+        }, request.grantedHeartbeatMs);
         unrefTimer(id);
         heartbeatTimer = id;
       };
@@ -787,12 +544,12 @@ export class EventEngine {
 
       const record: ActiveStreamRecord = {
         sessionId,
-        eventName,
-        filterArgs,
+        eventName: request.eventName,
+        filterArgs: request.filterArgs,
         sendNotification,
-        meta,
-        lastCursor: initialCursor,
-        lastDeliveredSeq: initialDeliveredSeq,
+        meta: request.meta,
+        lastCursor: replayPlan.initialCursor,
+        lastDeliveredSeq: replayPlan.initialDeliveredSeq,
         replaying: true,
         pendingQueue: [],
         close: () => {
@@ -813,65 +570,57 @@ export class EventEngine {
       }
       signal.addEventListener('abort', onAbort, { once: true });
 
+      const deliverBatch = async (
+        entries: readonly RingBufferEntry<EventOccurrence>[],
+      ): Promise<boolean> => {
+        const { toDeliver } = drainOrderedStreamEntries(
+          entries,
+          record.lastDeliveredSeq,
+        );
+        for (const entry of toDeliver) {
+          if (cleanedUp || signal.aborted || this.closed) {
+            cleanup();
+            return false;
+          }
+          record.lastDeliveredSeq = entry.seq;
+          record.lastCursor = entry.cursor;
+          await sendNotification(
+            buildStreamNotification(
+              { kind: 'event', occurrence: entry.item, cursor: entry.cursor },
+              request.meta,
+            ),
+          );
+        }
+        return true;
+      };
+
       const runStartup = async (): Promise<void> => {
         try {
-          await sendNotification({
-            method: 'notifications/events/active',
-            params: {
-              cursor: initialCursor,
-              truncated,
-              heartbeatMs: grantedHeartbeatMs,
-              ...(meta ? { _meta: meta } : {}),
-            },
-          });
+          await sendNotification(
+            buildStreamNotification(
+              {
+                kind: 'active',
+                cursor: replayPlan.initialCursor,
+                truncated: replayPlan.truncated,
+                heartbeatMs: request.grantedHeartbeatMs,
+              },
+              request.meta,
+            ),
+          );
 
           if (cleanedUp || signal.aborted || this.closed) {
             cleanup();
             return;
           }
 
-          for (const entry of replayEntries) {
-            if (cleanedUp || signal.aborted || this.closed) {
-              cleanup();
-              return;
-            }
-            if (entry.seq <= record.lastDeliveredSeq) {
-              continue;
-            }
-            record.lastDeliveredSeq = entry.seq;
-            record.lastCursor = entry.cursor;
-            await sendNotification({
-              method: 'notifications/events/event',
-              params: {
-                ...entry.item,
-                cursor: entry.cursor,
-                ...(meta ? { _meta: meta } : {}),
-              },
-            });
+          if (!(await deliverBatch(replayPlan.replayEntries))) {
+            return;
           }
 
-          // Flush any live events queued during active/replay notifications in strict seq order.
           while (record.pendingQueue.length > 0) {
             const batch = record.pendingQueue.splice(0);
-            batch.sort((a, b) => a.seq - b.seq);
-            for (const entry of batch) {
-              if (cleanedUp || signal.aborted || this.closed) {
-                cleanup();
-                return;
-              }
-              if (entry.seq <= record.lastDeliveredSeq) {
-                continue;
-              }
-              record.lastDeliveredSeq = entry.seq;
-              record.lastCursor = entry.cursor;
-              await sendNotification({
-                method: 'notifications/events/event',
-                params: {
-                  ...entry.item,
-                  cursor: entry.cursor,
-                  ...(meta ? { _meta: meta } : {}),
-                },
-              });
+            if (!(await deliverBatch(batch))) {
+              return;
             }
           }
 
@@ -922,18 +671,6 @@ export class EventEngine {
     }
     this.activeStreams.clear();
     this.sessionStreams.clear();
-  }
-
-  private getNextPollMs(): number {
-    if (this.now() < this.backoffUntilMs) {
-      return Math.max(DEFAULT_NEXT_POLL_MS, this.backoffPollMs);
-    }
-    return DEFAULT_NEXT_POLL_MS;
-  }
-
-  private recordRateLimitBackoff(retryAfterMs: number): void {
-    this.backoffPollMs = Math.max(DEFAULT_NEXT_POLL_MS, retryAfterMs);
-    this.backoffUntilMs = this.now() + this.backoffPollMs;
   }
 
   private releaseWatcher(watcherKey: string): void {

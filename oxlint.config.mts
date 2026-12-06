@@ -1,5 +1,29 @@
+import * as nodeCrypto from 'node:crypto';
+import * as nodePathPosix from 'node:path/posix';
+import * as nodeZlib from 'node:zlib';
 import cloudflare from '@cloudflare/oxlint-config';
 import { defineConfig } from 'oxlint';
+import {
+  PURE_CORE_ALLOWED_EXTERNAL_IMPORTS,
+  PURE_CORE_FORBIDDEN_GLOBALS,
+  PURE_CORE_FORBIDDEN_OXLINT_PATHS,
+  PURE_CORE_FORBIDDEN_OXLINT_PATTERNS,
+  PURE_CORE_FORBIDDEN_PROPERTIES,
+  PURE_CORE_MODULES,
+} from './src/shared/pure-core-manifest.ts';
+
+function disallowedImportNamesFor(specifier: string, mod: unknown): string[] {
+  const policy = PURE_CORE_ALLOWED_EXTERNAL_IMPORTS[specifier];
+  const allowed = new Set<string>(
+    policy && policy.allowedNamedBindings !== '*'
+      ? policy.allowedNamedBindings
+      : [],
+  );
+  const moduleKeys =
+    typeof mod === 'object' && mod !== null ? Object.keys(mod) : [];
+  const allExports = new Set<string>(['default', ...moduleKeys]);
+  return [...allExports].filter((name) => !allowed.has(name)).sort();
+}
 
 export default defineConfig({
   ...cloudflare,
@@ -91,6 +115,62 @@ export default defineConfig({
         'typescript/no-unsafe-call': 'off',
         'typescript/no-unsafe-member-access': 'off',
         'typescript/no-unsafe-return': 'off',
+      },
+    },
+    {
+      // Pure functional core modules: mechanically block I/O imports and nondeterministic globals
+      files: [...PURE_CORE_MODULES],
+      rules: {
+        'no-restricted-globals': ['error', ...PURE_CORE_FORBIDDEN_GLOBALS],
+        'no-restricted-properties': [
+          'error',
+          ...PURE_CORE_FORBIDDEN_PROPERTIES.map((entry) => ({
+            object: entry.object,
+            property: entry.property,
+            message: entry.message,
+          })),
+        ],
+        'typescript/no-require-imports': 'error',
+        'no-restricted-imports': [
+          'error',
+          {
+            paths: [
+              ...PURE_CORE_FORBIDDEN_OXLINT_PATHS,
+              {
+                name: 'node:crypto',
+                importNames: disallowedImportNamesFor(
+                  'node:crypto',
+                  nodeCrypto,
+                ),
+                message:
+                  'Pure-core modules may only import allowlisted deterministic helpers from node:crypto.',
+              },
+              {
+                name: 'node:zlib',
+                importNames: disallowedImportNamesFor('node:zlib', nodeZlib),
+                message:
+                  'Pure-core modules may only import allowlisted deterministic helpers from node:zlib.',
+              },
+              {
+                name: 'node:path/posix',
+                importNames: disallowedImportNamesFor(
+                  'node:path/posix',
+                  nodePathPosix,
+                ),
+                message:
+                  'Pure-core modules may only import allowlisted deterministic helpers from node:path/posix.',
+              },
+            ],
+            patterns: PURE_CORE_FORBIDDEN_OXLINT_PATTERNS.map((pattern) =>
+              pattern.allowTypeImports === undefined
+                ? { group: [...pattern.group] }
+                : {
+                    group: [...pattern.group],
+                    allowTypeImports: pattern.allowTypeImports,
+                  },
+            ),
+          },
+        ],
       },
     },
   ],

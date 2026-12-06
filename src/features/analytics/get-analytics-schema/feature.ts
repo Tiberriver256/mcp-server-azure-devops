@@ -1,11 +1,11 @@
-import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
+import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/azure-devops-errors.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { parseEdmxMetadata } from '../edmx-parser.ts';
 import {
   buildODataBaseUrl,
-  executeAnalyticsHttpRequest,
   validateMetadataEntitySetName,
 } from '../odata-guardrails.ts';
+import { executeAnalyticsHttpRequest } from '../odata-transport.ts';
 import type { GetAnalyticsSchemaInput } from '../schemas.ts';
 import { DEFAULT_ODATA_VERSION, SNAPSHOT_ENTITY_SETS } from '../types.ts';
 import type {

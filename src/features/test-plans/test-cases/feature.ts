@@ -249,6 +249,147 @@ export async function removeTestCasesFromSuite(
   }
 }
 
+export interface JsonPatchOperation {
+  op: string;
+  path: string;
+  value: unknown;
+}
+
+/**
+ * Validate `createTestCase` inputs and construct the Azure DevOps JSON Patch document.
+ */
+export function buildCreateTestCasePatch(
+  options: CreateTestCaseOptions,
+  serverUrl?: string,
+): JsonPatchOperation[] {
+  const title = options.title?.trim();
+  if (!title) {
+    throw new AzureDevOpsValidationError('Test case title is required');
+  }
+
+  const hasPlan = options.planId !== undefined;
+  const hasSuite = options.suiteId !== undefined;
+  if (hasPlan !== hasSuite) {
+    throw new AzureDevOpsValidationError(
+      'planId and suiteId must both be provided to attach the Test Case to a suite',
+    );
+  }
+  if (options.configurationIds !== undefined && (!hasPlan || !hasSuite)) {
+    throw new AzureDevOpsValidationError(
+      'configurationIds requires both planId and suiteId',
+    );
+  }
+
+  const document: JsonPatchOperation[] = [
+    {
+      op: 'add',
+      path: '/fields/System.Title',
+      value: title,
+    },
+  ];
+
+  if (options.description !== undefined) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.Description',
+      value: options.description,
+    });
+  }
+
+  if (options.steps && options.steps.length > 0) {
+    document.push({
+      op: 'add',
+      path: '/fields/Microsoft.VSTS.TCM.Steps',
+      value: formatTestStepsXml(options.steps),
+    });
+  }
+
+  if (options.priority !== undefined) {
+    document.push({
+      op: 'add',
+      path: '/fields/Microsoft.VSTS.Common.Priority',
+      value: options.priority,
+    });
+  }
+
+  if (options.areaPath) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.AreaPath',
+      value: options.areaPath,
+    });
+  }
+
+  if (options.iterationPath) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.IterationPath',
+      value: options.iterationPath,
+    });
+  }
+
+  if (options.assignedTo) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.AssignedTo',
+      value: options.assignedTo,
+    });
+  }
+
+  if (options.tags && options.tags.length > 0) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.Tags',
+      value: options.tags.join('; '),
+    });
+  }
+
+  if (options.requirementId !== undefined) {
+    const baseServerUrl = (serverUrl || '').replace(/\/+$/, '');
+    document.push({
+      op: 'add',
+      path: '/relations/-',
+      value: {
+        rel: 'Microsoft.VSTS.Common.TestedBy-Reverse',
+        url: `${baseServerUrl}/_apis/wit/workItems/${options.requirementId}`,
+      },
+    });
+  }
+
+  return document;
+}
+
+/**
+ * Wrap a suite-attachment failure after a Test Case work item was created,
+ * preserving the error subclass and surfacing the created work item ID.
+ */
+export function wrapSuiteAttachFailure(
+  workItemId: number,
+  planId: number,
+  suiteId: number,
+  attachError: unknown,
+): AzureDevOpsError {
+  const attachMsg =
+    attachError instanceof Error ? attachError.message : String(attachError);
+  const partialMessage =
+    `Test Case work item ${workItemId} was created, but attaching it to plan ${planId}, suite ${suiteId} failed: ${attachMsg}. ` +
+    'You can attach it using add_test_cases_to_suite.';
+
+  if (attachError instanceof AzureDevOpsValidationError) {
+    return new AzureDevOpsValidationError(partialMessage);
+  }
+  if (attachError instanceof AzureDevOpsAuthenticationError) {
+    return new AzureDevOpsAuthenticationError(partialMessage);
+  }
+  if (attachError instanceof AzureDevOpsPermissionError) {
+    return new AzureDevOpsPermissionError(partialMessage);
+  }
+  if (attachError instanceof AzureDevOpsResourceNotFoundError) {
+    return new AzureDevOpsResourceNotFoundError(partialMessage);
+  }
+  return new AzureDevOpsError(partialMessage);
+}
+
 /**
  * Create a Test Case work item with structured steps XML, optional TestedBy requirement link,
  * and optional immediate attachment to a test suite.
@@ -259,99 +400,7 @@ export async function createTestCase(
 ): Promise<CreateTestCaseResponse> {
   try {
     const project = resolveProjectId(options.projectId);
-    const title = options.title?.trim();
-    if (!title) {
-      throw new AzureDevOpsValidationError('Test case title is required');
-    }
-
-    const hasPlan = options.planId !== undefined;
-    const hasSuite = options.suiteId !== undefined;
-    if (hasPlan !== hasSuite) {
-      throw new AzureDevOpsValidationError(
-        'planId and suiteId must both be provided to attach the Test Case to a suite',
-      );
-    }
-    if (options.configurationIds !== undefined && (!hasPlan || !hasSuite)) {
-      throw new AzureDevOpsValidationError(
-        'configurationIds requires both planId and suiteId',
-      );
-    }
-
-    const document: Array<{ op: string; path: string; value: unknown }> = [
-      {
-        op: 'add',
-        path: '/fields/System.Title',
-        value: title,
-      },
-    ];
-
-    if (options.description !== undefined) {
-      document.push({
-        op: 'add',
-        path: '/fields/System.Description',
-        value: options.description,
-      });
-    }
-
-    if (options.steps && options.steps.length > 0) {
-      document.push({
-        op: 'add',
-        path: '/fields/Microsoft.VSTS.TCM.Steps',
-        value: formatTestStepsXml(options.steps),
-      });
-    }
-
-    if (options.priority !== undefined) {
-      document.push({
-        op: 'add',
-        path: '/fields/Microsoft.VSTS.Common.Priority',
-        value: options.priority,
-      });
-    }
-
-    if (options.areaPath) {
-      document.push({
-        op: 'add',
-        path: '/fields/System.AreaPath',
-        value: options.areaPath,
-      });
-    }
-
-    if (options.iterationPath) {
-      document.push({
-        op: 'add',
-        path: '/fields/System.IterationPath',
-        value: options.iterationPath,
-      });
-    }
-
-    if (options.assignedTo) {
-      document.push({
-        op: 'add',
-        path: '/fields/System.AssignedTo',
-        value: options.assignedTo,
-      });
-    }
-
-    if (options.tags && options.tags.length > 0) {
-      document.push({
-        op: 'add',
-        path: '/fields/System.Tags',
-        value: options.tags.join('; '),
-      });
-    }
-
-    if (options.requirementId !== undefined) {
-      const baseServerUrl = (connection.serverUrl || '').replace(/\/+$/, '');
-      document.push({
-        op: 'add',
-        path: '/relations/-',
-        value: {
-          rel: 'Microsoft.VSTS.Common.TestedBy-Reverse',
-          url: `${baseServerUrl}/_apis/wit/workItems/${options.requirementId}`,
-        },
-      });
-    }
+    const document = buildCreateTestCasePatch(options, connection.serverUrl);
 
     const witApi = await connection.getWorkItemTrackingApi();
     const workItem = await witApi.createWorkItem(
@@ -376,27 +425,12 @@ export async function createTestCase(
         });
         return { workItem, suiteAssignment };
       } catch (attachError) {
-        const attachMsg =
-          attachError instanceof Error
-            ? attachError.message
-            : String(attachError);
-        const partialMessage =
-          `Test Case work item ${workItem.id} was created, but attaching it to plan ${options.planId}, suite ${options.suiteId} failed: ${attachMsg}. ` +
-          'You can attach it using add_test_cases_to_suite.';
-
-        if (attachError instanceof AzureDevOpsValidationError) {
-          throw new AzureDevOpsValidationError(partialMessage);
-        }
-        if (attachError instanceof AzureDevOpsAuthenticationError) {
-          throw new AzureDevOpsAuthenticationError(partialMessage);
-        }
-        if (attachError instanceof AzureDevOpsPermissionError) {
-          throw new AzureDevOpsPermissionError(partialMessage);
-        }
-        if (attachError instanceof AzureDevOpsResourceNotFoundError) {
-          throw new AzureDevOpsResourceNotFoundError(partialMessage);
-        }
-        throw new AzureDevOpsError(partialMessage);
+        throw wrapSuiteAttachFailure(
+          workItem.id,
+          options.planId,
+          options.suiteId,
+          attachError,
+        );
       }
     }
 

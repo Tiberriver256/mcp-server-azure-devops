@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
@@ -6,17 +5,13 @@ import {
   AzureDevOpsRateLimitError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
-} from '../../shared/errors/index.ts';
-import type { ApiErrorResponse } from '../../shared/errors/index.ts';
+} from '../../shared/errors/azure-devops-errors.ts';
+import type { ApiErrorResponse } from '../../shared/errors/azure-devops-errors.ts';
 import {
-  HttpError,
-  buildRequestUrl,
   extractHeader,
-  isHttpError,
   isSameOrigin,
-  mapHttpErrorToAzureDevOpsError,
-} from '../../shared/http/http-client.ts';
-import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
+  parseRetryAfterValue,
+} from '../../shared/http/http-primitives.ts';
 import {
   ALLOWED_ENTITY_SETS,
   DEFAULT_ANALYTICS_TOP,
@@ -24,13 +19,13 @@ import {
   HIGH_CARDINALITY_GROUPBY_COLUMNS,
   MAX_ANALYTICS_COLUMNS,
   MAX_ANALYTICS_TOP,
-  MAX_ODATA_GET_URL_LENGTH,
   SNAPSHOT_ENTITY_SETS,
 } from './types.ts';
 import type {
   AllowedEntitySet,
   AnalyticsScope,
   ODataVersion,
+  QueryAnalyticsResult,
 } from './types.ts';
 
 const ALLOWED_ENTITY_SET_MAP: ReadonlyMap<string, AllowedEntitySet> = new Map(
@@ -43,22 +38,15 @@ const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set([
   'prototype',
 ]);
 
-const UNSUPPORTED_ODATA_OPERATORS: readonly {
-  readonly label: string;
-  readonly pattern: RegExp;
-}[] = [
-  { label: 'countdistinct', pattern: /\bcountdistinct\b/i },
-  { label: '$search', pattern: /\$search\b/i },
-  { label: '$crossjoin', pattern: /\$crossjoin\b/i },
-  { label: '$rollup', pattern: /\$rollup\b/i },
-  { label: 'topcount', pattern: /\btopcount\s*\(/i },
-  { label: 'topsum', pattern: /\btopsum\s*\(/i },
-  { label: 'toppercent', pattern: /\btoppercent\s*\(/i },
-  { label: 'bottomcount', pattern: /\bbottomcount\s*\(/i },
-  { label: 'bottomsum', pattern: /\bbottomsum\s*\(/i },
-  { label: 'bottompercent', pattern: /\bbottompercent\s*\(/i },
-  { label: 'isdefined', pattern: /\bisdefined\s*\(/i },
-];
+const UNSUPPORTED_ODATA_OPERATOR_RE =
+  /(?:\b(countdistinct)\b|(\$search|\$crossjoin|\$rollup)\b|\b(topcount|topsum|toppercent|bottomcount|bottomsum|bottompercent|isdefined)\s*\()/i;
+
+const GROUPBY_CLAUSE_RE = /\bgroupby\s*\(\s*\(([^)]*)\)/gi;
+const NESTED_SELECT_RE = /\$select\s*=\s*([^;)]+)/gi;
+const ENTITY_SET_BAD_CHARS_RE = /[()\\/?#\s]/;
+const HTTP_STATUS_LINE_RE = /HTTP\/1\.[01]\s+(\d{3})(?:[ \t]+([^\r\n]*))?/i;
+const HEADER_BODY_SPLIT_RE = /\r?\n\r?\n/;
+const CRLF_OR_LF_RE = /\r?\n/;
 
 const ISO_DATETIME_LITERAL_RE =
   /(?<![0-9A-Za-z-])\d{4}-\d{2}-\d{2}(?:[Tt]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?([Zz]|[+-]\d{2}:\d{2})?(?![0-9A-Za-z-])/g;
@@ -68,24 +56,29 @@ const ISO_DATETIME_LITERAL_RE =
  * syntax/security validators inspect only OData operators and identifiers.
  */
 export function stripODataSingleQuotes(expr: string): string {
-  let out = '';
-  let inQuote = false;
-  for (let i = 0; i < expr.length; i += 1) {
-    const ch = expr[i];
-    if (inQuote) {
-      if (ch === "'") {
-        if (expr[i + 1] === "'") {
-          i += 1;
-        } else {
-          inQuote = false;
-          out += "''";
-        }
-      }
-    } else if (ch === "'") {
-      inQuote = true;
-    } else {
-      out += ch;
+  const firstQuote = expr.indexOf("'");
+  if (firstQuote === -1) {
+    return expr;
+  }
+  let out = expr.slice(0, firstQuote);
+  let i = firstQuote + 1;
+  const len = expr.length;
+  while (i < len) {
+    const closeQuote = expr.indexOf("'", i);
+    if (closeQuote === -1) {
+      return out;
     }
+    if (expr.charCodeAt(closeQuote + 1) === 39) {
+      i = closeQuote + 2;
+      continue;
+    }
+    out += "''";
+    const nextQuote = expr.indexOf("'", closeQuote + 1);
+    if (nextQuote === -1) {
+      return out + expr.slice(closeQuote + 1);
+    }
+    out += expr.slice(closeQuote + 1, nextQuote);
+    i = nextQuote + 1;
   }
   return out;
 }
@@ -94,14 +87,18 @@ export function stripODataSingleQuotes(expr: string): string {
  * Return true if an OData expression contains an unclosed single-quoted literal.
  */
 export function hasUnclosedODataSingleQuote(expr: string): boolean {
+  let pos = expr.indexOf("'");
+  if (pos === -1) {
+    return false;
+  }
   let inQuote = false;
-  for (let i = 0; i < expr.length; i += 1) {
-    if (expr[i] === "'") {
-      if (inQuote && expr[i + 1] === "'") {
-        i += 1;
-      } else {
-        inQuote = !inQuote;
-      }
+  const len = expr.length;
+  while (pos !== -1 && pos < len) {
+    if (inQuote && expr.charCodeAt(pos + 1) === 39) {
+      pos = expr.indexOf("'", pos + 2);
+    } else {
+      inQuote = !inQuote;
+      pos = expr.indexOf("'", pos + 1);
     }
   }
   return inQuote;
@@ -130,7 +127,7 @@ export function validateEntitySet(rawEntitySet: string): AllowedEntitySet {
     );
   }
 
-  if (/[()\\/?#\s]/.test(trimmed) || trimmed.includes('..')) {
+  if (ENTITY_SET_BAD_CHARS_RE.test(trimmed) || trimmed.includes('..')) {
     throw new AzureDevOpsValidationError(
       `Invalid entitySet '${trimmed}' (VS403483): entity key addressing (e.g. WorkItems(123)), property path addressing, path traversal ('..'), query characters, and whitespace are blocked in Analytics OData queries. Pass a plain entity set name (e.g. 'WorkItems') and use 'filter' instead.`,
     );
@@ -161,15 +158,12 @@ export function validateMetadataEntitySetName(rawEntitySet: string): string {
   return trimmed;
 }
 
-/**
- * Detect unquoted ISO date/datetime literals missing an explicit timezone
- * offset (`Z` or `±HH:MM`), which Azure DevOps Analytics rejects with `VS403494`.
- */
-export function findDateTimeWithoutTimezone(expr?: string): string | undefined {
-  if (!expr || expr.trim().length === 0) {
+function findDateTimeWithoutTimezoneUnquoted(
+  unquoted: string,
+): string | undefined {
+  if (!unquoted.includes('-')) {
     return undefined;
   }
-  const unquoted = stripODataSingleQuotes(expr);
   ISO_DATETIME_LITERAL_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = ISO_DATETIME_LITERAL_RE.exec(unquoted)) !== null) {
@@ -178,6 +172,17 @@ export function findDateTimeWithoutTimezone(expr?: string): string | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * Detect unquoted ISO date/datetime literals missing an explicit timezone
+ * offset (`Z` or `±HH:MM`), which Azure DevOps Analytics rejects with `VS403494`.
+ */
+export function findDateTimeWithoutTimezone(expr?: string): string | undefined {
+  if (!expr || expr.trim().length === 0) {
+    return undefined;
+  }
+  return findDateTimeWithoutTimezoneUnquoted(stripODataSingleQuotes(expr));
 }
 
 /**
@@ -203,42 +208,54 @@ export function normalizeSelectColumns(
   return cols;
 }
 
-function validateUnsupportedOperators(clauseName: string, expr?: string): void {
-  if (!expr || expr.trim().length === 0) {
+function validateUnsupportedOperatorsUnquoted(
+  clauseName: string,
+  unquoted?: string,
+): void {
+  if (!unquoted) {
     return;
   }
-  const unquoted = stripODataSingleQuotes(expr);
-  for (const op of UNSUPPORTED_ODATA_OPERATORS) {
-    if (op.pattern.test(unquoted)) {
-      throw new AzureDevOpsValidationError(
-        `Unsupported OData operator '${op.label}' in ${clauseName} (VS403483): Azure DevOps Analytics does not support ${op.label}.`,
-      );
-    }
+  const match = UNSUPPORTED_ODATA_OPERATOR_RE.exec(unquoted);
+  if (match) {
+    const label = (match[1] ?? match[2] ?? match[3] ?? match[0]).toLowerCase();
+    throw new AzureDevOpsValidationError(
+      `Unsupported OData operator '${label}' in ${clauseName} (VS403483): Azure DevOps Analytics does not support ${label}.`,
+    );
   }
 }
 
-function validateHighCardinalityGroupBy(apply: string): void {
-  const unquoted = stripODataSingleQuotes(apply);
-  const groupByRe = /\bgroupby\s*\(\s*\(([^)]*)\)/gi;
+function validateHighCardinalityGroupByUnquoted(unquoted: string): void {
+  GROUPBY_CLAUSE_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = groupByRe.exec(unquoted)) !== null) {
-    const columns = match[1]
-      .split(',')
-      .map((c) => c.trim())
-      .filter((c) => c.length > 0);
-    for (const col of columns) {
+  while ((match = GROUPBY_CLAUSE_RE.exec(unquoted)) !== null) {
+    const rawList = match[1];
+    const parts = rawList.split(',');
+    for (let i = 0; i < parts.length; i += 1) {
+      const col = parts[i].trim();
+      if (col.length === 0) {
+        continue;
+      }
       const lower = col.toLowerCase();
-      const segments = lower
-        .split('/')
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0);
-      const protoSeg = segments.find((s) => FORBIDDEN_PROTO_KEYS.has(s));
-      if (protoSeg) {
+      let leaf = lower;
+      if (lower.includes('/')) {
+        const rawSegments = lower.split('/');
+        for (let j = 0; j < rawSegments.length; j += 1) {
+          const seg = rawSegments[j].trim();
+          if (seg.length === 0) {
+            continue;
+          }
+          if (FORBIDDEN_PROTO_KEYS.has(seg)) {
+            throw new AzureDevOpsValidationError(
+              `Invalid groupby property '${col}' (VS403483): forbidden property segment '${seg}'.`,
+            );
+          }
+          leaf = seg;
+        }
+      } else if (FORBIDDEN_PROTO_KEYS.has(lower)) {
         throw new AzureDevOpsValidationError(
-          `Invalid groupby property '${col}' (VS403483): forbidden property segment '${protoSeg}'.`,
+          `Invalid groupby property '${col}' (VS403483): forbidden property segment '${lower}'.`,
         );
       }
-      const leaf = segments[segments.length - 1] ?? lower;
       if (
         HIGH_CARDINALITY_GROUPBY_COLUMNS.has(lower) ||
         HIGH_CARDINALITY_GROUPBY_COLUMNS.has(leaf)
@@ -251,19 +268,20 @@ function validateHighCardinalityGroupBy(apply: string): void {
   }
 }
 
-function countExpandedSelectColumns(expand?: string): number {
-  if (!expand || expand.trim().length === 0) {
+function countExpandedSelectColumnsUnquoted(unquoted?: string): number {
+  if (!unquoted || !unquoted.includes('$')) {
     return 0;
   }
-  const unquoted = stripODataSingleQuotes(expand);
-  const nestedSelectRe = /\$select\s*=\s*([^;)]+)/gi;
+  NESTED_SELECT_RE.lastIndex = 0;
   let count = 0;
   let match: RegExpExecArray | null;
-  while ((match = nestedSelectRe.exec(unquoted)) !== null) {
-    count += match[1]
-      .split(',')
-      .map((c) => c.trim())
-      .filter((c) => c.length > 0).length;
+  while ((match = NESTED_SELECT_RE.exec(unquoted)) !== null) {
+    const parts = match[1].split(',');
+    for (let i = 0; i < parts.length; i += 1) {
+      if (parts[i].trim().length > 0) {
+        count += 1;
+      }
+    }
   }
   return count;
 }
@@ -314,10 +332,15 @@ export function validateAnalyticsQuery(
   validateBalancedQuotes('expand', expand);
   validateBalancedQuotes('orderby', orderby);
 
+  // Strip OData single-quoted string literals once per clause and reuse across all guards
+  const unquotedFilter = filter ? stripODataSingleQuotes(filter) : undefined;
+  const unquotedApply = apply ? stripODataSingleQuotes(apply) : undefined;
+  const unquotedExpand = expand ? stripODataSingleQuotes(expand) : undefined;
+  const unquotedOrderby = orderby ? stripODataSingleQuotes(orderby) : undefined;
+
   // Guard #2: block non-aggregated queries on *Snapshot entities
   if (SNAPSHOT_ENTITY_SETS.has(entitySet)) {
-    const unquotedApply = apply ? stripODataSingleQuotes(apply) : '';
-    if (!apply || !/\baggregate\s*\(/i.test(unquotedApply)) {
+    if (!unquotedApply || !/\baggregate\s*\(/i.test(unquotedApply)) {
       throw new AzureDevOpsValidationError(
         `Non-aggregated queries against snapshot entity '${entitySet}' are blocked (VS403483). Snapshot entities require a server-side $apply aggregation (for example: "groupby((DateSK,State),aggregate($count as ItemCount))").`,
       );
@@ -325,8 +348,7 @@ export function validateAnalyticsQuery(
   }
 
   // Guard #3: block $expand containing Revisions on WorkItems
-  if (entitySet === 'WorkItems' && expand) {
-    const unquotedExpand = stripODataSingleQuotes(expand);
+  if (entitySet === 'WorkItems' && unquotedExpand) {
     if (/\brevisions\b/i.test(unquotedExpand)) {
       throw new AzureDevOpsValidationError(
         `Expanding 'Revisions' on WorkItems is blocked by Azure DevOps Analytics (VS403483). Query the 'WorkItemRevisions' entity set directly instead (filtered by WorkItemId or RevisedDateSK).`,
@@ -335,24 +357,28 @@ export function validateAnalyticsQuery(
   }
 
   // Guard #4: block unsupported OData clauses/functions across all query options
-  validateUnsupportedOperators('apply', apply);
-  validateUnsupportedOperators('filter', filter);
-  validateUnsupportedOperators('expand', expand);
-  validateUnsupportedOperators('orderby', orderby);
+  validateUnsupportedOperatorsUnquoted('apply', unquotedApply);
+  validateUnsupportedOperatorsUnquoted('filter', unquotedFilter);
+  validateUnsupportedOperatorsUnquoted('expand', unquotedExpand);
+  validateUnsupportedOperatorsUnquoted('orderby', unquotedOrderby);
 
   // Guard #5: block high-cardinality unique-key groupby (VS403522)
-  if (apply) {
-    validateHighCardinalityGroupBy(apply);
+  if (unquotedApply) {
+    validateHighCardinalityGroupByUnquoted(unquotedApply);
   }
 
   // Guard #6: validate DateTimeOffset literals include timezone offset (VS403494)
-  const badFilterDate = findDateTimeWithoutTimezone(filter);
+  const badFilterDate = unquotedFilter
+    ? findDateTimeWithoutTimezoneUnquoted(unquotedFilter)
+    : undefined;
   if (badFilterDate) {
     throw new AzureDevOpsValidationError(
       `DateTimeOffset literal '${badFilterDate}' in filter is missing a timezone offset (VS403494). Use ISO 8601 with explicit UTC 'Z' or offset '±HH:MM' (for example: '2026-11-01T00:00:00Z' or '2026-11-01T00:00:00+05:30').`,
     );
   }
-  const badApplyDate = findDateTimeWithoutTimezone(apply);
+  const badApplyDate = unquotedApply
+    ? findDateTimeWithoutTimezoneUnquoted(unquotedApply)
+    : undefined;
   if (badApplyDate) {
     throw new AzureDevOpsValidationError(
       `DateTimeOffset literal '${badApplyDate}' in apply is missing a timezone offset (VS403494). Use ISO 8601 with explicit UTC 'Z' or offset '±HH:MM' (for example: '2026-11-01T00:00:00Z' or '2026-11-01T00:00:00+05:30').`,
@@ -376,7 +402,7 @@ export function validateAnalyticsQuery(
   }
 
   const totalSelectedColumns =
-    selectColumns.length + countExpandedSelectColumns(expand);
+    selectColumns.length + countExpandedSelectColumnsUnquoted(unquotedExpand);
   if (totalSelectedColumns > MAX_ANALYTICS_COLUMNS) {
     throw new AzureDevOpsValidationError(
       `Query selects ${totalSelectedColumns} columns, exceeding Azure DevOps Analytics' maximum limit of ${MAX_ANALYTICS_COLUMNS} columns (VS403670). Reduce columns in 'select' (and nested $select inside 'expand') to ${MAX_ANALYTICS_COLUMNS} or fewer.`,
@@ -610,11 +636,32 @@ export function buildODataQueryParams(
 }
 
 /**
+ * Derive an OData-service-relative path + query string (for example
+ * `WorkItems?$select=WorkItemId`) from a full OData URL and its service base URL.
+ */
+export function extractODataServiceRelativeTarget(
+  targetUrl: string,
+  odataBaseUrl: string,
+): string {
+  const parsed = new URL(targetUrl);
+  const basePrefix = `${new URL(odataBaseUrl).pathname.replace(/\/+$/, '')}/`;
+  const serviceRelativePath = parsed.pathname
+    .toLowerCase()
+    .startsWith(basePrefix.toLowerCase())
+    ? parsed.pathname.slice(basePrefix.length)
+    : parsed.pathname.replace(/^\/+/, '');
+  return `${serviceRelativePath}${parsed.search}`;
+}
+
+/**
  * Build a single-operation `multipart/mixed` OData v4 `$batch` request payload.
  * Azure DevOps Analytics allows at most 1 GET operation per `$batch` POST,
  * specifically to bypass the 3,000-character GET URL limit.
  */
-export function buildSingleOpBatchPayload(relativeTargetUrl: string): {
+export function buildSingleOpBatchPayload(
+  relativeTargetUrl: string,
+  boundary: string,
+): {
   boundary: string;
   contentType: string;
   body: string;
@@ -628,7 +675,15 @@ export function buildSingleOpBatchPayload(relativeTargetUrl: string): {
       'Invalid OData $batch target URL: CR, LF, and NUL characters are forbidden.',
     );
   }
-  const boundary = `batch_${randomUUID()}`;
+  if (
+    boundary.trim().length === 0 ||
+    boundary.includes('\u0000') ||
+    /[\r\n\s;"]/.test(boundary)
+  ) {
+    throw new AzureDevOpsValidationError(
+      'Invalid OData $batch boundary: must be a non-empty token without whitespace, quotes, semicolons, CR, LF, or NUL.',
+    );
+  }
   const body =
     `--${boundary}\r\n` +
     `Content-Type: application/http\r\n` +
@@ -673,19 +728,70 @@ export function parseSingleOpBatchResponse(
     );
   }
 
-  const escapedBoundary = boundary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const boundaryDelimiterRe = new RegExp(
-    `(?:^|\\r?\\n)--${escapedBoundary}(?:--)?(?=\\r?\\n|$)`,
-  );
-  const rawParts = responseBody.split(boundaryDelimiterRe);
-  for (const rawPart of rawParts) {
+  const marker = `--${boundary}`;
+  const markerLen = marker.length;
+  const bodyLen = responseBody.length;
+
+  const findNextDelimiter = (
+    fromIndex: number,
+  ): { start: number; end: number } | null => {
+    let searchPos = fromIndex;
+    while (searchPos < bodyLen) {
+      const idx = responseBody.indexOf(marker, searchPos);
+      if (idx === -1) {
+        return null;
+      }
+      // Must start at index 0 or immediately after \n (with optional preceding \r)
+      let delimStart = idx;
+      if (idx > 0) {
+        if (responseBody.charCodeAt(idx - 1) !== 10) {
+          searchPos = idx + 1;
+          continue;
+        }
+        delimStart =
+          idx >= 2 && responseBody.charCodeAt(idx - 2) === 13
+            ? idx - 2
+            : idx - 1;
+      }
+      let after = idx + markerLen;
+      if (
+        after + 1 < bodyLen &&
+        responseBody.charCodeAt(after) === 45 &&
+        responseBody.charCodeAt(after + 1) === 45
+      ) {
+        after += 2;
+      }
+      if (
+        after === bodyLen ||
+        responseBody.charCodeAt(after) === 10 ||
+        responseBody.charCodeAt(after) === 13
+      ) {
+        return { start: delimStart, end: after };
+      }
+      searchPos = idx + 1;
+    }
+    return null;
+  };
+
+  let partStart = 0;
+  let reachedEnd = false;
+  while (!reachedEnd) {
+    const nextDelim = findNextDelimiter(partStart);
+    const rawPart = nextDelim
+      ? responseBody.slice(partStart, nextDelim.start)
+      : responseBody.slice(partStart);
+    if (nextDelim) {
+      partStart = nextDelim.end;
+    } else {
+      reachedEnd = true;
+    }
+
     const trimmed = rawPart.trim();
     if (!trimmed || trimmed === '--') {
       continue;
     }
 
-    const statusLineMatch =
-      /HTTP\/1\.[01]\s+(\d{3})(?:[ \t]+([^\r\n]*))?/i.exec(trimmed);
+    const statusLineMatch = HTTP_STATUS_LINE_RE.exec(trimmed);
     if (!statusLineMatch) {
       continue;
     }
@@ -696,7 +802,7 @@ export function parseSingleOpBatchResponse(
       statusLineMatch.index + statusLineMatch[0].length,
     );
 
-    const headerBodySplit = /\r?\n\r?\n/.exec(afterStatus);
+    const headerBodySplit = HEADER_BODY_SPLIT_RE.exec(afterStatus);
     const rawHeaders = headerBodySplit
       ? afterStatus.slice(0, headerBodySplit.index)
       : '';
@@ -705,7 +811,7 @@ export function parseSingleOpBatchResponse(
       : '';
 
     const headers: Record<string, string> = {};
-    for (const line of rawHeaders.split(/\r?\n/)) {
+    for (const line of rawHeaders.split(CRLF_OR_LF_RE)) {
       const colonIdx = line.indexOf(':');
       if (colonIdx > 0) {
         const key = line.slice(0, colonIdx).trim().toLowerCase();
@@ -737,7 +843,7 @@ export function parseSingleOpBatchResponse(
   );
 }
 
-interface ExtractedODataErrorDetails {
+export interface ExtractedODataErrorDetails {
   readonly code?: string;
   readonly message?: string;
   readonly apiData?: ApiErrorResponse;
@@ -747,7 +853,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function extractODataErrorDetails(
+export function extractODataErrorDetails(
   responseData: unknown,
 ): ExtractedODataErrorDetails {
   if (!isPlainRecord(responseData)) {
@@ -778,215 +884,164 @@ function extractODataErrorDetails(
   return { message: topMessage, apiData };
 }
 
-function parseRetryAfter(headers: Record<string, string>): Date {
-  const raw = extractHeader(headers, 'retry-after')?.trim();
-  if (raw && raw.length > 0) {
-    const seconds = Number(raw);
-    if (Number.isFinite(seconds) && seconds >= 0) {
-      return new Date(Date.now() + seconds * 1000);
-    }
-    const parsed = Date.parse(raw);
-    if (!Number.isNaN(parsed)) {
-      return new Date(parsed);
+function normalizeRows(rawValue: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(rawValue)) {
+    return [];
+  }
+  const rows: Record<string, unknown>[] = [];
+  for (const item of rawValue) {
+    if (isPlainRecord(item)) {
+      rows.push(item);
     }
   }
-  return new Date(Date.now() + 60_000);
+  return rows;
 }
 
 /**
- * Map an Azure DevOps Analytics HTTP error into an actionable `AzureDevOpsError`
- * with clear Analytics-specific guidance (404 disabled/extension/version,
- * 403 View analytics / vso.analytics, 429 throttling, TF400733 timeout, VS403* codes).
+ * Format and validate a raw OData query response payload into a
+ * `QueryAnalyticsResult`, normalizing rows and stripping any untrusted
+ * cross-origin or out-of-scope `@odata.nextLink`.
  */
-export function mapAnalyticsHttpError(
-  error: unknown,
-  context: string,
-  version: ODataVersion,
-): AzureDevOpsError {
-  if (error instanceof AzureDevOpsError) {
-    return error;
+export function formatODataQueryResult(params: {
+  payload: unknown;
+  entitySet: string;
+  scope: AnalyticsScope;
+  projectId?: string;
+  version: ODataVersion;
+  analyticsBaseUrl: string;
+  odataBaseUrl: string;
+  usedBatch: boolean;
+  appliedDefaultSelect?: readonly string[];
+}): QueryAnalyticsResult {
+  if (!isPlainRecord(params.payload)) {
+    throw new AzureDevOpsError(
+      `Unexpected non-object OData response from Analytics entitySet '${params.entitySet}'.`,
+    );
   }
 
-  if (isHttpError(error)) {
-    const details = extractODataErrorDetails(error.responseData);
-    const baseMessage = details.message ?? error.message;
-    const combinedText = `${details.code ?? ''} ${baseMessage}`;
+  const rows = normalizeRows(params.payload.value);
+  const odataContext =
+    typeof params.payload['@odata.context'] === 'string'
+      ? params.payload['@odata.context']
+      : undefined;
+  const odataCount =
+    typeof params.payload['@odata.count'] === 'number' &&
+    Number.isFinite(params.payload['@odata.count'])
+      ? params.payload['@odata.count']
+      : undefined;
 
-    if (/TF400733/i.test(combinedText)) {
-      return new AzureDevOpsError(
-        `Analytics query timed out while ${context} (TF400733): ${baseMessage}. Narrow the date range in 'filter', aggregate server-side with 'apply', or reduce '$expand' joins.`,
+  const warnings: string[] = [];
+  let safeNextLink: string | undefined;
+  let nextLinkBlocked = false;
+
+  const rawNextLink = params.payload['@odata.nextLink'];
+  if (typeof rawNextLink === 'string' && rawNextLink.trim().length > 0) {
+    try {
+      safeNextLink = validateSameOriginNextLink(
+        rawNextLink,
+        params.analyticsBaseUrl,
+        params.odataBaseUrl,
+        params.entitySet,
+      );
+    } catch {
+      nextLinkBlocked = true;
+      warnings.push(
+        'Stripped untrusted cross-origin or out-of-scope @odata.nextLink from Analytics response.',
       );
     }
-
-    switch (error.status) {
-      case 400:
-      case 412: {
-        let hint = '';
-        if (/VS403670/i.test(combinedText)) {
-          hint =
-            " Hint: Pass explicit 'select' (including nested $select in 'expand') with 800 or fewer columns.";
-        } else if (/VS403494/i.test(combinedText)) {
-          hint =
-            " Hint: Include an explicit timezone offset ('Z' or '±HH:MM') on all DateTimeOffset literals.";
-        } else if (/VS403522/i.test(combinedText)) {
-          hint =
-            ' Hint: Avoid grouping by high-cardinality unique key columns (such as WorkItemId or Title).';
-        }
-        return new AzureDevOpsValidationError(
-          `Invalid Analytics OData query while ${context}: ${baseMessage}${hint}`,
-          details.apiData,
-        );
-      }
-      case 203:
-      case 401:
-        return new AzureDevOpsAuthenticationError(
-          `Authentication failed while ${context}: ${baseMessage}. Verify your PAT or Microsoft Entra ID credentials.`,
-        );
-      case 403:
-        return new AzureDevOpsPermissionError(
-          `Permission denied while ${context} (HTTP 403): ${baseMessage}. Analytics requires the 'View analytics' project permission (Stakeholder access level is not permitted) and PAT scope 'Analytics (Read)' (vso.analytics). If using scope: 'organization', ensure access to all projects or switch to project scope.`,
-        );
-      case 404:
-        return new AzureDevOpsResourceNotFoundError(
-          `Analytics OData endpoint not available while ${context} (HTTP 404): ${baseMessage}. Analytics may not be enabled or installed on this server (Azure DevOps Server requires the Analytics extension), OData version '${version}' may not be supported (try 'v3.0-preview' or 'v2.0'), or the project/entitySet may not exist.`,
-        );
-      case 429:
-        return new AzureDevOpsRateLimitError(
-          `Analytics rate limit exceeded while ${context} (HTTP 429): ${baseMessage}. Reduce query volume, narrow date filters, or aggregate server-side with '$apply'.`,
-          parseRetryAfter(error.headers),
-        );
-      case 503:
-      case 504:
-        return new AzureDevOpsError(
-          `Analytics service temporarily unavailable or timed out while ${context} (HTTP ${error.status}): ${baseMessage}. Retry with a narrower date range or '$apply' aggregation.`,
-        );
-      default:
-        return new AzureDevOpsError(
-          `Analytics OData request failed while ${context} (HTTP ${error.status}): ${baseMessage}`,
-        );
-    }
   }
 
-  if (
-    error instanceof Error &&
-    (error.name === 'TimeoutError' || error.name === 'AbortError')
-  ) {
-    return new AzureDevOpsError(
-      `Analytics query timed out while ${context} (TF400733 / client timeout): ${error.message}. Narrow the date range or aggregate server-side with '$apply'.`,
-    );
-  }
-
-  return mapHttpErrorToAzureDevOpsError(error, context);
-}
-
-/**
- * Execute an authenticated Analytics HTTP request via `ctx.http`, using
- * `ctx.getAuthHeader()` and mapping failures through `mapAnalyticsHttpError`.
- */
-export async function executeAnalyticsHttpRequest<T>(
-  ctx: ToolContext,
-  options: {
-    method: 'GET' | 'POST';
-    url: string;
-    query?: Record<string, string | number | boolean | undefined>;
-    headers?: Record<string, string>;
-    body?: string;
-    responseType: 'json' | 'text';
-    context: string;
-    version: ODataVersion;
-  },
-): Promise<{ status: number; headers: Record<string, string>; data: T }> {
-  try {
-    const authHeader = await ctx.getAuthHeader();
-    return await ctx.http.request<T>({
-      method: options.method,
-      url: options.url,
-      query: options.query,
-      body: options.body,
-      responseType: options.responseType,
-      headers: {
-        ...options.headers,
-        Authorization: authHeader,
-      },
-    });
-  } catch (error) {
-    throw mapAnalyticsHttpError(error, options.context, options.version);
-  }
-}
-
-/**
- * Execute a validated OData query either via direct GET (when <= 2,800 chars)
- * or transparently upgraded to a single-operation `POST .../$batch` (when
- * exceeding the GET URL limit, avoiding Azure DevOps' misleading 404).
- */
-export async function executeODataQueryTransport(
-  ctx: ToolContext,
-  params: {
-    odataBaseUrl: string;
-    entitySet: string;
-    query: Record<string, string | number | boolean | undefined>;
-    version: ODataVersion;
-    context: string;
-  },
-): Promise<{ payload: unknown; usedBatch: boolean }> {
-  const entityUrl = `${params.odataBaseUrl}/${encodeURIComponent(params.entitySet)}`;
-  const fullGetUrl = buildRequestUrl(entityUrl, params.query);
-
-  if (fullGetUrl.length <= MAX_ODATA_GET_URL_LENGTH) {
-    const response = await executeAnalyticsHttpRequest<unknown>(ctx, {
-      method: 'GET',
-      url: entityUrl,
-      query: params.query,
-      headers: {
-        Accept: 'application/json',
-      },
-      responseType: 'json',
-      context: params.context,
-      version: params.version,
-    });
-    return { payload: response.data, usedBatch: false };
-  }
-
-  // Transparently upgrade overlong GET (>2,800 chars) to single-operation POST $batch
-  const relativeTarget = buildRequestUrl(
-    encodeURIComponent(params.entitySet),
-    params.query,
-  );
-  const batchPayload = buildSingleOpBatchPayload(relativeTarget);
-  const batchUrl = `${params.odataBaseUrl}/$batch`;
-
-  const response = await executeAnalyticsHttpRequest<string>(ctx, {
-    method: 'POST',
-    url: batchUrl,
-    body: batchPayload.body,
-    headers: {
-      'Content-Type': batchPayload.contentType,
-      Accept: 'multipart/mixed, application/json',
-    },
-    responseType: 'text',
-    context: `${params.context} via $batch`,
+  return {
+    entitySet: params.entitySet,
+    scope: params.scope,
+    ...(params.projectId ? { projectId: params.projectId } : {}),
     version: params.version,
-  });
+    ...(odataContext !== undefined ? { '@odata.context': odataContext } : {}),
+    ...(odataCount !== undefined ? { '@odata.count': odataCount } : {}),
+    ...(safeNextLink !== undefined ? { '@odata.nextLink': safeNextLink } : {}),
+    ...(nextLinkBlocked ? { nextLinkBlocked: true } : {}),
+    ...(params.usedBatch ? { usedBatch: true } : {}),
+    ...(params.appliedDefaultSelect
+      ? { appliedDefaultSelect: params.appliedDefaultSelect }
+      : {}),
+    returnedCount: rows.length,
+    value: rows,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
 
-  const inner = parseSingleOpBatchResponse(
-    response.data,
-    extractHeader(response.headers, 'content-type'),
-  );
+/**
+ * Pure mapping from an Analytics HTTP status + payload into an actionable
+ * `AzureDevOpsError` (404 disabled/extension/version, 403 View analytics /
+ * vso.analytics, 429 throttling, TF400733 timeout, VS403* codes).
+ */
+export function mapAnalyticsStatusError(params: {
+  readonly status: number;
+  readonly message: string;
+  readonly responseData?: unknown;
+  readonly headers?: Record<string, string>;
+  readonly context: string;
+  readonly version: ODataVersion;
+  readonly nowMs: number;
+}): AzureDevOpsError {
+  const details = extractODataErrorDetails(params.responseData);
+  const baseMessage = details.message ?? params.message;
+  const combinedText = `${details.code ?? ''} ${baseMessage}`;
 
-  if (inner.status >= 400) {
-    throw mapAnalyticsHttpError(
-      new HttpError({
-        message: `HTTP ${inner.status} ${inner.statusText || 'Error'}`.trim(),
-        status: inner.status,
-        statusText: inner.statusText,
-        url: batchUrl,
-        responseData: inner.data,
-        headers: inner.headers,
-      }),
-      `${params.context} via $batch`,
-      params.version,
+  if (/TF400733/i.test(combinedText)) {
+    return new AzureDevOpsError(
+      `Analytics query timed out while ${params.context} (TF400733): ${baseMessage}. Narrow the date range in 'filter', aggregate server-side with 'apply', or reduce '$expand' joins.`,
     );
   }
 
-  return { payload: inner.data, usedBatch: true };
+  switch (params.status) {
+    case 400:
+    case 412: {
+      let hint = '';
+      if (/VS403670/i.test(combinedText)) {
+        hint =
+          " Hint: Pass explicit 'select' (including nested $select in 'expand') with 800 or fewer columns.";
+      } else if (/VS403494/i.test(combinedText)) {
+        hint =
+          " Hint: Include an explicit timezone offset ('Z' or '±HH:MM') on all DateTimeOffset literals.";
+      } else if (/VS403522/i.test(combinedText)) {
+        hint =
+          ' Hint: Avoid grouping by high-cardinality unique key columns (such as WorkItemId or Title).';
+      }
+      return new AzureDevOpsValidationError(
+        `Invalid Analytics OData query while ${params.context}: ${baseMessage}${hint}`,
+        details.apiData,
+      );
+    }
+    case 203:
+    case 401:
+      return new AzureDevOpsAuthenticationError(
+        `Authentication failed while ${params.context}: ${baseMessage}. Verify your PAT or Microsoft Entra ID credentials.`,
+      );
+    case 403:
+      return new AzureDevOpsPermissionError(
+        `Permission denied while ${params.context} (HTTP 403): ${baseMessage}. Analytics requires the 'View analytics' project permission (Stakeholder access level is not permitted) and PAT scope 'Analytics (Read)' (vso.analytics). If using scope: 'organization', ensure access to all projects or switch to project scope.`,
+      );
+    case 404:
+      return new AzureDevOpsResourceNotFoundError(
+        `Analytics OData endpoint not available while ${params.context} (HTTP 404): ${baseMessage}. Analytics may not be enabled or installed on this server (Azure DevOps Server requires the Analytics extension), OData version '${params.version}' may not be supported (try 'v3.0-preview' or 'v2.0'), or the project/entitySet may not exist.`,
+      );
+    case 429:
+      return new AzureDevOpsRateLimitError(
+        `Analytics rate limit exceeded while ${params.context} (HTTP 429): ${baseMessage}. Reduce query volume, narrow date filters, or aggregate server-side with '$apply'.`,
+        parseRetryAfterValue(
+          extractHeader(params.headers, 'retry-after'),
+          params.nowMs,
+        ),
+      );
+    case 503:
+    case 504:
+      return new AzureDevOpsError(
+        `Analytics service temporarily unavailable or timed out while ${params.context} (HTTP ${params.status}): ${baseMessage}. Retry with a narrower date range or '$apply' aggregation.`,
+      );
+    default:
+      return new AzureDevOpsError(
+        `Analytics OData request failed while ${params.context} (HTTP ${params.status}): ${baseMessage}`,
+      );
+  }
 }

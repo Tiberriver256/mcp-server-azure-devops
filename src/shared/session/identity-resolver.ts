@@ -1,30 +1,27 @@
 import type { ToolContext } from './azure-devops-session.ts';
 import type { AzureDevOpsBaseUrls } from '../azure-devops-url.ts';
 import {
-  buildAreaCacheKey,
-  buildAreaOptionsUrl,
-  createBoundedAsyncCache,
-  parseOptionsCatalog,
-  resolveVersionFromCatalog,
-} from '../api-version.ts';
-import type { ApiResourceLocationLike } from '../api-version.ts';
-import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../errors/index.ts';
+import { createContextApiVersionNegotiator } from '../http/api-version-client.ts';
 
 const IMS_AREA = 'ims';
 const IMS_IDENTITIES_LOCATION_ID = '28010c54-d0c0-4c89-a5b0-1c9e188b9fb7';
-const OPTIONS_TIMEOUT_MS = 10_000;
-const OPTIONS_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
-const imsAreaCache = createBoundedAsyncCache<Map<
-  string,
-  ApiResourceLocationLike
-> | null>();
+const identityApiVersionNegotiator = createContextApiVersionNegotiator({
+  propagateRateLimitError: false,
+  catalogOptions: {
+    allowEmpty: false,
+    includeUnkeyedEntries: true,
+  },
+  lookupOptions: {
+    fallbackToFirstVersioned: true,
+  },
+});
 
 export function clearIdentityApiVersionCache(): void {
-  imsAreaCache.clear();
+  identityApiVersionNegotiator.clear();
 }
 
 export function buildResolveIdentityRequest(params: {
@@ -52,40 +49,15 @@ async function negotiateIdentityApiVersion(
   if (baseUrls.type === 'services') {
     return '7.1';
   }
-  const fallback = ctx.config.apiVersion;
-  const baseUrl = baseUrls.identityBaseUrl.replace(/\/+$/, '');
-  const cacheKey = buildAreaCacheKey(baseUrl, IMS_AREA);
-  const optionsUrl = buildAreaOptionsUrl(baseUrl, IMS_AREA);
-
-  const locations = await imsAreaCache.getOrLoad(cacheKey, async () => {
-    try {
-      const response = await ctx.requestAzureDevOps<unknown>({
-        method: 'OPTIONS',
-        url: optionsUrl,
-        headers: { Accept: 'application/json' },
-        timeoutMs: OPTIONS_TIMEOUT_MS,
-        maxResponseBytes: OPTIONS_MAX_RESPONSE_BYTES,
-        context: 'negotiate ims api-version',
-      });
-      if (response.status !== 200) {
-        return null;
-      }
-      return parseOptionsCatalog(response.data, {
-        allowEmpty: false,
-        includeUnkeyedEntries: true,
-      });
-    } catch {
-      return null;
-    }
+  return await identityApiVersionNegotiator.negotiate({
+    ctx,
+    baseUrl: baseUrls.identityBaseUrl,
+    area: IMS_AREA,
+    locationId: IMS_IDENTITIES_LOCATION_ID,
+    resourceName: 'identities',
+    fallbackApiVersion: ctx.config.apiVersion,
+    context: 'negotiate ims api-version',
   });
-
-  return resolveVersionFromCatalog(
-    locations,
-    IMS_IDENTITIES_LOCATION_ID,
-    'identities',
-    fallback,
-    { fallbackToFirstVersioned: true },
-  ).apiVersion;
 }
 
 export const UUID_REGEX =

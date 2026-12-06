@@ -1,4 +1,4 @@
-import { AzureDevOpsValidationError } from '../shared/errors/index.ts';
+import { AzureDevOpsValidationError } from '../shared/errors/azure-devops-errors.ts';
 
 export interface EnvTemplateValues {
   readonly orgUrl: string;

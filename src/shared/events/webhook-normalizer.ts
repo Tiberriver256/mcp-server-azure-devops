@@ -1,5 +1,8 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { extractHeader } from '../http/http-client.ts';
+import { createHash, createHmac } from 'node:crypto';
+import {
+  extractHeader,
+  timingSafeTokenEqual,
+} from '../http/http-primitives.ts';
 import { truncateEventText } from './catalog.ts';
 import type { EventOccurrence } from './catalog.ts';
 import { extractOrganizationFromUrl } from './event-uri.ts';
@@ -16,23 +19,6 @@ export type NormalizedWebhookResult =
       readonly reason: string;
       readonly eventType?: string;
     };
-
-/**
- * Constant-time, length-safe UTF-8 string comparison without password hashing.
- * Pads both buffers to the same length so `timingSafeEqual` runs in constant
- * time regardless of length differences, then verifies exact byte length match.
- */
-function timingSafeEqualString(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  const maxLen = Math.max(bufA.length, bufB.length, 1);
-  const padA = Buffer.alloc(maxLen);
-  const padB = Buffer.alloc(maxLen);
-  bufA.copy(padA);
-  bufB.copy(padB);
-  const bytesEqual = timingSafeEqual(padA, padB);
-  return bytesEqual && bufA.length === bufB.length;
-}
 
 function isWhitespaceCharCode(code: number): boolean {
   return (
@@ -99,7 +85,7 @@ export function verifyWebhookAuth(
   const secretHeader = extractHeader(headers, 'x-ado-webhook-secret');
   if (
     secretHeader !== undefined &&
-    timingSafeEqualString(secretHeader, secret)
+    timingSafeTokenEqual(secretHeader, secret)
   ) {
     return true;
   }
@@ -119,7 +105,7 @@ export function verifyWebhookAuth(
         const colonIdx = decoded.indexOf(':');
         if (colonIdx !== -1) {
           const password = decoded.slice(colonIdx + 1);
-          if (timingSafeEqualString(password, secret)) {
+          if (timingSafeTokenEqual(password, secret)) {
             return true;
           }
         }
@@ -136,7 +122,7 @@ export function verifyWebhookAuth(
       const expectedHex = createHmac('sha256', secret)
         .update(rawBody)
         .digest('hex');
-      if (timingSafeEqualString(sigMatch[1].toLowerCase(), expectedHex)) {
+      if (timingSafeTokenEqual(sigMatch[1].toLowerCase(), expectedHex)) {
         return true;
       }
     }
@@ -208,7 +194,10 @@ function extractFieldOldValue(
 const ISO_TIMESTAMP_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 
-function extractTimestamp(payload: Record<string, unknown>): string {
+function extractTimestamp(
+  payload: Record<string, unknown>,
+  fallbackTimestampIso: string,
+): string {
   const created = asString(payload.createdDate)?.trim();
   if (
     created &&
@@ -217,7 +206,7 @@ function extractTimestamp(payload: Record<string, unknown>): string {
   ) {
     return created;
   }
-  return new Date().toISOString();
+  return fallbackTimestampIso;
 }
 
 function extractEventId(
@@ -340,6 +329,7 @@ function stripUndefined(
  */
 export function normalizeAdoWebhookPayload(
   payload: unknown,
+  fallbackTimestampIso: string,
 ): NormalizedWebhookResult {
   const root = asRecord(payload);
   if (!root) {
@@ -367,7 +357,7 @@ export function normalizeAdoWebhookPayload(
   }
 
   const eventId = extractEventId(root, eventType);
-  const timestamp = extractTimestamp(root);
+  const timestamp = extractTimestamp(root, fallbackTimestampIso);
   const { project, projectId } = extractProjectInfo(root, resource);
 
   // 1. git.push -> ado.git.pushed

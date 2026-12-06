@@ -1,5 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { Build } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
+import { isSameOrigin as isSameHttpOrigin } from '../../shared/http/http-primitives.ts';
 import { DEFAULT_API_VERSION } from '../../shared/session/azure-devops-session.ts';
 
 const NO_DEFAULT_PROJECT = 'no default project';
@@ -50,14 +51,7 @@ export function normalizeBranch(branch?: string): string | undefined {
  * as `serverUrl`, guarding against forwarding credentials to third-party hosts.
  */
 export function isSameOrigin(targetUrl: string, serverUrl?: string): boolean {
-  if (!serverUrl) {
-    return false;
-  }
-  try {
-    return new URL(targetUrl).origin === new URL(serverUrl).origin;
-  } catch {
-    return false;
-  }
+  return serverUrl ? isSameHttpOrigin(targetUrl, serverUrl) : false;
 }
 
 /**
