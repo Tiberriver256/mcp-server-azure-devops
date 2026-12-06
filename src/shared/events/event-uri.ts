@@ -175,22 +175,19 @@ export function parseEventResourceUri(
     return null;
   }
 
-  const rawPathSegments = uri.pathname.split('/').filter(Boolean);
-  const decodedPath: string[] = [];
-  for (const segment of rawPathSegments) {
+  const withoutScheme = uriString.replace(/^ado:\/\//i, '');
+  const endIdx = withoutScheme.search(/[?#]/);
+  const authorityAndPath =
+    endIdx === -1 ? withoutScheme : withoutScheme.slice(0, endIdx);
+  const rawSegments = authorityAndPath.split('/').filter(Boolean);
+  const segments: string[] = [];
+  for (const segment of rawSegments) {
     const decoded = safeDecode(segment);
     if (decoded === null) {
       return null;
     }
-    decodedPath.push(decoded);
+    segments.push(decoded);
   }
-
-  const hostOrg = uri.host ? safeDecode(uri.host) : undefined;
-  if (hostOrg === null) {
-    return null;
-  }
-
-  const segments = hostOrg ? [hostOrg, ...decodedPath] : decodedPath;
   if (segments.length < 4 || segments[2] !== 'events') {
     return null;
   }
@@ -238,14 +235,35 @@ export function isEventResourceUri(uriString: string): boolean {
   return parseEventResourceUri(uriString) !== null;
 }
 
+function encodeEventUriSegment(segment: string): string {
+  if (segment === '.') {
+    return '%2E';
+  }
+  if (segment === '..') {
+    return '%2E%2E';
+  }
+  return encodeURIComponent(segment);
+}
+
+function toStrictInteger(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) ? value : undefined;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number.parseInt(value.trim(), 10);
+    return Number.isSafeInteger(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
 /**
  * Canonicalize an event resource URI for deduplication keys.
  */
 export function canonicalizeEventResourceUri(
   parsed: ParsedEventResourceUri,
 ): string {
-  const org = encodeURIComponent(parsed.organization.toLowerCase());
-  const project = encodeURIComponent(parsed.project.toLowerCase());
+  const org = encodeEventUriSegment(parsed.organization.toLowerCase());
+  const project = encodeEventUriSegment(parsed.project.toLowerCase());
   switch (parsed.kind) {
     case 'feed':
       return `ado://${org}/${project}/events/feed`;
@@ -325,17 +343,17 @@ export function matchesEventResourceUri(
       return (
         (occurrence.name === 'ado.pull_request.updated' ||
           occurrence.name === 'ado.pull_request.checks_changed') &&
-        Number(data.pullRequestId) === parsed.pullRequestId
+        toStrictInteger(data.pullRequestId) === parsed.pullRequestId
       );
     case 'pipeline':
       return (
         occurrence.name === 'ado.pipeline.run_state_changed' &&
-        Number(data.runId) === parsed.runId
+        toStrictInteger(data.runId) === parsed.runId
       );
     case 'work-item':
       return (
         occurrence.name === 'ado.work_item.updated' &&
-        Number(data.workItemId) === parsed.workItemId
+        toStrictInteger(data.workItemId) === parsed.workItemId
       );
   }
 }

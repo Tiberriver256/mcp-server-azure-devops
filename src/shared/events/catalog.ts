@@ -349,26 +349,37 @@ export function matchesEventFilter(
     }
   }
 
+  const toStrictInteger = (value: unknown): number | undefined => {
+    if (typeof value === 'number') {
+      return Number.isSafeInteger(value) ? value : undefined;
+    }
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+      const parsed = Number.parseInt(value.trim(), 10);
+      return Number.isSafeInteger(parsed) ? parsed : undefined;
+    }
+    return undefined;
+  };
+
   if (typeof args.pullRequestId === 'number') {
-    if (Number(data.pullRequestId) !== args.pullRequestId) {
+    if (toStrictInteger(data.pullRequestId) !== args.pullRequestId) {
       return false;
     }
   }
 
   if (typeof args.pipelineId === 'number') {
-    if (Number(data.pipelineId) !== args.pipelineId) {
+    if (toStrictInteger(data.pipelineId) !== args.pipelineId) {
       return false;
     }
   }
 
   if (typeof args.runId === 'number') {
-    if (Number(data.runId) !== args.runId) {
+    if (toStrictInteger(data.runId) !== args.runId) {
       return false;
     }
   }
 
   if (typeof args.workItemId === 'number') {
-    if (Number(data.workItemId) !== args.workItemId) {
+    if (toStrictInteger(data.workItemId) !== args.workItemId) {
       return false;
     }
   }

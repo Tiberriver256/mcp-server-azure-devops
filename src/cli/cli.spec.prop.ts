@@ -26,18 +26,22 @@ function createRawTtyMock(): {
   readonly reader: LineStreamReader;
   readonly getOutput: () => string;
 } {
-  const input = new PassThrough() as PassThrough & TerminalInputLike;
+  const input: PassThrough & TerminalInputLike = Object.assign(
+    new PassThrough(),
+    {
+      isTTY: true,
+      isRaw: false,
+      setRawMode(mode: boolean) {
+        input.isRaw = mode;
+        return input;
+      },
+    },
+  );
   const output = new PassThrough();
   const chunks: string[] = [];
   output.on('data', (c: Buffer | string) => {
     chunks.push(typeof c === 'string' ? c : c.toString('utf8'));
   });
-  input.isTTY = true;
-  input.isRaw = false;
-  input.setRawMode = (mode: boolean) => {
-    input.isRaw = mode;
-    return input;
-  };
   return {
     input,
     io: {
@@ -310,17 +314,24 @@ void describe('CLI property-based and UI fuzz tests', () => {
         tokenArb,
         tokenArb,
         (user, pass, org, proj) => {
-          const cloudUrl = `https://${user}:${pass}@dev.azure.com/${org}/${proj}/_git/repo`;
+          // Prefix with underscores so secretPass cannot collide as a random
+          // substring of the alphanumeric org or static hostname segments.
+          const secretPass = `pat_${pass}_secret`;
+          const cloudUrl = `https://${user}:${secretPass}@dev.azure.com/${org}/${proj}/_git/repo`;
           const parsedCloud = parseAzureDevOpsGitRemote(cloudUrl);
           assert.ok(parsedCloud);
           assert.equal(parsedCloud.orgUrl, `https://dev.azure.com/${org}`);
-          assert.equal(parsedCloud.orgUrl.includes(pass), false);
+          assert.equal(new URL(parsedCloud.orgUrl).username, '');
+          assert.equal(new URL(parsedCloud.orgUrl).password, '');
+          assert.equal(parsedCloud.orgUrl.includes(secretPass), false);
 
-          const serverUrl = `https://${user}:${pass}@ado.corp:8080/tfs/${org}/${proj}/_git/repo`;
+          const serverUrl = `https://${user}:${secretPass}@ado.corp:8080/tfs/${org}/${proj}/_git/repo`;
           const parsedServer = parseAzureDevOpsGitRemote(serverUrl);
           assert.ok(parsedServer);
           assert.equal(parsedServer.orgUrl, `https://ado.corp:8080/tfs/${org}`);
-          assert.equal(parsedServer.orgUrl.includes(pass), false);
+          assert.equal(new URL(parsedServer.orgUrl).username, '');
+          assert.equal(new URL(parsedServer.orgUrl).password, '');
+          assert.equal(parsedServer.orgUrl.includes(secretPass), false);
         },
       ),
       { numRuns: 100 },

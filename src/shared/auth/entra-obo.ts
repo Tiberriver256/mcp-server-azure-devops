@@ -97,13 +97,14 @@ export function resolveEntraOboOptions(
   const clientSecret = env.AZURE_DEVOPS_OBO_CLIENT_SECRET?.trim() || undefined;
   const clientCertificatePath =
     env.AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH?.trim() || undefined;
-  const managedIdentityClientId =
-    env.AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID
-      ? requireGuid(
-          env.AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID,
-          'AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID',
-        )
-      : undefined;
+  const rawManagedIdentityClientId =
+    env.AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID?.trim() || undefined;
+  const managedIdentityClientId = rawManagedIdentityClientId
+    ? requireGuid(
+        rawManagedIdentityClientId,
+        'AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID',
+      )
+    : undefined;
 
   const configured = [
     clientSecret,
@@ -187,7 +188,7 @@ function assertDelegatedUser(
   options: EntraOboOptions,
 ): VerifiedEntraUser {
   const tid = claimString(payload, 'tid')?.toLowerCase();
-  if (tid !== options.tenantId) {
+  if (tid !== options.tenantId.toLowerCase()) {
     throw new Error('token tenant does not match the configured tenant');
   }
   const oid = claimString(payload, 'oid');
@@ -295,6 +296,7 @@ export function createEntraRequestAuthenticator(
     expiresAt: number,
   ): Promise<AuthProvider> => {
     const key = createHash('sha256').update(assertion, 'utf8').digest('hex');
+    const validUntil = expiresAt + CLOCK_TOLERANCE_SECONDS * 1000;
     const cached = providers.get(key);
     if (cached && cached.expiresAt > now()) {
       return cached.provider;
@@ -322,8 +324,12 @@ export function createEntraRequestAuthenticator(
         credential,
       }),
     );
-    provider.catch(() => providers.delete(key));
-    providers.set(key, { provider, expiresAt });
+    provider.catch(() => {
+      if (providers.get(key)?.provider === provider) {
+        providers.delete(key);
+      }
+    });
+    providers.set(key, { provider, expiresAt: validUntil });
     return provider;
   };
 

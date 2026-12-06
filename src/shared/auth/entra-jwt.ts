@@ -85,7 +85,7 @@ export function createJwksKeyResolver(
   const fetchImpl = deps.fetch ?? fetch;
   const now = deps.now ?? Date.now;
   let keys = new Map<string, KeyObject>();
-  let fetchedAt = 0;
+  let fetchedAt: number | null = null;
   let inFlight: Promise<void> | null = null;
 
   const load = async (): Promise<void> => {
@@ -132,11 +132,14 @@ export function createJwksKeyResolver(
   };
 
   return async (kid: string): Promise<KeyObject> => {
-    if (fetchedAt === 0 || now() - fetchedAt > JWKS_MAX_AGE_MS) {
+    if (fetchedAt === null || now() - fetchedAt > JWKS_MAX_AGE_MS) {
       await refresh();
     }
     let key = keys.get(kid);
-    if (!key && now() - fetchedAt > JWKS_REFRESH_COOLDOWN_MS) {
+    if (
+      !key &&
+      (fetchedAt === null || now() - fetchedAt > JWKS_REFRESH_COOLDOWN_MS)
+    ) {
       await refresh();
       key = keys.get(kid);
     }
@@ -183,7 +186,14 @@ export async function verifyRs256Jwt(
   expected: JwtExpectations,
 ): Promise<JwtPayload> {
   const parts = token.split('.');
-  if (parts.length !== 3 || !parts.every((part) => BASE64URL_RE.test(part))) {
+  if (
+    parts.length !== 3 ||
+    !parts.every(
+      (part) =>
+        BASE64URL_RE.test(part) &&
+        Buffer.from(part, 'base64url').toString('base64url') === part,
+    )
+  ) {
     throw new Error('token is not a compact JWT');
   }
   const [headerPart, payloadPart, signaturePart] = parts;

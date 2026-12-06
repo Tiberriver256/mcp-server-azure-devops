@@ -682,6 +682,12 @@ export class EventEngine {
         pageCursor = read.cursor;
       }
       replayEntries = allReplayEntries;
+      // Emit the pre-replay starting cursor in notifications/events/active when replaying events
+      // so cursors advance monotonically across replay and a client disconnecting mid-replay never loses events.
+      if (replayEntries.length > 0) {
+        const epochPrefix = this.ringBuffer.headCursor.replace(/:\d+$/, '');
+        initialCursor = truncated ? `${epochPrefix}:0` : rawCursor;
+      }
       initialDeliveredSeq = 0;
     }
 
