@@ -102,6 +102,7 @@ npm run test:e2e
 | `src/**/*.spec.{unit,prop,diff}.ts` | Offline coverage | No | `npm run test:coverage` |
 | `src/**/*.spec.{unit,prop,diff}.ts` | Offline watch mode | No | `npm run test:watch` |
 | `tests/matrix/**/*.spec.ts` | On-premises compatibility matrix | No | `npm run test:matrix` |
+| `tests/netem/**/*.spec.ts` | Linux `tc netem` network-impairment chaos | No | `npm run test:netem` (Linux `unshare -rn`) |
 | `tests/e2e-suite/**/*.test.mjs` | Offline E2E harness | No | `npm run build && npm run test:e2e:offline` |
 | `tests/docs/**/*.spec.ts` | Documentation integrity | No | `npm run docs:check` |
 | `src/**/*.spec.int.ts` | Live integration | Yes (`.env`) | `npm run test:int` |

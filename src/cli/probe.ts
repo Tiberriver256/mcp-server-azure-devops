@@ -232,6 +232,60 @@ function labelForApiVersion(version: string, isCloud: boolean): string {
   }
 }
 
+const MAX_PROBE_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+async function readBoundedProbeText(res: Response): Promise<string> {
+  if (!res.body) {
+    const text = await res.text();
+    if (Buffer.byteLength(text, 'utf8') > MAX_PROBE_RESPONSE_BYTES) {
+      throw new Error(
+        `Response exceeded maximum probe size of ${MAX_PROBE_RESPONSE_BYTES} bytes`,
+      );
+    }
+    return text;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (value) {
+        total += value.byteLength;
+        if (total > MAX_PROBE_RESPONSE_BYTES) {
+          await reader.cancel().catch(() => undefined);
+          throw new Error(
+            `Response exceeded maximum probe size of ${MAX_PROBE_RESPONSE_BYTES} bytes`,
+          );
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString('utf8');
+}
+
+function buildProbeNetworkFailure(
+  coreBaseUrl: string,
+  err: unknown,
+): ConnectionProbeResult {
+  const msg = err instanceof Error ? err.message : String(err);
+  const cleanMsg = msg.endsWith('.') ? msg : `${msg}.`;
+  const isTls = /cert|tls|ssl|self-signed|unable to verify/i.test(msg);
+  return {
+    ok: false,
+    reason: `Network error contacting ${coreBaseUrl}: ${cleanMsg}`,
+    hint: isTls
+      ? 'If your server uses an internal corporate CA, export NODE_EXTRA_CA_CERTS=/path/to/ca-bundle.pem.'
+      : 'Check your URL, VPN connection, and firewall access to the Azure DevOps host.',
+  };
+}
+
 /**
  * Probe `_apis/projects` live with PAT Basic authentication to verify reachability,
  * credentials, TLS trust, and highest supported GA REST `api-version`
@@ -267,19 +321,11 @@ export async function probeAzureDevOpsWithPat(
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const cleanMsg = msg.endsWith('.') ? msg : `${msg}.`;
-      const isTls = /cert|tls|ssl|self-signed|unable to verify/i.test(msg);
-      return {
-        ok: false,
-        reason: `Network error contacting ${base.coreBaseUrl}: ${cleanMsg}`,
-        hint: isTls
-          ? 'If your server uses an internal corporate CA, export NODE_EXTRA_CA_CERTS=/path/to/ca-bundle.pem.'
-          : 'Check your URL, VPN connection, and firewall access to the Azure DevOps host.',
-      };
+      return buildProbeNetworkFailure(base.coreBaseUrl, err);
     }
 
     if (res.status === 203 || res.status === 401) {
+      await res.body?.cancel().catch(() => undefined);
       return {
         ok: false,
         status: res.status,
@@ -289,6 +335,7 @@ export async function probeAzureDevOpsWithPat(
     }
 
     if (res.status === 403) {
+      await res.body?.cancel().catch(() => undefined);
       return {
         ok: false,
         status: 403,
@@ -298,7 +345,7 @@ export async function probeAzureDevOpsWithPat(
     }
 
     if (res.status === 400) {
-      const bodyText = await res.text().catch(() => '');
+      const bodyText = await readBoundedProbeText(res).catch(() => '');
       if (/VssVersionOutOfRangeException|api-version/i.test(bodyText)) {
         lastError = {
           ok: false,
@@ -317,6 +364,7 @@ export async function probeAzureDevOpsWithPat(
     }
 
     if (res.status === 404) {
+      await res.body?.cancel().catch(() => undefined);
       return {
         ok: false,
         status: 404,
@@ -326,6 +374,7 @@ export async function probeAzureDevOpsWithPat(
     }
 
     if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
       return {
         ok: false,
         status: res.status,
@@ -334,9 +383,16 @@ export async function probeAzureDevOpsWithPat(
       };
     }
 
+    let rawText: string;
+    try {
+      rawText = await readBoundedProbeText(res);
+    } catch (err) {
+      return buildProbeNetworkFailure(base.coreBaseUrl, err);
+    }
+
     let payload: unknown;
     try {
-      payload = await res.json();
+      payload = JSON.parse(rawText);
     } catch {
       return {
         ok: false,

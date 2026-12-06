@@ -135,6 +135,7 @@ All contributor scripts run with Node.js `>=24.0.0` and zero third-party test ru
 | `npm run test:prop` | Run `fast-check` and `@hegeldev/hegel` property-based suites only (`*.spec.prop.ts`). |
 | `npm run test:diff` | Run differential and OpenAPI contract oracle suites only (`*.spec.diff.ts`). |
 | `npm run test:matrix` | Run the offline Azure DevOps Server 2019, 2020, 2022, and Services matrix tests. |
+| `npm run test:netem` | Run the Linux kernel `tc netem` network-impairment chaos suite inside rootless `unshare -rn`. |
 | `npm run test:e2e:offline` | Run the offline multi-tier end-to-end (E2E) suite against the mock Azure DevOps harness. |
 | `npm run test:watch` | Run offline unit, property, and differential suites in watch mode. |
 | `npm run test:int` | Run live integration suites against a real Azure DevOps instance configured in `.env`. |

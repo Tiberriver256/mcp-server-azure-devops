@@ -194,7 +194,12 @@ export function buildRequestUrl(
   const hashIndex = baseUrl.indexOf('#');
   const withoutHash = hashIndex === -1 ? baseUrl : baseUrl.slice(0, hashIndex);
   const hashSuffix = hashIndex === -1 ? '' : baseUrl.slice(hashIndex);
-  const separator = withoutHash.includes('?') ? '&' : '?';
+  const separator =
+    withoutHash.endsWith('?') || withoutHash.endsWith('&')
+      ? ''
+      : withoutHash.includes('?')
+        ? '&'
+        : '?';
   return `${withoutHash}${separator}${pairs.join('&')}${hashSuffix}`;
 }
 
@@ -390,6 +395,7 @@ export interface HttpClientConfig {
 function decodeResponsePayload<T>(
   buffer: Buffer,
   responseType: HttpResponseType,
+  safeUrl: string,
 ): T {
   let payload: unknown;
   if (responseType === 'arraybuffer') {
@@ -399,7 +405,20 @@ function decodeResponsePayload<T>(
     );
   } else {
     const text = buffer.toString('utf8');
-    payload = responseType === 'text' ? text : tryParseJson(text);
+    if (responseType === 'text') {
+      payload = text;
+    } else if (text.trim().length === 0) {
+      payload = undefined;
+    } else {
+      try {
+        payload = JSON.parse(text);
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        throw new AzureDevOpsError(
+          `Invalid JSON response from ${safeUrl}: ${detail}`,
+        );
+      }
+    }
   }
   // Single HTTP deserialization boundary for generic HttpClient.request<T> callers.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -491,7 +510,7 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
       return {
         status: response.status,
         headers: responseHeaders,
-        data: decodeResponsePayload<T>(Buffer.alloc(0), responseType),
+        data: decodeResponsePayload<T>(Buffer.alloc(0), responseType, safeUrl),
       };
     }
 
@@ -499,7 +518,7 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
     return {
       status: response.status,
       headers: responseHeaders,
-      data: decodeResponsePayload<T>(buffer, responseType),
+      data: decodeResponsePayload<T>(buffer, responseType, safeUrl),
     };
   };
 
