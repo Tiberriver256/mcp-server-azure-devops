@@ -27,7 +27,7 @@ List all projects accessible to the authenticated user in the configured organiz
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
-| `stateFilter` | number | No | Team project state filter. Use `0` for all, `1` for well-formed, `2` for creating, `3` for deleting, or `4` for new. |
+| `stateFilter` | string | No | Team project state filter. Allowed values: `all`, `wellFormed`, `createPending`, `deleting`, `new`, `unchanged`, or `deleted`. |
 | `top` | number | No | Maximum number of projects to return in one request. |
 | `skip` | number | No | Number of projects to skip for pagination. |
 | `continuationToken` | number | No | Continuation token returned by a previous page request. |
@@ -61,7 +61,7 @@ Returns a JSON array of `TeamProject` objects. Each entry includes `id`, `name`,
 
 ```json
 {
-  "stateFilter": 1,
+  "stateFilter": "wellFormed",
   "top": 50,
   "skip": 0
 }

@@ -45,7 +45,7 @@ export async function listPullRequests(
           searchCriteria.status = PullRequestStatus.Completed;
           break;
         case 'all':
-          // Don't set status to get all
+          searchCriteria.status = PullRequestStatus.All;
           break;
       }
     }

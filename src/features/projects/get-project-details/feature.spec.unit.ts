@@ -59,14 +59,19 @@ function createConnection(overrides?: {
   workItemTypes?: WorkItemType[];
   getWorkItemTypeFieldsWithReferences?: Mock<GetWorkItemTypeFieldsFn>;
 }) {
-  const getProject = mock.fn(() =>
+  const getProject = mock.fn((_projectId: string, _includeCaps?: boolean) =>
     Promise.resolve(
       overrides && 'project' in overrides ? overrides.project : mockProject,
     ),
   );
   const getTeams = mock.fn(
-    (_projectId: string, _expandTeamIdentity?: boolean) =>
-      Promise.resolve(overrides?.teams ?? []),
+    (
+      _projectId: string,
+      _mine?: boolean,
+      _top?: number,
+      _skip?: number,
+      _expandTeamIdentity?: boolean,
+    ) => Promise.resolve(overrides?.teams ?? []),
   );
   const getWorkItemTypes = mock.fn((_projectId: string) =>
     Promise.resolve(overrides?.workItemTypes ?? mockWorkItemTypes),
@@ -118,8 +123,10 @@ void describe('getProjectDetails unit', () => {
     assert.strictEqual(getWorkItemTypes.mock.callCount(), 0);
   });
 
-  void test('fetches teams and passes expandTeamIdentity when includeTeams is true', async () => {
-    const { connection, getTeams } = createConnection({ teams: mockTeams });
+  void test('fetches project with includeCapabilities=true and passes expandTeamIdentity in the 5th argument slot', async () => {
+    const { connection, getProject, getTeams } = createConnection({
+      teams: mockTeams,
+    });
 
     const result = await getProjectDetails(connection, {
       projectId: 'test-project',
@@ -127,9 +134,16 @@ void describe('getProjectDetails unit', () => {
       expandTeamIdentity: true,
     });
 
+    assert.deepStrictEqual(getProject.mock.calls[0]?.arguments, [
+      'test-project',
+      true,
+    ]);
     assert.strictEqual(getTeams.mock.callCount(), 1);
     assert.deepStrictEqual(getTeams.mock.calls[0]?.arguments, [
       'test-project',
+      undefined,
+      undefined,
+      undefined,
       true,
     ]);
     assert.deepStrictEqual(result.teams, mockTeams);

@@ -22,7 +22,7 @@ export async function listProjects(
       options.continuationToken,
     );
 
-    return projects;
+    return projects ?? [];
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;

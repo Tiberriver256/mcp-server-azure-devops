@@ -5,6 +5,10 @@ import {
 } from '../../../shared/errors/index.ts';
 import { logError } from '../../../shared/logging.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
+import {
+  PROJECT_TEAMS_LOCATION_ID,
+  resolveExpandIdentityParam,
+} from '../list-teams/feature.ts';
 import type {
   TeamProject,
   WebApiTeam,
@@ -113,8 +117,8 @@ export async function getProjectDetails(
     // Get the core API
     const coreApi = await connection.getCoreApi();
 
-    // Get the basic project information
-    const project = await coreApi.getProject(projectId);
+    // Get the project information with capabilities included so processTemplate is populated
+    const project = await coreApi.getProject(projectId, true);
 
     if (!project) {
       throw new AzureDevOpsResourceNotFoundError(
@@ -132,10 +136,21 @@ export async function getProjectDetails(
       },
     };
 
-    // If teams are requested, get them
+    // If teams are requested, pass $expandIdentity in the 5th argument slot (not $mine)
     if (includeTeams) {
-      const teams = await coreApi.getTeams(projectId, expandTeamIdentity);
-      result.teams = teams;
+      const expandIdentityParam = await resolveExpandIdentityParam(
+        coreApi,
+        expandTeamIdentity,
+        PROJECT_TEAMS_LOCATION_ID,
+      );
+      const teams = await coreApi.getTeams(
+        projectId,
+        undefined,
+        undefined,
+        undefined,
+        expandIdentityParam,
+      );
+      result.teams = teams ?? [];
     }
 
     // If process information is requested, get it

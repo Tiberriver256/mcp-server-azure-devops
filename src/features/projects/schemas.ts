@@ -72,10 +72,18 @@ export const ListProjectsSchema = z.object({
       'Organization (Azure DevOps Services) or collection (Azure DevOps Server) override (defaults to configured organization or collection)',
     ),
   stateFilter: z
-    .number()
+    .enum([
+      'all',
+      'wellFormed',
+      'createPending',
+      'deleting',
+      'new',
+      'unchanged',
+      'deleted',
+    ])
     .optional()
     .describe(
-      'Filter on team project state (0: all, 1: well-formed, 2: creating, 3: deleting, 4: new)',
+      'Filter on team project state (all, wellFormed, createPending, deleting, new, unchanged, deleted)',
     ),
   top: z.number().optional().describe('Maximum number of projects to return'),
   skip: z.number().optional().describe('Number of projects to skip'),

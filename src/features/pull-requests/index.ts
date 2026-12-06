@@ -67,6 +67,7 @@ export const pullRequestsFeature: FeatureModule = {
           ctx.resolveProjectId(args.projectId),
           args.repositoryId,
           args,
+          ctx,
         );
       },
     }),
@@ -181,6 +182,7 @@ export const pullRequestsFeature: FeatureModule = {
             projectId: ctx.resolveProjectId(args.projectId),
           },
           connection,
+          ctx,
         );
       },
     }),
