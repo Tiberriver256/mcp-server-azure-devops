@@ -132,8 +132,8 @@ All contributor scripts run with Node.js `>=24.0.0` and zero third-party test ru
 | `npm test` | Alias for `npm run test:unit` (offline unit, property, and differential suites). |
 | `npm run test:unit` | Run `src/**/*.spec.{unit,prop,diff}.ts` using `node:test`. |
 | `npm run test:coverage` | Run offline suites with V8 coverage thresholds (lines >=70%, branches >=50%, functions >=60%). |
-| `npm run test:prop` | Run `fast-check` property-based suites only (`*.spec.prop.ts`). |
-| `npm run test:diff` | Run differential oracle suites only (`*.spec.diff.ts`). |
+| `npm run test:prop` | Run `fast-check` and `@hegeldev/hegel` property-based suites only (`*.spec.prop.ts`). |
+| `npm run test:diff` | Run differential and OpenAPI contract oracle suites only (`*.spec.diff.ts`). |
 | `npm run test:matrix` | Run the offline Azure DevOps Server 2019, 2020, 2022, and Services matrix tests. |
 | `npm run test:e2e:offline` | Run the offline multi-tier end-to-end (E2E) suite against the mock Azure DevOps harness. |
 | `npm run test:watch` | Run offline unit, property, and differential suites in watch mode. |

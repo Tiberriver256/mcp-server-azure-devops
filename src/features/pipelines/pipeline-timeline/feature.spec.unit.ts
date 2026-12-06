@@ -69,8 +69,8 @@ void describe('getPipelineTimeline unit', () => {
     const requestUrl = mockRestGet.mock.calls[0]?.arguments[0];
     assert.ok(requestUrl);
     const url = new URL(requestUrl);
-    assert.ok(url.pathname.includes('/build/builds/101/timeline'));
-    assert.strictEqual(url.searchParams.get('timelineId'), 'timeline-1');
+    assert.ok(url.pathname.endsWith('/build/builds/101/timeline/timeline-1'));
+    assert.strictEqual(url.searchParams.get('timelineId'), null);
     assert.strictEqual(url.searchParams.get('api-version'), '7.1');
   });
 

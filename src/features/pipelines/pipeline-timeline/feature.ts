@@ -42,12 +42,12 @@ export async function getPipelineTimeline(
     });
     const { runId, timelineId, state, result } = options;
 
-    const route = `${encodeURIComponent(projectId)}/_apis/build/builds/${runId}/timeline`;
+    const encodedProject = encodeURIComponent(projectId);
+    const route = timelineId
+      ? `${encodedProject}/_apis/build/builds/${runId}/timeline/${encodeURIComponent(timelineId)}`
+      : `${encodedProject}/_apis/build/builds/${runId}/timeline`;
     const url = new URL(`${route}`, `${baseUrl}/`);
     url.searchParams.set('api-version', apiVersion);
-    if (timelineId) {
-      url.searchParams.set('timelineId', timelineId);
-    }
 
     const requestOptions = buildApi.createRequestOptions(
       'application/json',

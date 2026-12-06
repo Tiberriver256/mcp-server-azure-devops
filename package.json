@@ -119,6 +119,7 @@
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@commitlint/prompt-cli": "^21.2.4",
+    "@hegeldev/hegel": "^0.6.3",
     "@types/node": "^26.6.7",
     "fast-check": "^4.11.0",
     "husky": "^9.1.7",

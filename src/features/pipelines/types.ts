@@ -46,12 +46,20 @@ export interface ListPipelineRunsOptions {
   continuationToken?: string;
   branch?: string;
   state?:
+    | 'unknown'
     | 'notStarted'
     | 'inProgress'
     | 'completed'
+    | 'canceling'
     | 'cancelling'
     | 'postponed';
-  result?: 'succeeded' | 'partiallySucceeded' | 'failed' | 'canceled' | 'none';
+  result?:
+    | 'unknown'
+    | 'succeeded'
+    | 'partiallySucceeded'
+    | 'failed'
+    | 'canceled'
+    | 'none';
   createdFrom?: string;
   createdTo?: string;
   orderBy?: 'createdDate desc' | 'createdDate asc';

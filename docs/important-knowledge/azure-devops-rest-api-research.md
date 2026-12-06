@@ -4,19 +4,17 @@
 
 Verify Azure DevOps REST API specifications, select `api-version` values, and confirm Azure DevOps Server compatibility against checked-in server profiles.
 
-Source of truth: clone and browse the MicrosoftDocs REST API specs repository (Swagger 2.0 JSON).
+Source of truth: use the archived Microsoft Swagger 2.0 specifications on Software Heritage and the live [Azure DevOps Services REST API Reference](https://learn.microsoft.com/rest/api/azure/devops/).
+The former `MicrosoftDocs/vsts-rest-api-specs` GitHub repository now returns HTTP 404.
 If docs and specs disagree, treat specs as primary for request shapes and versions.
-Repository: [MicrosoftDocs/vsts-rest-api-specs](https://github.com/MicrosoftDocs/vsts-rest-api-specs.git)
+- **Software Heritage final `master` commit (M279, `2026-09-03`)**: `https://archive.softwareheritage.org/swh:1:rev:c7e66d986b369dce462d04c02288a6c26c155002`
+- **Software Heritage `specification/` tree**: `https://archive.softwareheritage.org/swh:1:dir:eb5a1ee87e2a2fe00bd29c737b8f12aa68693ac3`
+- **Checked-in offline OpenAPI contract snapshot**: `tests/fixtures/openapi-contracts/azure-devops-m279-contracts.json` (verified in `src/shared/openapi-contract.spec.diff.ts`)
 
 ## Quick start
 
-- Prefer cloning to a temporary location (for example, `/tmp`). Ask the human partner for a preferred location.
-- Default path for this repository: `~/repos/vsts-rest-api-specs`
-
-```bash
-# preferred: ask partner for target path
-git clone https://github.com/MicrosoftDocs/vsts-rest-api-specs.git /tmp/vsts-rest-api-specs
-```
+- Prefer keeping a local checkout or archive mirror in a temporary location (for example, `/tmp/vsts-rest-api-specs` or `~/repos/vsts-rest-api-specs`).
+- For offline CI and automated contract verification, use `tests/fixtures/openapi-contracts/azure-devops-m279-contracts.json` and `tests/fixtures/ado-server-profiles/*.json`.
 
 ## Repository layout (core)
 

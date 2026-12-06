@@ -6,7 +6,7 @@ Write, run, and debug every offline and live test layer in `mcp-server-azure-dev
 
 ## Overview
 
-The repository combines the **Testing Trophy** with **Property-Based Testing** (`fast-check`) and **Differential Testing** against independent reference oracles. Tests focus on observable behavior, security invariants, and wire-level contracts instead of brittle mock-mirroring snapshots.
+The repository combines the **Testing Trophy** with **Property-Based Testing** (`fast-check` and `@hegeldev/hegel`) and **Differential Testing** against independent reference and OpenAPI oracles. Tests focus on observable behavior, security invariants, and wire-level contracts instead of brittle mock-mirroring snapshots.
 
 ## Test Layers
 
@@ -45,6 +45,8 @@ Differential suites compare production modules against independent reference ora
 - `test-plans/helpers.spec.diff.ts`: Independent XML parser round-trip oracle and Gregorian Coordinated Universal Time (UTC) date oracle.
 - `create-commit.spec.diff.ts`: Literal search-replace fast path versus `diff` unified-patch path equivalence.
 - `tool-registry.spec.diff.ts`: All 77 registered Zod schemas versus emitted MCP `ListToolsResultSchema` Draft-07 JSON Schemas and `ToolAnnotations`.
+- `api-version.spec.diff.ts`: Direct-HTTP `api-version` negotiators versus Microsoft `VsoClient.autoNegotiateApiVersion`.
+- `openapi-contract.spec.diff.ts`: Offline M279 OpenAPI contract snapshot (`tests/fixtures/openapi-contracts/azure-devops-m279-contracts.json`) versus checked-in server profiles and live wire-level feature requests and responses.
 
 Run differential suites individually with `npm run test:diff`.
 
