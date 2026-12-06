@@ -6,23 +6,12 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
   isAzureDevOpsError,
+  redactSecrets,
 } from './azure-devops-errors.ts';
 import { mapHttpErrorToAzureDevOpsError } from '../http/http-client.ts';
 import { logError } from '../logging.ts';
 
-/**
- * Scrub Authorization header values and URL-embedded credentials from any
- * error message or stack trace before emitting to stderr or MCP tool output.
- */
-export function redactSecrets(input: string): string {
-  return input
-    .replace(
-      /(authorization["']?\s*[:=]\s*["']?(?:basic|bearer)\s+)[^\s"',;}\])]+/gi,
-      '$1[REDACTED]',
-    )
-    .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9+/=._-]{16,}/gi, '$1 [REDACTED]')
-    .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[REDACTED]@');
-}
+export { redactSecrets };
 
 /**
  * Format an Azure DevOps error into a consistent user-facing message.

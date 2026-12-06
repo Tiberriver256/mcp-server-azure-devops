@@ -3,26 +3,15 @@
  * Entry point for the Azure DevOps MCP Server
  */
 
-import type { IncomingMessage } from 'node:http';
 import { realpathSync } from 'fs';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { getCallSites } from 'util';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import {
-  PromptCancelledError,
-  PromptEofError,
-  runDoctorCli,
-  runInitCli,
-} from './cli/index.ts';
-import { createAzureDevOpsServer } from './server.ts';
 import type { AzureDevOpsConfig } from './shared/types/index.ts';
 import {
   AuthenticationMethod,
-  createEntraRequestAuthenticator,
   normalizeAuthMethod,
-  resolveEntraOboOptions,
-} from './shared/auth/index.ts';
+} from './shared/auth/auth-factory.ts';
 import { formatOrgUrlForLog } from './shared/azure-devops-url.ts';
 import {
   VERSION,
@@ -33,28 +22,28 @@ import {
   resolveServerRuntimeOptions,
 } from './shared/config/index.ts';
 import type { ResolvedServerRuntimeOptions } from './shared/config/index.ts';
-import { redactSecrets } from './shared/errors/index.ts';
-import { EventEngine, verifyWebhookAuth } from './shared/events/index.ts';
+import { redactSecrets } from './shared/errors/azure-devops-errors.ts';
+import { loadLazy } from './shared/lazy-load.ts';
 import {
   logDebug,
   logError,
   logInfo,
   resolveLogLevel,
 } from './shared/logging.ts';
-import { startStreamableHttpServer } from './transport/index.ts';
-import type {
-  HttpServerFactoryOverrides,
-  HttpServerFactoryResult,
-  WebhookHandlerResult,
-} from './transport/index.ts';
+import {
+  ENTRA_OBO_DISABLED_TOOLS,
+  buildEffectiveHttpSessionConfig,
+  buildStartupProbeConfig,
+  shouldRequirePerRequestPat,
+} from './transport/http-session-config.ts';
 
-export { normalizeAuthMethod };
-
-/**
- * Tools that must not run under per-user (entra-obo) auth: the event tools read
- * a buffer fed by shared webhooks/polling, which is not scoped to the caller.
- */
-export const ENTRA_OBO_DISABLED_TOOLS = ['list_event_types', 'poll_events'];
+export {
+  ENTRA_OBO_DISABLED_TOOLS,
+  buildEffectiveHttpSessionConfig,
+  buildStartupProbeConfig,
+  normalizeAuthMethod,
+  shouldRequirePerRequestPat,
+};
 
 function describeDefaultProject(envValue: string | undefined): string {
   if (envValue === undefined) {
@@ -141,176 +130,6 @@ export function getConfig(
   return getRuntimeConfig(argv, env).config;
 }
 
-export function shouldRequirePerRequestPat(
-  config: AzureDevOpsConfig,
-  allowPerRequestPat: boolean,
-): boolean {
-  return (
-    allowPerRequestPat &&
-    config.authMethod === AuthenticationMethod.PersonalAccessToken &&
-    !(
-      typeof config.personalAccessToken === 'string' &&
-      config.personalAccessToken.trim().length > 0
-    )
-  );
-}
-
-export function buildStartupProbeConfig(
-  config: AzureDevOpsConfig,
-  allowPerRequestPat: boolean,
-): AzureDevOpsConfig {
-  if (shouldRequirePerRequestPat(config, allowPerRequestPat)) {
-    return {
-      ...config,
-      personalAccessToken: 'per-request-pat-startup-probe-placeholder',
-    };
-  }
-  return config;
-}
-
-export function buildEffectiveHttpSessionConfig(
-  config: AzureDevOpsConfig,
-  overrides: Pick<
-    HttpServerFactoryOverrides,
-    'personalAccessToken' | 'disabledTools'
-  >,
-): AzureDevOpsConfig {
-  const mergedDisabled = Array.from(
-    new Set([...(config.disabledTools ?? []), ...overrides.disabledTools]),
-  );
-  return {
-    ...config,
-    ...(overrides.personalAccessToken
-      ? {
-          authMethod: AuthenticationMethod.PersonalAccessToken,
-          personalAccessToken: overrides.personalAccessToken,
-        }
-      : {}),
-    disabledTools: mergedDisabled,
-  };
-}
-
-export function createHttpServerFactory(
-  config: AzureDevOpsConfig,
-  runtime: Pick<
-    ResolvedServerRuntimeOptions,
-    'allowPerRequestPat' | 'eventBufferSize' | 'eventPollIntervalMs'
-  >,
-  sharedEventEngine: EventEngine,
-): (overrides: HttpServerFactoryOverrides) => HttpServerFactoryResult {
-  return ({
-    personalAccessToken,
-    disabledTools,
-    sessionId,
-    authProvider,
-    user,
-  }) => {
-    if (authProvider) {
-      // entra-obo: one isolated server per request, acting as the caller.
-      logInfo(
-        `entra-obo request: oid=${user?.oid ?? 'unknown'} upn=${user?.upn ?? 'unknown'}`,
-      );
-      const requestEventEngine = new EventEngine({
-        bufferSize: runtime.eventBufferSize,
-        pollIntervalMs: runtime.eventPollIntervalMs,
-      });
-      const server = createAzureDevOpsServer(
-        buildEffectiveHttpSessionConfig(config, {
-          disabledTools: [...disabledTools, ...ENTRA_OBO_DISABLED_TOOLS],
-        }),
-        { eventEngine: requestEventEngine, sessionId, authProvider },
-      );
-      return { server, cleanup: () => requestEventEngine.close() };
-    }
-
-    const effectiveConfig = buildEffectiveHttpSessionConfig(config, {
-      personalAccessToken,
-      disabledTools,
-    });
-    const isolatedEventEngine =
-      runtime.allowPerRequestPat && personalAccessToken
-        ? new EventEngine({
-            bufferSize: runtime.eventBufferSize,
-            pollIntervalMs: runtime.eventPollIntervalMs,
-          })
-        : undefined;
-    const sessionEventEngine = isolatedEventEngine ?? sharedEventEngine;
-    const server = createAzureDevOpsServer(effectiveConfig, {
-      eventEngine: sessionEventEngine,
-      sessionId,
-    });
-    return {
-      server,
-      cleanup: () => {
-        if (isolatedEventEngine) {
-          isolatedEventEngine.close();
-        } else if (sessionId) {
-          sharedEventEngine.cleanupSession(sessionId);
-        }
-      },
-    };
-  };
-}
-
-export function createHttpWebhookHandler(
-  eventEngine: EventEngine,
-  secret: string,
-): (req: IncomingMessage, rawBody: Buffer) => Promise<WebhookHandlerResult> {
-  return (req, rawBody) => {
-    if (!verifyWebhookAuth(req.headers, rawBody, secret)) {
-      return Promise.resolve({
-        status: 401,
-        body: { error: 'Unauthorized webhook request' },
-      });
-    }
-
-    const rawText = rawBody.toString('utf8');
-    if (rawText.trim().length === 0) {
-      return Promise.resolve({
-        status: 400,
-        body: { error: 'Invalid JSON payload' },
-      });
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawText);
-    } catch {
-      return Promise.resolve({
-        status: 400,
-        body: { error: 'Invalid JSON payload' },
-      });
-    }
-
-    const result = eventEngine.ingestWebhook(parsed);
-    if (result.kind === 'test') {
-      return Promise.resolve({
-        status: 200,
-        body: { ok: true, kind: 'test' },
-      });
-    }
-    if (result.kind === 'ignored') {
-      return Promise.resolve({
-        status: 200,
-        body: {
-          ok: true,
-          kind: 'ignored',
-          reason: result.reason,
-        },
-      });
-    }
-    return Promise.resolve({
-      status: 200,
-      body: {
-        ok: true,
-        kind: 'event',
-        cursor: result.entry.cursor,
-        event: result.entry.item.name,
-      },
-    });
-  };
-}
-
 function formatRootHelp(): string {
   return [
     `Azure DevOps MCP Server (v${VERSION})`,
@@ -348,6 +167,8 @@ async function main() {
       return;
     }
     if (subcommand === 'init' || subcommand === 'doctor') {
+      const { PromptCancelledError, PromptEofError, runDoctorCli, runInitCli } =
+        await loadLazy('./cli/index.js', () => import('./cli/index.ts'));
       try {
         const exitCode =
           subcommand === 'init'
@@ -391,6 +212,38 @@ async function main() {
       );
     }
 
+    const { loadFeatureModules, resolveNeededToolsets } = await loadLazy(
+      './features/toolset-loader.js',
+      () => import('./features/toolset-loader.ts'),
+    );
+    const neededToolsets = resolveNeededToolsets({
+      toolsets: config.toolsets,
+      enabledTools: config.enabledTools,
+    });
+
+    const [
+      featureModules,
+      { createAzureDevOpsServerFromModules },
+      { EventEngine },
+    ] = await Promise.all([
+      loadFeatureModules(neededToolsets),
+      loadLazy('./server-core.js', () => import('./server-core.ts')),
+      loadLazy(
+        './shared/events/event-engine.js',
+        () => import('./shared/events/event-engine.ts'),
+      ),
+    ]);
+
+    const createServer = (
+      serverConfig: AzureDevOpsConfig,
+      sessionDeps?: Parameters<typeof createAzureDevOpsServerFromModules>[2],
+    ) =>
+      createAzureDevOpsServerFromModules(
+        serverConfig,
+        featureModules,
+        sessionDeps,
+      );
+
     const eventEngine = new EventEngine({
       bufferSize: runtime.eventBufferSize,
       pollIntervalMs: runtime.eventPollIntervalMs,
@@ -402,7 +255,7 @@ async function main() {
         config,
         runtime.allowPerRequestPat,
       );
-      const probeServer = createAzureDevOpsServer(probeConfig, {
+      const probeServer = createServer(probeConfig, {
         eventEngine,
         sessionId: 'startup-validation-probe',
       });
@@ -412,6 +265,24 @@ async function main() {
         config,
         runtime.allowPerRequestPat,
       );
+
+      const [
+        { startStreamableHttpServer },
+        { createHttpServerFactory, createHttpWebhookHandler },
+        entraOboModule,
+      ] = await Promise.all([
+        loadLazy('./transport/http.js', () => import('./transport/http.ts')),
+        loadLazy(
+          './transport/http-server-factory.js',
+          () => import('./transport/http-server-factory.ts'),
+        ),
+        entraObo
+          ? loadLazy(
+              './shared/auth/entra-obo.js',
+              () => import('./shared/auth/entra-obo.ts'),
+            )
+          : Promise.resolve(null),
+      ]);
 
       const started = await startStreamableHttpServer({
         host: runtime.host,
@@ -434,13 +305,19 @@ async function main() {
         allowUnauthenticated: runtime.allowUnauthenticated,
         webhookSecret: runtime.webhookSecret,
         version: VERSION,
-        createServer: createHttpServerFactory(config, runtime, eventEngine),
-        ...(entraObo
+        createServer: createHttpServerFactory(
+          config,
+          runtime,
+          eventEngine,
+          createServer,
+        ),
+        ...(entraObo && entraOboModule
           ? {
-              authenticateRequest: createEntraRequestAuthenticator(
-                resolveEntraOboOptions(),
-                config.organizationUrl,
-              ),
+              authenticateRequest:
+                entraOboModule.createEntraRequestAuthenticator(
+                  entraOboModule.resolveEntraOboOptions(),
+                  config.organizationUrl,
+                ),
             }
           : {}),
         onWebhookRequest:
@@ -478,7 +355,11 @@ async function main() {
       return;
     }
 
-    const server = createAzureDevOpsServer(config, {
+    const { StdioServerTransport } = await loadLazy(
+      '@modelcontextprotocol/sdk/server/stdio.js',
+      () => import('@modelcontextprotocol/sdk/server/stdio.js'),
+    );
+    const server = createServer(config, {
       eventEngine,
       sessionId: 'stdio-session',
     });

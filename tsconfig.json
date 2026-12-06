@@ -11,7 +11,8 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "outDir": "dist",
-    "sourceMap": true,
+    "sourceMap": false,
+    "removeComments": true,
     "declaration": true,
     "strictNullChecks": true,
     "noImplicitAny": true,
@@ -30,6 +31,7 @@
     "**/*.spec.int.ts",
     "**/*.spec.e2e.ts",
     "**/__test__/**",
-    "src/shared/test/**"
+    "src/shared/test/**",
+    "src/shared/pure-core-manifest.ts"
   ]
 }

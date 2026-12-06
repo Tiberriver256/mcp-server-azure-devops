@@ -15,7 +15,17 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import type { WebApi } from 'azure-devops-node-api';
 import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
-import { createAzureDevOpsServer, getToolRegistry } from './server.ts';
+import {
+  createAzureDevOpsServer,
+  getRegisteredToolRegistry,
+  getToolRegistry,
+} from './server.ts';
+import {
+  KNOWN_TOOLS_BY_TOOLSET,
+  loadFeatureModules,
+  resolveNeededToolsets,
+} from './features/toolset-loader.ts';
+import { createAzureDevOpsServerFromModules } from './server-core.ts';
 import { AuthenticationMethod } from './shared/auth/index.ts';
 import { AzureDevOpsValidationError } from './shared/errors/index.ts';
 import { TOOLSET_NAMES } from './shared/config/index.ts';
@@ -58,6 +68,57 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
       }
     }
     assert.strictEqual(total, 77);
+  });
+
+  void it('keeps KNOWN_TOOLS_BY_TOOLSET in exact parity with getRegisteredToolRegistry', () => {
+    const registered = getRegisteredToolRegistry();
+    for (const toolset of TOOLSET_NAMES) {
+      assert.deepStrictEqual(
+        KNOWN_TOOLS_BY_TOOLSET[toolset],
+        registered[toolset].map((t) => t.name),
+      );
+    }
+  });
+
+  void it('loads only needed toolsets while preserving disabled-tool error semantics', async () => {
+    const needed = resolveNeededToolsets({ toolsets: ['pr-review'] });
+    assert.deepStrictEqual(needed, [
+      'users',
+      'projects',
+      'repositories',
+      'pull-requests',
+    ]);
+    const modules = await loadFeatureModules(needed);
+    const server = createAzureDevOpsServerFromModules(
+      { ...baseConfig, toolsets: ['pr-review'] },
+      modules,
+    );
+    const callHandler = getHandler(
+      server,
+      CallToolRequestSchema.shape.method.value,
+    );
+    const disabledResult = (await callHandler(
+      {
+        method: 'tools/call',
+        params: { name: 'get_work_item', arguments: {} },
+      },
+      {},
+    )) as { content: Array<{ text: string }>; isError?: boolean };
+    assert.strictEqual(disabledResult.isError, true);
+    assert.match(
+      disabledResult.content[0]?.text ?? '',
+      /disabled by server configuration/i,
+    );
+
+    const unknownResult = (await callHandler(
+      {
+        method: 'tools/call',
+        params: { name: 'totally_nonexistent_tool', arguments: {} },
+      },
+      {},
+    )) as { content: Array<{ text: string }>; isError?: boolean };
+    assert.strictEqual(unknownResult.isError, true);
+    assert.match(unknownResult.content[0]?.text ?? '', /Unknown tool/i);
   });
 
   void it('filters ListTools by toolsets and disabledTools and emits spec-compliant MCP tools', async () => {

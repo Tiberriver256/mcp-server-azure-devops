@@ -1,4 +1,4 @@
-import { AzureDevOpsValidationError } from '../errors/index.ts';
+import { AzureDevOpsValidationError } from '../errors/azure-devops-errors.ts';
 import { logWarn } from '../logging.ts';
 
 export const TOOLSET_NAMES = [
@@ -319,7 +319,32 @@ export function expandToolsetNames(raw: string): ToolsetName[] | 'all' {
 }
 
 /**
- * Resolve the active tool catalog from the full toolset registry and filter options.
+ * Resolve requested toolset names/presets into canonical ordered ToolsetName[].
+ * Defaults to all toolsets when omitted or when 'all' is included.
+ */
+export function resolveSelectedToolsets(
+  toolsets?: readonly string[],
+): ToolsetName[] {
+  if (!toolsets || toolsets.length === 0) {
+    return [...TOOLSET_NAMES];
+  }
+  const expanded = toolsets.map(expandToolsetNames);
+  if (expanded.includes('all')) {
+    return [...TOOLSET_NAMES];
+  }
+  const selectedSet = new Set<ToolsetName>();
+  for (const entry of expanded) {
+    if (entry !== 'all') {
+      for (const name of entry) {
+        selectedSet.add(name);
+      }
+    }
+  }
+  return TOOLSET_NAMES.filter((name) => selectedSet.has(name));
+}
+
+/**
+ * Resolve the active tool catalog from the toolset registry and filter options.
  *
  * Evaluation order:
  * 1. Toolsets filter (`toolsets`, defaults to all toolsets when omitted or includes 'all';
@@ -329,35 +354,33 @@ export function expandToolsetNames(raw: string): ToolsetName[] | 'all' {
  * 4. Read-only mode (`readOnly: true`, fail-closed: only tools with `readOnly === true` remain)
  */
 export function resolveEnabledTools<T extends ToolLike>(
-  registry: Record<ToolsetName, readonly T[]>,
+  registry: Partial<Record<ToolsetName, readonly T[]>>,
   options: ToolFilterOptions = {},
+  allKnownToolNames?: ReadonlySet<string>,
 ): ResolvedToolCatalog<T> {
-  const allTools: T[] = [];
-  for (const toolset of TOOLSET_NAMES) {
-    allTools.push(...registry[toolset]);
-  }
-  const allToolNames = new Set(allTools.map((t) => t.name));
-
-  // 1. Toolsets selection (expand presets & preserve canonical TOOLSET_NAMES ordering)
-  let selectedToolsets: ToolsetName[] = [...TOOLSET_NAMES];
-  if (options.toolsets && options.toolsets.length > 0) {
-    const expanded = options.toolsets.map(expandToolsetNames);
-    if (!expanded.includes('all')) {
-      const selectedSet = new Set<ToolsetName>();
-      for (const entry of expanded) {
-        if (entry !== 'all') {
-          for (const name of entry) {
-            selectedSet.add(name);
-          }
+  const allToolNames = allKnownToolNames
+    ? new Set<string>(allKnownToolNames)
+    : new Set<string>();
+  if (!allKnownToolNames) {
+    for (const toolset of TOOLSET_NAMES) {
+      const tools = registry[toolset];
+      if (tools) {
+        for (const tool of tools) {
+          allToolNames.add(tool.name);
         }
       }
-      selectedToolsets = TOOLSET_NAMES.filter((name) => selectedSet.has(name));
     }
   }
 
+  // 1. Toolsets selection (expand presets & preserve canonical TOOLSET_NAMES ordering)
+  const selectedToolsets = resolveSelectedToolsets(options.toolsets);
+
   let candidateTools: T[] = [];
   for (const toolset of selectedToolsets) {
-    candidateTools.push(...registry[toolset]);
+    const tools = registry[toolset];
+    if (tools) {
+      candidateTools.push(...tools);
+    }
   }
 
   // 2. Explicit allowlist

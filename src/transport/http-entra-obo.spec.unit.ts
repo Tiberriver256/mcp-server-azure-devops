@@ -7,7 +7,9 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { ENTRA_OBO_DISABLED_TOOLS, createHttpServerFactory } from '../index.ts';
+import { ENTRA_OBO_DISABLED_TOOLS } from '../index.ts';
+import { createAzureDevOpsServer } from '../server.ts';
+import { createHttpServerFactory } from './http-server-factory.ts';
 import { AuthenticationMethod } from '../shared/auth/index.ts';
 import type {
   AuthProvider,
@@ -344,6 +346,7 @@ void describe('createHttpServerFactory with an entra-obo caller', () => {
         eventPollIntervalMs: 60_000,
       },
       shared,
+      createAzureDevOpsServer,
     );
     const { server, cleanup } = factory({
       disabledTools: [],
