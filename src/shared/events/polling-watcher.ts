@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
+import {
+  buildAreaCacheKey,
+  buildAreaOptionsUrl,
+  createBoundedAsyncCache,
+  parseOptionsCatalog,
+  resolveVersionFromCatalog,
+} from '../api-version.ts';
+import type { ApiResourceLocationLike } from '../api-version.ts';
 import { AzureDevOpsRateLimitError } from '../errors/index.ts';
-import type { HttpMethod } from '../http/http-client.ts';
 import { logDebug } from '../logging.ts';
 import type { ToolContext } from '../session/azure-devops-session.ts';
 import { truncateEventText } from './catalog.ts';
@@ -12,11 +19,6 @@ export const DEFAULT_POLL_INTERVAL_MS = 30_000;
 const MAX_BACKOFF_MS = 300_000; // 5 minutes
 const OPTIONS_TIMEOUT_MS = 10_000;
 const OPTIONS_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB bounded OPTIONS catalog
-const MAX_AREA_CACHE_ENTRIES = 64;
-
-// HttpClient.request forwards `method` directly to fetch(), supporting OPTIONS even though HttpMethod omits it.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-const HTTP_OPTIONS_METHOD = 'OPTIONS' as unknown as HttpMethod;
 
 export type WatchableEventResourceUri = Exclude<
   ParsedEventResourceUri,
@@ -52,174 +54,23 @@ const POLLING_AREA_TARGETS: Record<
   },
 };
 
-interface ApiResourceLocationLike {
-  readonly id?: string;
-  readonly area?: string;
-  readonly resourceName?: string;
-  readonly resourceVersion?: number;
-  readonly minVersion?: string;
-  readonly maxVersion?: string;
-  readonly releasedVersion?: string;
-}
-
-interface ParsedApiVersion {
-  readonly major: number;
-  readonly minor: number;
-  readonly isPreview: boolean;
-  readonly previewNum?: number;
-}
-
-const areaLocationsCache = new Map<
+const areaLocationsCache = createBoundedAsyncCache<Map<
   string,
-  Promise<Map<string, ApiResourceLocationLike> | null>
->();
-
-function parseApiVersion(raw: string): ParsedApiVersion | null {
-  const match = /^(\d+)\.(\d+)(?:-preview(?:\.(\d+))?)?$/i.exec(raw.trim());
-  if (!match) {
-    return null;
-  }
-  const major = Number.parseInt(match[1], 10);
-  const minor = Number.parseInt(match[2], 10);
-  if (!Number.isFinite(major) || !Number.isFinite(minor)) {
-    return null;
-  }
-  const isPreview = /-preview/i.test(raw);
-  const previewNum = match[3] ? Number.parseInt(match[3], 10) : undefined;
-  return { major, minor, isPreview, previewNum };
-}
-
-function compareApiVersions(
-  a: { readonly major: number; readonly minor: number },
-  b: { readonly major: number; readonly minor: number },
-): number {
-  return a.major !== b.major ? a.major - b.major : a.minor - b.minor;
-}
-
-function negotiateVersionFromLocation(
-  location: ApiResourceLocationLike,
-  requestedVersion: string,
-): string {
-  const max = parseApiVersion(location.maxVersion ?? '');
-  if (!max) {
-    return requestedVersion;
-  }
-
-  const rawReleased = location.releasedVersion?.trim();
-  const released =
-    rawReleased && rawReleased !== '0.0' ? parseApiVersion(rawReleased) : null;
-  const min = location.minVersion ? parseApiVersion(location.minVersion) : null;
-  const rv =
-    typeof location.resourceVersion === 'number' &&
-    Number.isInteger(location.resourceVersion) &&
-    location.resourceVersion > 0
-      ? location.resourceVersion
-      : 1;
-
-  const latestVersion = (): string =>
-    released && compareApiVersions(released, max) >= 0
-      ? `${released.major}.${released.minor}`
-      : `${max.major}.${max.minor}-preview.${rv}`;
-
-  const req = parseApiVersion(requestedVersion);
-  if (!req) {
-    return latestVersion();
-  }
-
-  if (min && compareApiVersions(req, min) < 0) {
-    if (!req.isPreview && released !== null) {
-      return `${released.major}.${released.minor}`;
-    }
-    return latestVersion();
-  }
-
-  if (!req.isPreview) {
-    if (released !== null) {
-      const target = compareApiVersions(req, released) <= 0 ? req : released;
-      return `${target.major}.${target.minor}`;
-    }
-    const target = compareApiVersions(req, max) <= 0 ? req : max;
-    return `${target.major}.${target.minor}-preview.${rv}`;
-  }
-
-  if (compareApiVersions(req, max) <= 0) {
-    const num =
-      req.previewNum !== undefined &&
-      req.previewNum >= 1 &&
-      req.previewNum <= rv
-        ? req.previewNum
-        : rv;
-    return `${req.major}.${req.minor}-preview.${num}`;
-  }
-
-  return latestVersion();
-}
-
-function toApiResourceLocation(item: unknown): ApiResourceLocationLike | null {
-  if (!isRecord(item)) {
-    return null;
-  }
-  return {
-    id: asString(item.id),
-    area: asString(item.area),
-    resourceName: asString(item.resourceName),
-    resourceVersion: asNumber(item.resourceVersion),
-    minVersion: asString(item.minVersion),
-    maxVersion: asString(item.maxVersion),
-    releasedVersion: asString(item.releasedVersion),
-  };
-}
-
-function parseOptionsCatalog(
-  payload: unknown,
-): Map<string, ApiResourceLocationLike> | null {
-  if (!isRecord(payload) || !Array.isArray(payload.value)) {
-    return null;
-  }
-  const locations = new Map<string, ApiResourceLocationLike>();
-  let syntheticIdx = 0;
-  for (const item of payload.value) {
-    const loc = toApiResourceLocation(item);
-    if (!loc) {
-      continue;
-    }
-    const key =
-      loc.id?.trim().toLowerCase() ??
-      (loc.resourceName
-        ? `name:${loc.resourceName.trim().toLowerCase()}`
-        : `idx:${syntheticIdx++}`);
-    locations.set(key, loc);
-  }
-  return locations.size > 0 ? locations : null;
-}
+  ApiResourceLocationLike
+> | null>();
 
 async function fetchAreaLocations(
   ctx: ToolContext,
   coreBaseUrl: string,
   area: PollingArea,
 ): Promise<Map<string, ApiResourceLocationLike> | null> {
-  const normalizedBase = coreBaseUrl.replace(/\/+$/, '');
-  const cacheKey = `${normalizedBase.toLowerCase()}|${area}`;
-  const existing = areaLocationsCache.get(cacheKey);
-  if (existing) {
-    return await existing;
-  }
+  const cacheKey = buildAreaCacheKey(coreBaseUrl, area);
+  const optionsUrl = buildAreaOptionsUrl(coreBaseUrl, area);
 
-  if (areaLocationsCache.size >= MAX_AREA_CACHE_ENTRIES) {
-    const oldestKey = areaLocationsCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      areaLocationsCache.delete(oldestKey);
-    }
-  }
-
-  const optionsUrl = `${normalizedBase}/_apis/${encodeURIComponent(area)}`;
-  const pending = (async (): Promise<Map<
-    string,
-    ApiResourceLocationLike
-  > | null> => {
+  return await areaLocationsCache.getOrLoad(cacheKey, async () => {
     try {
       const response = await ctx.requestAzureDevOps<unknown>({
-        method: HTTP_OPTIONS_METHOD,
+        method: 'OPTIONS',
         url: optionsUrl,
         headers: { Accept: 'application/json' },
         timeoutMs: OPTIONS_TIMEOUT_MS,
@@ -227,23 +78,16 @@ async function fetchAreaLocations(
         context: `negotiate ${area} api-version`,
       });
       if (response.status !== 200) {
-        areaLocationsCache.delete(cacheKey);
         return null;
       }
-      const catalog = parseOptionsCatalog(response.data);
-      if (catalog === null) {
-        areaLocationsCache.delete(cacheKey);
-        return null;
-      }
-      return catalog;
+      return parseOptionsCatalog(response.data, {
+        allowEmpty: false,
+        includeUnkeyedEntries: true,
+      });
     } catch {
-      areaLocationsCache.delete(cacheKey);
       return null;
     }
-  })();
-
-  areaLocationsCache.set(cacheKey, pending);
-  return await pending;
+  });
 }
 
 async function negotiatePollingApiVersion(
@@ -253,34 +97,13 @@ async function negotiatePollingApiVersion(
 ): Promise<string> {
   const fallback = ctx.config.apiVersion;
   const locations = await fetchAreaLocations(ctx, coreBaseUrl, target.area);
-  if (!locations) {
-    return fallback;
-  }
-
-  let location = locations.get(target.locationId.toLowerCase());
-  if (!location) {
-    const lowerName = target.resourceName.toLowerCase();
-    for (const entry of locations.values()) {
-      if (entry.resourceName?.toLowerCase() === lowerName) {
-        location = entry;
-        break;
-      }
-    }
-  }
-  if (!location) {
-    for (const entry of locations.values()) {
-      if (entry.maxVersion && parseApiVersion(entry.maxVersion)) {
-        location = entry;
-        break;
-      }
-    }
-  }
-
-  if (!location) {
-    return fallback;
-  }
-
-  return negotiateVersionFromLocation(location, fallback);
+  return resolveVersionFromCatalog(
+    locations,
+    target.locationId,
+    target.resourceName,
+    fallback,
+    { fallbackToFirstVersioned: true },
+  ).apiVersion;
 }
 
 /**

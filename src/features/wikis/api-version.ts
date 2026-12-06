@@ -1,5 +1,17 @@
+import {
+  buildAreaCacheKey,
+  buildAreaOptionsUrl,
+  createBoundedAsyncCache,
+  negotiateVersionFromLocation,
+  parseOptionsCatalog,
+  resolveVersionFromCatalog,
+} from '../../shared/api-version.ts';
+import type { ApiResourceLocationLike } from '../../shared/api-version.ts';
 import { AzureDevOpsValidationError } from '../../shared/errors/index.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
+
+export type WikiApiResourceLocation = ApiResourceLocationLike;
+export const negotiateWikiVersionFromLocation = negotiateVersionFromLocation;
 
 export const CORE_AREA = 'core';
 export const CORE_PROJECTS_LOCATION_ID = '603fe2ac-9723-48b9-88ad-09305aa6c6e1';
@@ -14,185 +26,23 @@ export const WIKI_PAGES_BATCH_UNSUPPORTED_MESSAGE =
   'Listing wiki pages (wiki/pagesbatch) is not available on this server (Azure DevOps Server 2019 / API version 5.0 does not support _apis/wiki/.../pagesbatch). It requires Azure DevOps Server 2020 (API version 6.0-preview.1) or later, or Azure DevOps Services.';
 
 const OPTIONS_TIMEOUT_MS = 10_000;
-const MAX_CACHE_ENTRIES = 64;
 
-export interface WikiApiResourceLocation {
-  readonly id?: string;
-  readonly area?: string;
-  readonly resourceName?: string;
-  readonly routeTemplate?: string;
-  readonly resourceVersion?: number;
-  readonly minVersion?: string;
-  readonly maxVersion?: string;
-  readonly releasedVersion?: string;
-}
-
-interface ParsedApiVersion {
-  readonly major: number;
-  readonly minor: number;
-  readonly isPreview: boolean;
-  readonly previewNum?: number;
-}
-
-const wikiAreaCache = new Map<
+const wikiAreaCache = createBoundedAsyncCache<Map<
   string,
-  Promise<Map<string, WikiApiResourceLocation> | null>
->();
-
-function parseApiVersion(raw: string): ParsedApiVersion | null {
-  const match = /^(\d+)\.(\d+)(?:-preview(?:\.(\d+))?)?$/i.exec(raw.trim());
-  if (!match) {
-    return null;
-  }
-  const major = Number.parseInt(match[1], 10);
-  const minor = Number.parseInt(match[2], 10);
-  if (!Number.isFinite(major) || !Number.isFinite(minor)) {
-    return null;
-  }
-  const isPreview = /-preview/i.test(raw);
-  const previewNum = match[3] ? Number.parseInt(match[3], 10) : undefined;
-  return { major, minor, isPreview, previewNum };
-}
-
-function compareVersions(
-  a: { readonly major: number; readonly minor: number },
-  b: { readonly major: number; readonly minor: number },
-): number {
-  return a.major !== b.major ? a.major - b.major : a.minor - b.minor;
-}
-
-export function negotiateWikiVersionFromLocation(
-  location: WikiApiResourceLocation,
-  requestedVersion: string,
-): string {
-  const max = parseApiVersion(location.maxVersion ?? '');
-  if (!max) {
-    return requestedVersion;
-  }
-
-  const rawReleased = location.releasedVersion?.trim();
-  const released =
-    rawReleased && rawReleased !== '0.0' ? parseApiVersion(rawReleased) : null;
-  const min = location.minVersion ? parseApiVersion(location.minVersion) : null;
-  const rv =
-    typeof location.resourceVersion === 'number' &&
-    Number.isInteger(location.resourceVersion) &&
-    location.resourceVersion > 0
-      ? location.resourceVersion
-      : 1;
-
-  const latestVersion = (): string =>
-    released && compareVersions(released, max) >= 0
-      ? `${released.major}.${released.minor}`
-      : `${max.major}.${max.minor}-preview.${rv}`;
-
-  const req = parseApiVersion(requestedVersion);
-  if (!req) {
-    return latestVersion();
-  }
-
-  if (min && compareVersions(req, min) < 0) {
-    if (!req.isPreview && released !== null) {
-      return `${released.major}.${released.minor}`;
-    }
-    return latestVersion();
-  }
-
-  if (!req.isPreview) {
-    if (released !== null) {
-      const target = compareVersions(req, released) <= 0 ? req : released;
-      return `${target.major}.${target.minor}`;
-    }
-    const target = compareVersions(req, max) <= 0 ? req : max;
-    return `${target.major}.${target.minor}-preview.${rv}`;
-  }
-
-  if (compareVersions(req, max) <= 0) {
-    const num =
-      req.previewNum !== undefined &&
-      req.previewNum >= 1 &&
-      req.previewNum <= rv
-        ? req.previewNum
-        : rv;
-    return `${req.major}.${req.minor}-preview.${num}`;
-  }
-
-  return latestVersion();
-}
-
-function toWikiResourceLocation(item: unknown): WikiApiResourceLocation | null {
-  if (typeof item !== 'object' || item === null || Array.isArray(item)) {
-    return null;
-  }
-  const rec = Object.fromEntries(Object.entries(item));
-  return {
-    id: typeof rec.id === 'string' ? rec.id : undefined,
-    area: typeof rec.area === 'string' ? rec.area : undefined,
-    resourceName:
-      typeof rec.resourceName === 'string' ? rec.resourceName : undefined,
-    routeTemplate:
-      typeof rec.routeTemplate === 'string' ? rec.routeTemplate : undefined,
-    resourceVersion:
-      typeof rec.resourceVersion === 'number' ? rec.resourceVersion : undefined,
-    minVersion: typeof rec.minVersion === 'string' ? rec.minVersion : undefined,
-    maxVersion: typeof rec.maxVersion === 'string' ? rec.maxVersion : undefined,
-    releasedVersion:
-      typeof rec.releasedVersion === 'string' ? rec.releasedVersion : undefined,
-  };
-}
-
-function parseOptionsLocations(
-  payload: unknown,
-): Map<string, WikiApiResourceLocation> | null {
-  if (
-    typeof payload !== 'object' ||
-    payload === null ||
-    Array.isArray(payload)
-  ) {
-    return null;
-  }
-  const value = 'value' in payload ? payload.value : undefined;
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  const map = new Map<string, WikiApiResourceLocation>();
-  for (const item of value) {
-    const loc = toWikiResourceLocation(item);
-    const id = loc?.id?.trim().toLowerCase();
-    if (loc && id && id.length > 0) {
-      map.set(id, loc);
-    }
-  }
-  return map;
-}
+  WikiApiResourceLocation
+> | null>();
 
 async function fetchAreaLocations(
   session: ToolContext,
   baseUrl: string,
   area: string,
 ): Promise<Map<string, WikiApiResourceLocation> | null> {
-  const normalizedBase = baseUrl.replace(/\/+$/, '');
-  const normalizedArea = area.trim().toLowerCase();
-  const cacheKey = `${normalizedBase.toLowerCase()}|${normalizedArea}`;
-  const existing = wikiAreaCache.get(cacheKey);
-  if (existing) {
-    return await existing;
-  }
+  const cacheKey = buildAreaCacheKey(baseUrl, area);
+  const optionsUrl = buildAreaOptionsUrl(baseUrl, area);
 
-  if (wikiAreaCache.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = wikiAreaCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      wikiAreaCache.delete(oldestKey);
-    }
-  }
-
-  const pending = (async (): Promise<Map<
-    string,
-    WikiApiResourceLocation
-  > | null> => {
+  return await wikiAreaCache.getOrLoad(cacheKey, async () => {
     try {
       const authHeader = await session.getAuthHeader();
-      const optionsUrl = `${normalizedBase}/_apis/${encodeURIComponent(normalizedArea)}`;
       const response = await globalThis.fetch(optionsUrl, {
         method: 'OPTIONS',
         headers: {
@@ -207,25 +57,15 @@ async function fetchAreaLocations(
       ).toLowerCase();
       if (response.status !== 200 || contentType.includes('text/html')) {
         await response.body?.cancel().catch(() => undefined);
-        wikiAreaCache.delete(cacheKey);
         return null;
       }
 
       const payload: unknown = await response.json();
-      const locations = parseOptionsLocations(payload);
-      if (locations === null) {
-        wikiAreaCache.delete(cacheKey);
-        return null;
-      }
-      return locations;
+      return parseOptionsCatalog(payload);
     } catch {
-      wikiAreaCache.delete(cacheKey);
       return null;
     }
-  })();
-
-  wikiAreaCache.set(cacheKey, pending);
-  return await pending;
+  });
 }
 
 export interface NegotiateWikiApiVersionOptions {
@@ -250,29 +90,19 @@ export async function negotiateWikiApiVersion(
 ): Promise<string> {
   const fallback = session.config.apiVersion;
   const locations = await fetchAreaLocations(session, baseUrl, options.area);
-  if (locations === null) {
-    return fallback;
+  const resolved = resolveVersionFromCatalog(
+    locations,
+    options.locationId,
+    options.resourceName,
+    fallback,
+  );
+  if (
+    resolved.status === 'missing-location' &&
+    options.missingLocationErrorMessage
+  ) {
+    throw new AzureDevOpsValidationError(options.missingLocationErrorMessage);
   }
-
-  let location = locations.get(options.locationId.toLowerCase());
-  if (!location) {
-    const lowerName = options.resourceName.toLowerCase();
-    for (const entry of locations.values()) {
-      if (entry.resourceName?.toLowerCase() === lowerName) {
-        location = entry;
-        break;
-      }
-    }
-  }
-
-  if (!location) {
-    if (options.missingLocationErrorMessage) {
-      throw new AzureDevOpsValidationError(options.missingLocationErrorMessage);
-    }
-    return fallback;
-  }
-
-  return negotiateWikiVersionFromLocation(location, fallback);
+  return resolved.apiVersion;
 }
 
 export function clearWikiApiVersionCache(): void {

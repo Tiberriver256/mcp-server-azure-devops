@@ -59,6 +59,119 @@ export interface WikiClientOptions {
   projectId?: string;
 }
 
+export function buildGetProjectRequest(params: {
+  readonly baseUrl: string;
+  readonly projectNameOrId: string;
+  readonly apiVersion: string;
+}) {
+  return {
+    method: 'GET' as const,
+    url: `${params.baseUrl}/_apis/projects/${encodeURIComponent(params.projectNameOrId)}`,
+    query: { 'api-version': params.apiVersion },
+    headers: { 'Content-Type': 'application/json' },
+  };
+}
+
+export function buildCreateWikiRequest(params: {
+  readonly baseUrl: string;
+  readonly project: string;
+  readonly actualProjectId: string;
+  readonly apiVersion: string;
+  readonly params: WikiCreateParameters;
+}) {
+  return {
+    method: 'POST' as const,
+    url: `${params.baseUrl}/${encodeURIComponent(params.project)}/_apis/wiki/wikis`,
+    query: { 'api-version': params.apiVersion },
+    body: {
+      name: params.params.name,
+      type: params.params.type,
+      projectId: params.actualProjectId,
+      ...(params.params.type === 'codeWiki' && {
+        repositoryId: params.params.repositoryId,
+        mappedPath: params.params.mappedPath,
+        version: params.params.version,
+      }),
+    },
+  };
+}
+
+export function buildGetWikiPageRequest(params: {
+  readonly baseUrl: string;
+  readonly project: string;
+  readonly wikiId: string;
+  readonly pagePath: string;
+  readonly apiVersion: string;
+}) {
+  const normalizedPath = params.pagePath.startsWith('/')
+    ? params.pagePath
+    : `/${params.pagePath}`;
+  return {
+    method: 'GET' as const,
+    url: `${params.baseUrl}/${encodeURIComponent(params.project)}/_apis/wiki/wikis/${encodeURIComponent(params.wikiId)}/pages`,
+    query: {
+      'api-version': params.apiVersion,
+      path: normalizedPath,
+    },
+    headers: {
+      Accept: 'text/plain',
+    },
+  };
+}
+
+export function buildUpdateWikiPageRequest(params: {
+  readonly baseUrl: string;
+  readonly project: string;
+  readonly wikiId: string;
+  readonly pagePath: string;
+  readonly apiVersion: string;
+  readonly content: WikiPageContent;
+  readonly currentETag?: string;
+  readonly options?: PageUpdateOptions;
+}) {
+  const normalizedPath = params.pagePath.startsWith('/')
+    ? params.pagePath
+    : `/${params.pagePath}`;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (params.currentETag) {
+    headers['If-Match'] = `"${params.currentETag}"`;
+  }
+  return {
+    method: 'PUT' as const,
+    url: `${params.baseUrl}/${encodeURIComponent(params.project)}/_apis/wiki/wikis/${encodeURIComponent(params.wikiId)}/pages`,
+    query: {
+      'api-version': params.apiVersion,
+      path: normalizedPath,
+      comment: params.options?.comment,
+    },
+    headers,
+    body: { content: params.content.content },
+  };
+}
+
+export function buildListWikiPagesBatchRequest(params: {
+  readonly baseUrl: string;
+  readonly project: string;
+  readonly wikiId: string;
+  readonly apiVersion: string;
+  readonly continuationToken?: string;
+  readonly top?: number;
+}) {
+  return {
+    method: 'POST' as const,
+    url: `${params.baseUrl}/${encodeURIComponent(params.project)}/_apis/wiki/wikis/${encodeURIComponent(params.wikiId)}/pagesbatch`,
+    query: { 'api-version': params.apiVersion },
+    body: {
+      top: params.top ?? 100,
+      ...(params.continuationToken
+        ? { continuationToken: params.continuationToken }
+        : {}),
+    },
+  };
+}
+
 /**
  * Cohesive REST client for Azure DevOps Wiki endpoints, backed by ToolContext's
  * unified native-fetch HTTP transport and auth provider.
@@ -86,11 +199,13 @@ export class WikiClient {
         resourceName: 'projects',
       },
     );
+    const req = buildGetProjectRequest({
+      baseUrl: this.baseUrl,
+      projectNameOrId,
+      apiVersion,
+    });
     const response = await this.session.requestAzureDevOps<{ id: string }>({
-      method: 'GET',
-      url: `${this.baseUrl}/_apis/projects/${encodeURIComponent(projectNameOrId)}`,
-      query: { 'api-version': apiVersion },
-      headers: { 'Content-Type': 'application/json' },
+      ...req,
       context: `getting project details for '${projectNameOrId}'`,
     });
     return response.data.id;
@@ -111,23 +226,18 @@ export class WikiClient {
         resourceName: 'wikis',
       },
     );
+    const req = buildCreateWikiRequest({
+      baseUrl: this.baseUrl,
+      project,
+      actualProjectId,
+      apiVersion,
+      params,
+    });
 
     const response = await this.session.requestAzureDevOps<
       Record<string, unknown>
     >({
-      method: 'POST',
-      url: `${this.baseUrl}/${encodeURIComponent(project)}/_apis/wiki/wikis`,
-      query: { 'api-version': apiVersion },
-      body: {
-        name: params.name,
-        type: params.type,
-        projectId: actualProjectId,
-        ...(params.type === 'codeWiki' && {
-          repositoryId: params.repositoryId,
-          mappedPath: params.mappedPath,
-          version: params.version,
-        }),
-      },
+      ...req,
       context: `creating wiki '${params.name}' in project '${project}'`,
     });
 
@@ -150,17 +260,16 @@ export class WikiClient {
         resourceName: 'pages',
       },
     );
+    const req = buildGetWikiPageRequest({
+      baseUrl: this.baseUrl,
+      project,
+      wikiId,
+      pagePath: normalizedPath,
+      apiVersion,
+    });
 
     const response = await this.session.requestAzureDevOps<string>({
-      method: 'GET',
-      url: `${this.baseUrl}/${encodeURIComponent(project)}/_apis/wiki/wikis/${encodeURIComponent(wikiId)}/pages`,
-      query: {
-        'api-version': apiVersion,
-        path: normalizedPath,
-      },
-      headers: {
-        Accept: 'text/plain',
-      },
+      ...req,
       responseType: 'text',
       context: `getting wiki page '${normalizedPath}' in wiki '${wikiId}'`,
     });
@@ -192,13 +301,6 @@ export class WikiClient {
       }
     }
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (currentETag) {
-      headers['If-Match'] = `"${currentETag}"`;
-    }
-
     const apiVersion = await negotiateWikiApiVersion(
       this.session,
       this.baseUrl,
@@ -210,18 +312,20 @@ export class WikiClient {
     );
 
     // Pass normalizedPath raw: buildRequestUrl encodes query parameters once (avoids double-encoding)
+    const req = buildUpdateWikiPageRequest({
+      baseUrl: this.baseUrl,
+      project,
+      wikiId,
+      pagePath: normalizedPath,
+      apiVersion,
+      content,
+      currentETag,
+      options,
+    });
     const response = await this.session.requestAzureDevOps<
       Record<string, unknown>
     >({
-      method: 'PUT',
-      url: `${this.baseUrl}/${encodeURIComponent(project)}/_apis/wiki/wikis/${encodeURIComponent(wikiId)}/pages`,
-      query: {
-        'api-version': apiVersion,
-        path: normalizedPath,
-        comment: options?.comment,
-      },
-      headers,
-      body: { content: content.content },
+      ...req,
       context: `updating wiki page '${normalizedPath}' in wiki '${wikiId}'`,
     });
 
@@ -250,7 +354,6 @@ export class WikiClient {
         missingLocationErrorMessage: WIKI_PAGES_BATCH_UNSUPPORTED_MESSAGE,
       },
     );
-    const url = `${this.baseUrl}/${encodeURIComponent(project)}/_apis/wiki/wikis/${encodeURIComponent(wikiId)}/pagesbatch`;
 
     const allPages: WikiPageSummary[] = [];
     const seenTokens = new Set<string>();
@@ -263,15 +366,16 @@ export class WikiClient {
       }
       pageCount += 1;
 
+      const req = buildListWikiPagesBatchRequest({
+        baseUrl: this.baseUrl,
+        project,
+        wikiId,
+        apiVersion,
+        continuationToken,
+      });
       const response =
         await this.session.requestAzureDevOps<WikiPagesBatchResponse>({
-          method: 'POST',
-          url,
-          query: { 'api-version': apiVersion },
-          body: {
-            top: 100,
-            ...(continuationToken ? { continuationToken } : {}),
-          },
+          ...req,
           context: `listing wiki pages in wiki '${wikiId}'`,
         });
 
