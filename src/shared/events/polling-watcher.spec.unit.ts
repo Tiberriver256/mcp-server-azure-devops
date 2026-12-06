@@ -237,7 +237,7 @@ void describe('ResourcePollingWatcher — separate sub-endpoints & multi-org sco
     watcher.stop();
   });
 
-  void it('falls back to /_apis/git/pullrequests/{id}/threads & /statuses when repository.id is absent and tolerates sub-endpoint failures', async () => {
+  void it('skips nonexistent /_apis/git/pullrequests/{id}/threads & /statuses when repository.id is absent while still emitting PR updates', async () => {
     const scheduler = createFakeScheduler();
     const emitted: EventOccurrence[] = [];
     const requestedUrls: string[] = [];
@@ -248,12 +248,6 @@ void describe('ResourcePollingWatcher — separate sub-endpoints & multi-org sco
         throw new Error('OPTIONS skipped');
       }
       requestedUrls.push(url);
-      if (url.endsWith('/_apis/git/pullrequests/99/threads')) {
-        throw new Error('HTTP 403 Forbidden');
-      }
-      if (url.endsWith('/_apis/git/pullrequests/99/statuses')) {
-        return { value: [] };
-      }
       if (url.endsWith('/_apis/git/pullrequests/99')) {
         return {
           pullRequestId: 99,
@@ -289,15 +283,13 @@ void describe('ResourcePollingWatcher — separate sub-endpoints & multi-org sco
     assert.equal(emitted.length, 1);
     assert.equal(emitted[0].name, 'ado.pull_request.updated');
     assert.equal(emitted[0].data.title, 'Updated PR title');
-    assert.ok(
-      requestedUrls.some((u) =>
-        u.endsWith('/_apis/git/pullrequests/99/threads'),
-      ),
+    assert.equal(
+      requestedUrls.some((u) => u.endsWith('/threads')),
+      false,
     );
-    assert.ok(
-      requestedUrls.some((u) =>
-        u.endsWith('/_apis/git/pullrequests/99/statuses'),
-      ),
+    assert.equal(
+      requestedUrls.some((u) => u.endsWith('/statuses')),
+      false,
     );
 
     watcher.stop();

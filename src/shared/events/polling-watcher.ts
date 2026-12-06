@@ -63,6 +63,7 @@ async function fetchAreaLocations(
   ctx: ToolContext,
   coreBaseUrl: string,
   area: PollingArea,
+  signal?: AbortSignal,
 ): Promise<Map<string, ApiResourceLocationLike> | null> {
   const cacheKey = buildAreaCacheKey(coreBaseUrl, area);
   const optionsUrl = buildAreaOptionsUrl(coreBaseUrl, area);
@@ -75,6 +76,7 @@ async function fetchAreaLocations(
         headers: { Accept: 'application/json' },
         timeoutMs: OPTIONS_TIMEOUT_MS,
         maxResponseBytes: OPTIONS_MAX_RESPONSE_BYTES,
+        signal,
         context: `negotiate ${area} api-version`,
       });
       if (response.status !== 200) {
@@ -84,7 +86,10 @@ async function fetchAreaLocations(
         allowEmpty: false,
         includeUnkeyedEntries: true,
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof AzureDevOpsRateLimitError) {
+        throw error;
+      }
       return null;
     }
   });
@@ -94,9 +99,15 @@ async function negotiatePollingApiVersion(
   ctx: ToolContext,
   coreBaseUrl: string,
   target: PollingAreaTarget,
+  signal?: AbortSignal,
 ): Promise<string> {
   const fallback = ctx.config.apiVersion;
-  const locations = await fetchAreaLocations(ctx, coreBaseUrl, target.area);
+  const locations = await fetchAreaLocations(
+    ctx,
+    coreBaseUrl,
+    target.area,
+    signal,
+  );
   return resolveVersionFromCatalog(
     locations,
     target.locationId,
@@ -431,8 +442,12 @@ export class ResourcePollingWatcher {
 
   private timer: ReturnType<typeof setTimeout> | null = null;
   private baseline: ResourceSnapshot | null = null;
+  private readonly abortController = new AbortController();
   private stopped = false;
   private inFlight = false;
+  private prThreadsHydrated = false;
+  private prStatusesHydrated = false;
+  private pipelineTimelineHydrated = false;
 
   constructor(options: PollingWatcherOptions) {
     this.parsedUri = options.parsedUri;
@@ -461,10 +476,11 @@ export class ResourcePollingWatcher {
   }
 
   /**
-   * Immediately cancel timers and prevent any further callbacks or polls.
+   * Immediately cancel timers, abort in-flight HTTP requests, and prevent any further callbacks or polls.
    */
   stop(): void {
     this.stopped = true;
+    this.abortController.abort();
     if (this.timer !== null) {
       this.clearScheduledTimeout(this.timer);
       this.timer = null;
@@ -482,7 +498,10 @@ export class ResourcePollingWatcher {
     if (this.timer !== null) {
       this.clearScheduledTimeout(this.timer);
     }
-    const safeDelay = Math.max(this.baseIntervalMs, delayMs);
+    const finiteDelay = Number.isFinite(delayMs)
+      ? delayMs
+      : this.baseIntervalMs;
+    const safeDelay = Math.max(this.baseIntervalMs, finiteDelay);
     const id = this.scheduleTimeout(() => {
       this.timer = null;
       void this.tick();
@@ -515,11 +534,15 @@ export class ResourcePollingWatcher {
         this.ctx,
         baseUrls.coreBaseUrl,
         POLLING_AREA_TARGETS[this.parsedUri.kind],
+        this.abortController.signal,
       );
       if (this.stopped) {
         return this.baseIntervalMs;
       }
 
+      const prevThreadsHydrated = this.prThreadsHydrated;
+      const prevStatusesHydrated = this.prStatusesHydrated;
+      const prevTimelineHydrated = this.pipelineTimelineHydrated;
       const snapshot = await this.fetchSnapshot(
         baseUrls.coreBaseUrl,
         apiVersion,
@@ -533,7 +556,11 @@ export class ResourcePollingWatcher {
         return this.baseIntervalMs;
       }
 
-      const events = this.diffSnapshots(this.baseline, snapshot);
+      const events = this.diffSnapshots(this.baseline, snapshot, {
+        threadsWereHydrated: prevThreadsHydrated,
+        statusesWereHydrated: prevStatusesHydrated,
+        timelineWasHydrated: prevTimelineHydrated,
+      });
       this.baseline = snapshot;
       for (const occurrence of events) {
         if (this.stopped) {
@@ -543,10 +570,17 @@ export class ResourcePollingWatcher {
       }
       return this.baseIntervalMs;
     } catch (error) {
+      if (this.stopped) {
+        return this.baseIntervalMs;
+      }
       if (error instanceof AzureDevOpsRateLimitError) {
+        const resetMs = error.resetAt.getTime();
+        const rawDelta = Number.isFinite(resetMs)
+          ? resetMs - this.now()
+          : MAX_BACKOFF_MS;
         const retryMs = Math.min(
           MAX_BACKOFF_MS,
-          Math.max(this.baseIntervalMs, error.resetAt.getTime() - this.now()),
+          Math.max(this.baseIntervalMs, rawDelta),
         );
         this.onRateLimit?.(retryMs);
         logDebug(
@@ -576,6 +610,7 @@ export class ResourcePollingWatcher {
           method: 'GET',
           url,
           query: { 'api-version': apiVersion },
+          signal: this.abortController.signal,
           context: `poll work item ${this.parsedUri.workItemId}`,
         });
         return extractWorkItemSnapshot(response.data);
@@ -587,6 +622,7 @@ export class ResourcePollingWatcher {
           method: 'GET',
           url,
           query: { 'api-version': apiVersion },
+          signal: this.abortController.signal,
           context: `poll pull request ${prId}`,
         });
         const prData = asRecord(response.data) ?? {};
@@ -594,16 +630,19 @@ export class ResourcePollingWatcher {
         const repoId = asString(repoRec?.id);
         const prSubresourceBase = repoId
           ? `${coreBaseUrl}/${encodedProject}/_apis/git/repositories/${encodeURIComponent(repoId)}/pullRequests/${prId}`
-          : `${coreBaseUrl}/${encodedProject}/_apis/git/pullrequests/${prId}`;
+          : undefined;
 
         let threads: unknown = prData.threads;
         let threadsFailed = false;
-        if (!Array.isArray(threads)) {
+        if (Array.isArray(threads)) {
+          this.prThreadsHydrated = true;
+        } else if (!this.stopped && prSubresourceBase) {
           try {
             const threadsRes = await this.ctx.requestAzureDevOps<unknown>({
               method: 'GET',
               url: `${prSubresourceBase}/threads`,
               query: { 'api-version': apiVersion },
+              signal: this.abortController.signal,
               context: `poll pull request ${prId} threads`,
             });
             const threadsRec = asRecord(threadsRes.data);
@@ -612,6 +651,7 @@ export class ResourcePollingWatcher {
             } else if (Array.isArray(threadsRes.data)) {
               threads = threadsRes.data;
             }
+            this.prThreadsHydrated = true;
           } catch (error) {
             if (error instanceof AzureDevOpsRateLimitError) {
               throw error;
@@ -625,12 +665,15 @@ export class ResourcePollingWatcher {
 
         let statuses: unknown = prData.statuses;
         let statusesFailed = false;
-        if (!Array.isArray(statuses)) {
+        if (Array.isArray(statuses)) {
+          this.prStatusesHydrated = true;
+        } else if (!this.stopped && prSubresourceBase) {
           try {
             const statusesRes = await this.ctx.requestAzureDevOps<unknown>({
               method: 'GET',
               url: `${prSubresourceBase}/statuses`,
               query: { 'api-version': apiVersion },
+              signal: this.abortController.signal,
               context: `poll pull request ${prId} statuses`,
             });
             const statusesRec = asRecord(statusesRes.data);
@@ -639,6 +682,7 @@ export class ResourcePollingWatcher {
             } else if (Array.isArray(statusesRes.data)) {
               statuses = statusesRes.data;
             }
+            this.prStatusesHydrated = true;
           } catch (error) {
             if (error instanceof AzureDevOpsRateLimitError) {
               throw error;
@@ -680,18 +724,22 @@ export class ResourcePollingWatcher {
           method: 'GET',
           url,
           query: { 'api-version': apiVersion },
+          signal: this.abortController.signal,
           context: `poll pipeline run ${runId}`,
         });
         const buildData = asRecord(response.data) ?? {};
 
         let stages: unknown = buildData.stages;
         let timelineFailed = false;
-        if (!Array.isArray(stages) && !isRecord(stages)) {
+        if (Array.isArray(stages) || isRecord(stages)) {
+          this.pipelineTimelineHydrated = true;
+        } else if (!this.stopped) {
           try {
             const timelineRes = await this.ctx.requestAzureDevOps<unknown>({
               method: 'GET',
               url: `${coreBaseUrl}/${encodedProject}/_apis/build/builds/${runId}/timeline`,
               query: { 'api-version': apiVersion },
+              signal: this.abortController.signal,
               context: `poll pipeline run ${runId} timeline`,
             });
             const timelineRec = asRecord(timelineRes.data);
@@ -715,6 +763,7 @@ export class ResourcePollingWatcher {
                   result: asString(rec.result),
                 };
               });
+            this.pipelineTimelineHydrated = true;
           } catch (error) {
             if (error instanceof AzureDevOpsRateLimitError) {
               throw error;
@@ -747,6 +796,11 @@ export class ResourcePollingWatcher {
   private diffSnapshots(
     previous: ResourceSnapshot,
     current: ResourceSnapshot,
+    hydration: {
+      readonly threadsWereHydrated: boolean;
+      readonly statusesWereHydrated: boolean;
+      readonly timelineWasHydrated: boolean;
+    },
   ): EventOccurrence[] {
     const timestamp = new Date(this.now()).toISOString();
     const organization = this.parsedUri.organization;
@@ -819,7 +873,9 @@ export class ResourcePollingWatcher {
         previous.isDraft !== current.isDraft ||
         previous.lastCommitId !== current.lastCommitId ||
         previous.votesKey !== current.votesKey;
-      const commentsChanged = previous.commentCount !== current.commentCount;
+      const commentsChanged =
+        hydration.threadsWereHydrated &&
+        previous.commentCount !== current.commentCount;
 
       if (corePrChanged || commentsChanged) {
         const action =
@@ -856,7 +912,10 @@ export class ResourcePollingWatcher {
         });
       }
 
-      if (previous.statusesKey !== current.statusesKey) {
+      if (
+        hydration.statusesWereHydrated &&
+        previous.statusesKey !== current.statusesKey
+      ) {
         events.push({
           eventId: deterministicEventId('poll-pr-checks', [
             organization,
@@ -888,7 +947,9 @@ export class ResourcePollingWatcher {
       previous.kind === 'pipeline' &&
       current.kind === 'pipeline'
     ) {
-      const stagesChanged = previous.stagesKey !== current.stagesKey;
+      const stagesChanged =
+        hydration.timelineWasHydrated &&
+        previous.stagesKey !== current.stagesKey;
       const changed =
         previous.state !== current.state ||
         previous.result !== current.result ||

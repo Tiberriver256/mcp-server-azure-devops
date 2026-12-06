@@ -6,6 +6,7 @@ import {
 import {
   extractContinuationToken,
   extractETag,
+  extractRawETag,
 } from '../../shared/http/http-client.ts';
 import { createSessionFromEnv } from '../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
@@ -52,6 +53,8 @@ interface WikiPagesBatchResponse {
 
 export interface PageUpdateOptions {
   comment?: string;
+  /** Optional caller-supplied ETag for optimistic concurrency instead of blind read-then-write. */
+  eTag?: string;
 }
 
 export interface WikiClientOptions {
@@ -135,8 +138,16 @@ export function buildUpdateWikiPageRequest(params: {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (params.currentETag) {
-    headers['If-Match'] = `"${params.currentETag}"`;
+  const effectiveETag = params.options?.eTag ?? params.currentETag;
+  if (effectiveETag) {
+    const trimmedETag = effectiveETag.trim();
+    if (trimmedETag.length > 0) {
+      headers['If-Match'] =
+        trimmedETag.startsWith('W/"') ||
+        (trimmedETag.startsWith('"') && trimmedETag.endsWith('"'))
+          ? trimmedETag
+          : `"${trimmedETag}"`;
+    }
   }
   return {
     method: 'PUT' as const,
@@ -244,11 +255,11 @@ export class WikiClient {
     return response.data;
   }
 
-  async getPage(
+  private async getPageWithRawETag(
     projectId: string,
     wikiId: string,
     pagePath: string,
-  ): Promise<{ content: string; eTag?: string }> {
+  ): Promise<{ content: string; eTag?: string; rawETag?: string }> {
     const project = this.session.resolveProjectId(projectId);
     const normalizedPath = pagePath.startsWith('/') ? pagePath : `/${pagePath}`;
     const apiVersion = await negotiateWikiApiVersion(
@@ -277,6 +288,19 @@ export class WikiClient {
     return {
       content: response.data,
       eTag: extractETag(response.headers),
+      rawETag: extractRawETag(response.headers),
+    };
+  }
+
+  async getPage(
+    projectId: string,
+    wikiId: string,
+    pagePath: string,
+  ): Promise<{ content: string; eTag?: string }> {
+    const page = await this.getPageWithRawETag(projectId, wikiId, pagePath);
+    return {
+      content: page.content,
+      eTag: page.eTag,
     };
   }
 
@@ -290,14 +314,20 @@ export class WikiClient {
     const project = this.session.resolveProjectId(projectId);
     const normalizedPath = pagePath.startsWith('/') ? pagePath : `/${pagePath}`;
 
-    // Fetch current ETag when page already exists; 404 means we are creating a new page
-    let currentETag: string | undefined;
-    try {
-      const currentPage = await this.getPage(project, wikiId, normalizedPath);
-      currentETag = currentPage.eTag;
-    } catch (error) {
-      if (!(error instanceof AzureDevOpsResourceNotFoundError)) {
-        throw error;
+    // Fetch current ETag when page already exists unless caller supplied an expected ETag; 404 means new page
+    let currentETag: string | undefined = options?.eTag;
+    if (currentETag === undefined) {
+      try {
+        const currentPage = await this.getPageWithRawETag(
+          project,
+          wikiId,
+          normalizedPath,
+        );
+        currentETag = currentPage.rawETag ?? currentPage.eTag;
+      } catch (error) {
+        if (!(error instanceof AzureDevOpsResourceNotFoundError)) {
+          throw error;
+        }
       }
     }
 
@@ -383,9 +413,13 @@ export class WikiClient {
         allPages.push(...response.data.value);
       }
 
+      const rawBodyToken =
+        typeof response.data?.continuationToken === 'string'
+          ? response.data.continuationToken.trim()
+          : '';
       const nextToken =
         extractContinuationToken(response.headers) ??
-        response.data?.continuationToken;
+        (rawBodyToken.length > 0 ? rawBodyToken : undefined);
       if (nextToken && seenTokens.has(nextToken)) {
         throw new AzureDevOpsError(
           `Detected repeated continuation token while listing wiki pages in '${wikiId}'`,

@@ -176,7 +176,10 @@ export function formatAzureDevOpsError(error: unknown): string {
       message += '\nNo response details available';
     }
   } else if (error instanceof AzureDevOpsRateLimitError) {
-    message += `\nReset at: ${error.resetAt.toISOString()}`;
+    const resetLabel = Number.isFinite(error.resetAt.getTime())
+      ? error.resetAt.toISOString()
+      : 'unknown';
+    message += `\nReset at: ${resetLabel}`;
   }
 
   return message;

@@ -19,11 +19,43 @@ export const WORK_ITEM_SEARCH_LOCATION_ID =
   '73b2c9e2-ff9e-4447-8cda-5f5b21ff7cae';
 
 const OPTIONS_TIMEOUT_MS = 10_000;
+const OPTIONS_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB bounded OPTIONS catalog
 
 const searchAreaCache = createBoundedAsyncCache<Map<
   string,
   SearchApiResourceLocation
 > | null>();
+
+async function readBoundedJson(
+  response: Response,
+  maxBytes: number,
+): Promise<unknown> {
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        if (value) {
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            return null;
+          }
+          chunks.push(value);
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
+  }
+  return await response.json();
+}
 
 async function fetchSearchAreaLocations(
   session: ToolContext,
@@ -52,7 +84,10 @@ async function fetchSearchAreaLocations(
         return null;
       }
 
-      const payload: unknown = await response.json();
+      const payload: unknown = await readBoundedJson(
+        response,
+        OPTIONS_MAX_RESPONSE_BYTES,
+      );
       return parseOptionsCatalog(payload);
     } catch {
       return null;
