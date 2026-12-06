@@ -203,7 +203,8 @@ export const CreateCommitSchema = z.object({
         .refine(
           (data) => {
             const hasPatch = !!data.patch;
-            const hasSearchReplace = !!data.search && !!data.replace;
+            const hasSearchReplace =
+              !!data.search && data.replace !== undefined;
             return hasPatch || hasSearchReplace;
           },
           {

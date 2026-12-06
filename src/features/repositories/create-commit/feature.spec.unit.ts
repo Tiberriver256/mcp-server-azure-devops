@@ -9,6 +9,7 @@ import {
   createCommit,
   normalizeGitDiffPath,
 } from './feature.ts';
+import { CreateCommitSchema } from '../schemas.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 
 void describe('createCommit unit', () => {
@@ -191,6 +192,76 @@ void describe('createCommit unit', () => {
     assert.strictEqual(
       applyLiteralSearchReplace('hello world', 'world', '$&!', '/file.ts'),
       'hello $&!',
+    );
+  });
+
+  void test('CreateCommitSchema and createCommit accept empty-string replace to delete matched text', async () => {
+    const parsed = CreateCommitSchema.parse({
+      projectId: 'p',
+      repositoryId: 'r',
+      branchName: 'main',
+      commitMessage: 'remove debug log',
+      changes: [
+        {
+          path: '/file.ts',
+          search: 'console.log("debug");\n',
+          replace: '',
+        },
+      ],
+    });
+
+    assert.strictEqual(parsed.changes[0]?.replace, '');
+
+    assert.strictEqual(
+      CreateCommitSchema.safeParse({
+        repositoryId: 'r',
+        branchName: 'main',
+        commitMessage: 'missing replace',
+        changes: [{ path: '/file.ts', search: 'foo' }],
+      }).success,
+      false,
+    );
+    assert.strictEqual(
+      CreateCommitSchema.safeParse({
+        repositoryId: 'r',
+        branchName: 'main',
+        commitMessage: 'empty search',
+        changes: [{ path: '/file.ts', search: '', replace: 'foo' }],
+      }).success,
+      false,
+    );
+
+    const createPush = mock.fn((..._args: any[]) => Promise.resolve({}));
+    const mockConnection = {
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getBranch: mock.fn(() =>
+            Promise.resolve({ commit: { commitId: 'base' } }),
+          ),
+          getItemContent: mock.fn(() =>
+            Promise.resolve(
+              Readable.from(['console.log("debug");\nexport const a = 1;\n']),
+            ),
+          ),
+          createPush,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await createCommit(mockConnection, {
+      ...parsed,
+      projectId: 'p',
+    });
+
+    assert.strictEqual(createPush.mock.calls.length, 1);
+    const pushArg = createPush.mock.calls[0]?.arguments[0];
+    assert.strictEqual(
+      pushArg.commits[0].changes[0].changeType,
+      VersionControlChangeType.Edit,
+    );
+    assert.strictEqual(
+      pushArg.commits[0].changes[0].newContent.content,
+      'export const a = 1;\n',
     );
   });
 });
