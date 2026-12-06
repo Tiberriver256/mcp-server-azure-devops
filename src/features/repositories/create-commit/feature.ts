@@ -8,10 +8,26 @@ import {
   VersionControlChangeType,
   ItemContentType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import type { StructuredPatch } from 'diff';
 import { applyPatch, parsePatch } from 'diff';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import { streamToString } from '../../../shared/utils/stream.ts';
 import type { CreateCommitOptions } from '../types.ts';
+
+export type ParsedSingleFilePatch = {
+  readonly patch: StructuredPatch;
+  readonly oldPath: string | undefined;
+  readonly newPath: string | undefined;
+  readonly targetPath: string;
+  readonly kind: 'add' | 'edit' | 'delete';
+};
+
+type StagedFileState = {
+  readonly path: string;
+  readonly existsAtHead: boolean;
+  deleted: boolean;
+  content: string;
+};
 
 /**
  * Strip a single leading git diff `a/` or `b/` prefix without mangling
@@ -24,9 +40,116 @@ export function normalizeGitDiffPath(
     return undefined;
   }
   if (filePath.startsWith('a/') || filePath.startsWith('b/')) {
-    return filePath.slice(2);
+    const stripped = filePath.slice(2);
+    return stripped.length > 0 ? stripped : undefined;
   }
   return filePath;
+}
+
+/**
+ * Normalize repository paths for equality and staging map lookups so
+ * `/src/app.ts` and `src/app.ts` refer to the same file.
+ */
+export function normalizeRepoPathKey(filePath: string): string {
+  return filePath.replace(/^\/+/, '');
+}
+
+/**
+ * Parse and validate a single-file unified diff before reading or mutating any file.
+ * Rejects headerless/malformed patches so they can never be misinterpreted as deletes,
+ * rejects renames, and rejects mismatches between `explicitPath` and the diff headers.
+ */
+export function validateAndParseSinglePatch(
+  patchText: string,
+  explicitPath?: string,
+): ParsedSingleFilePatch {
+  const patches = parsePatch(patchText);
+  if (patches.length !== 1) {
+    throw new AzureDevOpsError(
+      `Expected a single file diff for change but received ${patches.length}`,
+    );
+  }
+
+  const patch = patches[0];
+  if (patch.oldFileName === undefined || patch.newFileName === undefined) {
+    throw new AzureDevOpsError(
+      'Invalid unified diff: missing required "---" and "+++" file headers',
+    );
+  }
+
+  const isAdd = patch.oldFileName === '/dev/null';
+  const isDelete = patch.newFileName === '/dev/null';
+  const oldPath = normalizeGitDiffPath(patch.oldFileName);
+  const newPath = normalizeGitDiffPath(patch.newFileName);
+
+  if (isAdd && isDelete) {
+    throw new AzureDevOpsError(
+      'Invalid unified diff: both old and new file headers cannot be /dev/null',
+    );
+  }
+
+  if (!oldPath && !newPath) {
+    throw new AzureDevOpsError(
+      'Invalid unified diff: unable to determine file path from diff headers',
+    );
+  }
+
+  if (isDelete && !oldPath) {
+    throw new AzureDevOpsError(
+      'Invalid unified diff: delete patch must specify a non-empty old file path',
+    );
+  }
+
+  if (isAdd && !newPath) {
+    throw new AzureDevOpsError(
+      'Invalid unified diff: add patch must specify a non-empty new file path',
+    );
+  }
+
+  if (!isAdd && !isDelete && (!oldPath || !newPath)) {
+    throw new AzureDevOpsError(
+      'Invalid unified diff: edit patch must specify valid old and new file paths',
+    );
+  }
+
+  if (
+    oldPath &&
+    newPath &&
+    normalizeRepoPathKey(oldPath) !== normalizeRepoPathKey(newPath)
+  ) {
+    throw new AzureDevOpsError(
+      `Renaming files is not supported (attempted ${oldPath} -> ${newPath})`,
+    );
+  }
+
+  const patchPath = newPath ?? oldPath;
+  if (!patchPath) {
+    throw new AzureDevOpsError('Unable to determine target path for change');
+  }
+
+  if (
+    explicitPath !== undefined &&
+    normalizeRepoPathKey(explicitPath) !== normalizeRepoPathKey(patchPath)
+  ) {
+    throw new AzureDevOpsError(
+      `Change path '${explicitPath}' does not match unified diff path '${patchPath}'`,
+    );
+  }
+
+  const targetPath = explicitPath ?? patchPath;
+  const kind: 'add' | 'edit' | 'delete' = isDelete
+    ? 'delete'
+    : isAdd
+      ? 'add'
+      : 'edit';
+
+  return {
+    patch,
+    oldPath,
+    newPath,
+    targetPath,
+    kind,
+  };
 }
 
 /**
@@ -69,7 +192,36 @@ export async function createCommit(
       throw new AzureDevOpsError(`Branch '${options.branchName}' not found`);
     }
 
-    const changes: GitChange[] = [];
+    const stagedFiles = new Map<string, StagedFileState>();
+
+    const readHeadFile = async (
+      pathToFetch: string,
+      allowMissing: boolean,
+    ): Promise<{ content: string; exists: boolean }> => {
+      try {
+        const stream = await gitApi.getItemContent(
+          options.repositoryId,
+          pathToFetch,
+          options.projectId,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          { version: options.branchName, versionType: GitVersionType.Branch },
+          true,
+        );
+        return {
+          content: stream ? await streamToString(stream) : '',
+          exists: true,
+        };
+      } catch (err) {
+        if (allowMissing) {
+          return { content: '', exists: false };
+        }
+        throw err;
+      }
+    };
 
     for (const file of options.changes) {
       // Fast path for search/replace mode: single fetch + literal replacement (no double-fetch or diff round-trip)
@@ -84,43 +236,40 @@ export async function createCommit(
           );
         }
 
-        let currentContent = '';
-        let fileExists = true;
-        try {
-          const stream = await gitApi.getItemContent(
-            options.repositoryId,
-            file.path,
-            options.projectId,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            false,
-            { version: options.branchName, versionType: GitVersionType.Branch },
-            true,
-          );
-          currentContent = stream ? await streamToString(stream) : '';
-        } catch {
-          fileExists = false;
-          currentContent = '';
+        const key = normalizeRepoPathKey(file.path);
+        const existing = stagedFiles.get(key);
+        let currentContent: string;
+        let existsAtHead: boolean;
+        let canonicalPath: string;
+
+        if (existing) {
+          if (existing.deleted) {
+            throw new AzureDevOpsError(
+              `Cannot apply search/replace to '${file.path}' after it was deleted in the same commit`,
+            );
+          }
+          currentContent = existing.content;
+          existsAtHead = existing.existsAtHead;
+          canonicalPath = existing.path;
+        } else {
+          const fetched = await readHeadFile(file.path, true);
+          currentContent = fetched.content;
+          existsAtHead = fetched.exists;
+          canonicalPath = file.path;
         }
 
         const newContent = applyLiteralSearchReplace(
           currentContent,
           file.search,
           file.replace,
-          file.path,
+          canonicalPath,
         );
 
-        changes.push({
-          changeType: fileExists
-            ? VersionControlChangeType.Edit
-            : VersionControlChangeType.Add,
-          item: { path: file.path },
-          newContent: {
-            content: newContent,
-            contentType: ItemContentType.RawText,
-          },
+        stagedFiles.set(key, {
+          path: canonicalPath,
+          existsAtHead,
+          deleted: false,
+          content: newContent,
         });
         continue;
       }
@@ -131,76 +280,105 @@ export async function createCommit(
         );
       }
 
-      const patches = parsePatch(file.patch);
-      if (patches.length !== 1) {
-        throw new AzureDevOpsError(
-          `Expected a single file diff for change but received ${patches.length}`,
-        );
-      }
+      const parsed = validateAndParseSinglePatch(file.patch, file.path);
+      const key = normalizeRepoPathKey(parsed.targetPath);
+      const existing = stagedFiles.get(key);
 
-      const patch = patches[0];
-      const oldPath = normalizeGitDiffPath(patch.oldFileName);
-      const newPath = normalizeGitDiffPath(patch.newFileName);
-      const targetPath = file.path ?? newPath ?? oldPath;
-
-      if (!targetPath) {
-        throw new AzureDevOpsError(
-          'Unable to determine target path for change',
-        );
-      }
-
-      if (oldPath && newPath && oldPath !== newPath) {
-        throw new AzureDevOpsError(
-          `Renaming files is not supported (attempted ${oldPath} -> ${newPath})`,
-        );
-      }
-
-      let originalContent = '';
-
-      if (oldPath) {
-        const stream = await gitApi.getItemContent(
-          options.repositoryId,
-          oldPath,
-          options.projectId,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          false,
-          { version: options.branchName, versionType: GitVersionType.Branch },
-          true,
-        );
-        originalContent = stream ? await streamToString(stream) : '';
-      }
-
-      const patchedContent = applyPatch(originalContent, patch);
-
-      if (patchedContent === false) {
-        throw new AzureDevOpsError(
-          `Failed to apply diff for ${targetPath}. Please ensure the patch is up to date with the branch head.`,
-        );
-      }
-
-      if (!newPath) {
-        changes.push({
-          changeType: VersionControlChangeType.Delete,
-          item: { path: targetPath },
+      if (parsed.kind === 'add') {
+        if (existing && !existing.deleted) {
+          throw new AzureDevOpsError(
+            `Cannot add '${parsed.targetPath}' because it already exists in this commit`,
+          );
+        }
+        const patchedContent = applyPatch('', parsed.patch);
+        if (patchedContent === false) {
+          throw new AzureDevOpsError(
+            `Failed to apply diff for ${parsed.targetPath}. Please ensure the patch is up to date with the branch head.`,
+          );
+        }
+        stagedFiles.set(key, {
+          path: existing?.path ?? parsed.targetPath,
+          existsAtHead: existing?.existsAtHead ?? false,
+          deleted: false,
+          content: patchedContent,
         });
         continue;
       }
 
-      const changeType = oldPath
-        ? VersionControlChangeType.Edit
-        : VersionControlChangeType.Add;
+      if (existing?.deleted) {
+        throw new AzureDevOpsError(
+          `Cannot apply ${parsed.kind} patch to '${parsed.targetPath}' after it was deleted in the same commit`,
+        );
+      }
 
+      let originalContent: string;
+      let existsAtHead: boolean;
+      let canonicalPath: string;
+
+      if (existing) {
+        originalContent = existing.content;
+        existsAtHead = existing.existsAtHead;
+        canonicalPath = existing.path;
+      } else {
+        const fetched = await readHeadFile(
+          parsed.oldPath ?? parsed.targetPath,
+          false,
+        );
+        originalContent = fetched.content;
+        existsAtHead = fetched.exists;
+        canonicalPath = parsed.targetPath;
+      }
+
+      const patchedContent = applyPatch(originalContent, parsed.patch);
+      if (patchedContent === false) {
+        throw new AzureDevOpsError(
+          `Failed to apply diff for ${canonicalPath}. Please ensure the patch is up to date with the branch head.`,
+        );
+      }
+
+      if (parsed.kind === 'delete') {
+        stagedFiles.set(key, {
+          path: canonicalPath,
+          existsAtHead,
+          deleted: true,
+          content: '',
+        });
+        continue;
+      }
+
+      stagedFiles.set(key, {
+        path: canonicalPath,
+        existsAtHead,
+        deleted: false,
+        content: patchedContent,
+      });
+    }
+
+    const changes: GitChange[] = [];
+    for (const entry of stagedFiles.values()) {
+      if (entry.deleted) {
+        if (entry.existsAtHead) {
+          changes.push({
+            changeType: VersionControlChangeType.Delete,
+            item: { path: entry.path },
+          });
+        }
+        continue;
+      }
       changes.push({
-        changeType,
-        item: { path: targetPath },
+        changeType: entry.existsAtHead
+          ? VersionControlChangeType.Edit
+          : VersionControlChangeType.Add,
+        item: { path: entry.path },
         newContent: {
-          content: patchedContent,
+          content: entry.content,
           contentType: ItemContentType.RawText,
         },
       });
+    }
+
+    if (changes.length === 0) {
+      throw new AzureDevOpsError('Commit contains no effective file changes');
     }
 
     const commit = {
