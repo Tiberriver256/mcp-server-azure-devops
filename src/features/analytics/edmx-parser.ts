@@ -8,12 +8,38 @@ import type {
 } from './types.ts';
 
 function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
+  return value.replace(
+    /&(#x[0-9a-fA-F]+|#\d+|lt|gt|quot|apos|amp);/g,
+    (match, entity: string) => {
+      switch (entity) {
+        case 'lt':
+          return '<';
+        case 'gt':
+          return '>';
+        case 'quot':
+          return '"';
+        case 'apos':
+          return "'";
+        case 'amp':
+          return '&';
+        default: {
+          const isHex = entity.startsWith('#x') || entity.startsWith('#X');
+          const codePoint = Number.parseInt(
+            isHex ? entity.slice(2) : entity.slice(1),
+            isHex ? 16 : 10,
+          );
+          if (
+            Number.isInteger(codePoint) &&
+            codePoint >= 0 &&
+            codePoint <= 0x10ffff
+          ) {
+            return String.fromCodePoint(codePoint);
+          }
+          return match;
+        }
+      }
+    },
+  );
 }
 
 /**
@@ -47,6 +73,28 @@ function stripXmlComments(xml: string): string {
 }
 
 /**
+ * Scan from `startIndex` (right after an XML tag name) to the unquoted closing
+ * `>` of that opening/self-closing tag so `>` characters inside quoted attribute
+ * values never truncate the tag.
+ */
+function findTagEnd(xml: string, startIndex: number): number {
+  let quote: '"' | "'" | null = null;
+  for (let i = startIndex; i < xml.length; i += 1) {
+    const ch = xml[i];
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null;
+      }
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/**
  * Extract all elements matching a local XML tag name (with optional namespace prefix),
  * supporting both self-closing `<Tag ... />` and paired `<Tag ...>...</Tag>` forms.
  */
@@ -55,8 +103,8 @@ function extractElements(
   localTagName: string,
 ): Array<{ attrs: Record<string, string>; body: string }> {
   const results: Array<{ attrs: Record<string, string>; body: string }> = [];
-  const openTagRe = new RegExp(
-    `<(?:[A-Za-z_][\\w.-]*:)?${localTagName}\\b([^>]*?)(\\/?)>`,
+  const openTagStartRe = new RegExp(
+    `<(?:[A-Za-z_][\\w.-]*:)?${localTagName}(?=[\\s/>])`,
     'g',
   );
   const closeTagRe = new RegExp(
@@ -64,16 +112,26 @@ function extractElements(
     'g',
   );
 
-  let match: RegExpExecArray | null;
-  while ((match = openTagRe.exec(xml)) !== null) {
-    const attrs = parseAttributes(match[1]);
-    const isSelfClosing = match[2] === '/';
+  while (openTagStartRe.exec(xml) !== null) {
+    const attrStart = openTagStartRe.lastIndex;
+    const tagEnd = findTagEnd(xml, attrStart);
+    if (tagEnd === -1) {
+      break;
+    }
+
+    const rawInside = xml.slice(attrStart, tagEnd);
+    const trimmedInside = rawInside.trimEnd();
+    const isSelfClosing = trimmedInside.endsWith('/');
+    const attrText = isSelfClosing ? trimmedInside.slice(0, -1) : trimmedInside;
+    const attrs = parseAttributes(attrText);
+
     if (isSelfClosing) {
       results.push({ attrs, body: '' });
+      openTagStartRe.lastIndex = tagEnd + 1;
       continue;
     }
 
-    const bodyStart = openTagRe.lastIndex;
+    const bodyStart = tagEnd + 1;
     closeTagRe.lastIndex = bodyStart;
     const closeMatch = closeTagRe.exec(xml);
     if (!closeMatch) {
@@ -83,7 +141,7 @@ function extractElements(
 
     const body = xml.slice(bodyStart, closeMatch.index);
     results.push({ attrs, body });
-    openTagRe.lastIndex = closeTagRe.lastIndex;
+    openTagStartRe.lastIndex = closeTagRe.lastIndex;
   }
 
   return results;
