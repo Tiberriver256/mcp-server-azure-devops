@@ -73,6 +73,8 @@ export class BoundedEventStore implements EventStore {
   private readonly idleStreamTtlMs: number;
   private readonly now: () => number;
   private readonly streams = new Map<StreamId, StreamBucket>();
+  private readonly evictedLastSeq = new Map<StreamId, number>();
+  private readonly maxEvictedMemory: number;
 
   constructor(options: BoundedEventStoreOptions = {}) {
     const maxEventsPerStream =
@@ -89,6 +91,26 @@ export class BoundedEventStore implements EventStore {
     this.maxStreams = maxStreams;
     this.idleStreamTtlMs = idleStreamTtlMs;
     this.now = options.now ?? Date.now;
+    this.maxEvictedMemory = Math.max(maxStreams * 4, 1024);
+  }
+
+  private rememberEvictedStream(
+    streamId: StreamId,
+    bucket: StreamBucket,
+  ): void {
+    const lastIssuedSeq = bucket.nextSeq - 1;
+    if (lastIssuedSeq < 1) {
+      return;
+    }
+    this.evictedLastSeq.delete(streamId);
+    while (this.evictedLastSeq.size >= this.maxEvictedMemory) {
+      const oldest = this.evictedLastSeq.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.evictedLastSeq.delete(oldest);
+    }
+    this.evictedLastSeq.set(streamId, lastIssuedSeq);
   }
 
   get streamCount(): number {
@@ -105,6 +127,7 @@ export class BoundedEventStore implements EventStore {
     // Map preserves access order (oldest first), so we can stop at the first fresh stream.
     for (const [streamId, bucket] of this.streams) {
       if (bucket.lastAccessedAt < cutoff) {
+        this.rememberEvictedStream(streamId, bucket);
         this.streams.delete(streamId);
         evicted += 1;
       } else {
@@ -119,6 +142,7 @@ export class BoundedEventStore implements EventStore {
    */
   clear(): void {
     this.streams.clear();
+    this.evictedLastSeq.clear();
   }
 
   async storeEvent(
@@ -140,13 +164,19 @@ export class BoundedEventStore implements EventStore {
         if (oldestKey === undefined) {
           break;
         }
+        const evictedBucket = this.streams.get(oldestKey);
+        if (evictedBucket) {
+          this.rememberEvictedStream(oldestKey, evictedBucket);
+        }
         this.streams.delete(oldestKey);
       }
+      const priorSeq = this.evictedLastSeq.get(streamId) ?? 0;
+      this.evictedLastSeq.delete(streamId);
       bucket = {
         buffer: [],
         start: 0,
         count: 0,
-        nextSeq: 1,
+        nextSeq: priorSeq + 1,
         lastAccessedAt: timestamp,
       };
       this.streams.set(streamId, bucket);
@@ -181,7 +211,7 @@ export class BoundedEventStore implements EventStore {
       return undefined;
     }
     const bucket = this.streams.get(parsed.streamId);
-    if (!bucket) {
+    if (!bucket || parsed.seq >= bucket.nextSeq) {
       return undefined;
     }
     return parsed.streamId;

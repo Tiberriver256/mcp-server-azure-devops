@@ -118,12 +118,23 @@ function parseOriginPortAgnostic(rawOrigin: string): string | undefined {
 }
 
 /**
- * Returns true if the provided host string resolves to a loopback address
- * (`127.0.0.1`, `localhost`, `::1`, or `[::1]`).
+ * Returns true if the provided host string resolves to a canonical loopback
+ * address (`127.0.0.1`, `localhost`, `::1`, or `[::1]`, optionally with `:port`).
+ * Rejects non-canonical integer, hex, octal, or shorthand IPv4 notations
+ * (such as `2130706433`, `0x7f000001`, `127.1`, or `0177.0.0.1`).
  */
 export function isLoopbackHost(host: string): boolean {
-  const parsed = parseHostnamePortAgnostic(host);
-  return parsed !== undefined && LOOPBACK_HOSTNAMES.has(parsed);
+  const trimmed = host.trim().toLowerCase();
+  const parsed = parseHostnamePortAgnostic(trimmed);
+  if (parsed === undefined || !LOOPBACK_HOSTNAMES.has(parsed)) {
+    return false;
+  }
+  const withoutPort = trimmed.startsWith('[')
+    ? trimmed.replace(/^\[([^\]]+)\](?::\d+)?$/, '$1')
+    : (trimmed.match(/:/g)?.length ?? 0) === 1
+      ? trimmed.slice(0, trimmed.indexOf(':'))
+      : trimmed;
+  return LOOPBACK_HOSTNAMES.has(withoutPort);
 }
 
 /**
@@ -550,9 +561,10 @@ export class SlidingWindowRateLimiter {
     const active = existing ? this.pruneTimestamps(existing, cutoff) : [];
 
     if (active.length >= this.limit) {
-      if (existing && active !== existing) {
-        this.buckets.set(key, active);
-      }
+      // Refresh LRU position so actively rate-limited keys are not evicted ahead
+      // of older idle keys when `maxKeys` is reached.
+      this.buckets.delete(key);
+      this.buckets.set(key, active);
       return {
         allowed: false,
         remaining: 0,
@@ -651,8 +663,21 @@ export class SlidingWindowRateLimiter {
 
 function normalizeClientIp(raw: string): string {
   let value = raw.trim().toLowerCase();
-  if (value.startsWith('[') && value.endsWith(']')) {
-    value = value.slice(1, -1);
+  if (value.startsWith('[')) {
+    const closeIdx = value.indexOf(']');
+    if (closeIdx > 1) {
+      const rest = value.slice(closeIdx + 1);
+      if (rest === '' || /^:\d{1,5}$/.test(rest)) {
+        value = value.slice(1, closeIdx);
+      }
+    }
+  } else {
+    // Strip optional `:port` on IPv4 addresses (for example `10.0.0.1:43210`
+    // forwarded by Azure Application Gateway and similar reverse proxies).
+    const ipv4PortMatch = /^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/.exec(value);
+    if (ipv4PortMatch && isIP(ipv4PortMatch[1]) === 4) {
+      value = ipv4PortMatch[1];
+    }
   }
   if (value.startsWith('::ffff:')) {
     const v4 = value.slice('::ffff:'.length);
