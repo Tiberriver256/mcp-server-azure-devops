@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.4](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.3...mcp-server-azure-devops-v0.2.4) (2026-12-06)
+
+
+### Performance Improvements
+
+* accelerate test suites, CLI startup, bundle size, and hot paths ([#456](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/456)) ([0daec89](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/0daec89c11b337c70901132ae5c1292f5f86f95c))
+
 ## [0.2.3](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.2...mcp-server-azure-devops-v0.2.3) (2026-12-06)
 
 
