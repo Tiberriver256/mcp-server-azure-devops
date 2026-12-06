@@ -314,6 +314,12 @@ export function verifyHttpBearerAuth(
 const MAX_DRAINED_BODY_FACTOR = 4;
 
 /**
+ * Upper bound in milliseconds for draining a modestly oversized request body
+ * before replying 413, preventing slowloris clients from stalling the socket.
+ */
+const OVERSIZED_BODY_DRAIN_TIMEOUT_MS = 2_000;
+
+/**
  * Streams an HTTP request body up to `maxBytes` without buffering unbounded memory.
  * Returns `{ ok: false, status: 413, reason }` if the declared `Content-Length`
  * or streamed byte count exceeds `maxBytes`.
@@ -357,12 +363,21 @@ export function readBoundedBody(
         return Promise.resolve(tooLarge);
       }
       return new Promise<ReadBoundedBodyResult>((resolve) => {
+        let done = false;
         const finish = () => {
+          if (done) {
+            return;
+          }
+          done = true;
+          clearTimeout(drainTimer);
           req.off('end', finish);
           req.off('close', finish);
           req.off('error', finish);
+          req.pause();
           resolve(tooLarge);
         };
+        const drainTimer = setTimeout(finish, OVERSIZED_BODY_DRAIN_TIMEOUT_MS);
+        drainTimer.unref();
         req.on('end', finish);
         req.on('close', finish);
         req.on('error', finish);
