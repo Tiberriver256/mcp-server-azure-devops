@@ -1083,12 +1083,16 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
 
     assert.equal(received[0].method, 'notifications/events/active');
     assert.equal(received[0].params.truncated, false);
-    assert.equal(received[0].params.cursor, engine.headCursor);
+    assert.equal(received[0].params.cursor, initialCursor);
 
     const eventNotifs = received.filter(
       (n) => n.method === 'notifications/events/event',
     );
     assert.equal(eventNotifs.length, 250);
+    assert.equal(
+      eventNotifs[eventNotifs.length - 1]?.params.cursor,
+      engine.headCursor,
+    );
 
     for (let i = 0; i < 250; i += 1) {
       const notif = eventNotifs[i];

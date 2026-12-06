@@ -131,14 +131,29 @@ export function readZipArchive(
   const maxEntries = options.maxEntries ?? DEFAULT_MAX_ZIP_ENTRIES;
   const defaultMaxEntryBytes =
     options.maxEntryBytes ?? DEFAULT_MAX_ZIP_ENTRY_BYTES;
+  if (!Number.isFinite(maxEntries) || maxEntries < 0) {
+    throw new RangeError(
+      `maxEntries must be a non-negative finite number (received ${String(maxEntries)})`,
+    );
+  }
+  if (!Number.isFinite(defaultMaxEntryBytes) || defaultMaxEntryBytes < 0) {
+    throw new RangeError(
+      `maxEntryBytes must be a non-negative finite number (received ${String(defaultMaxEntryBytes)})`,
+    );
+  }
 
   const eocdOffset = findEndOfCentralDirectory(buf);
   let entryCount = buf.readUInt16LE(eocdOffset + 10);
   let centralDirSize = buf.readUInt32LE(eocdOffset + 12);
   let centralDirOffset = buf.readUInt32LE(eocdOffset + 16);
 
-  // Check for ZIP64 End of Central Directory Locator right before EOCD
+  // Only inspect ZIP64 End of Central Directory Locator when EOCD actually uses ZIP64 sentinels
+  const needsZip64 =
+    entryCount === UINT16_MAX ||
+    centralDirSize === UINT32_MAX ||
+    centralDirOffset === UINT32_MAX;
   if (
+    needsZip64 &&
     eocdOffset >= 20 &&
     buf.readUInt32LE(eocdOffset - 20) === ZIP64_EOCD_LOCATOR_SIGNATURE
   ) {

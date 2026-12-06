@@ -130,7 +130,9 @@ const globPatternArb = fc
   .map(([bangs, atoms]) => `${bangs}${atoms.join('')}`);
 
 const singleStarGlobPatternArb = globPatternArb.filter(
-  (p) => !p.includes('**'),
+  // Exclude globstar (`**`) and Node 26+ extglob groups (`?(...)`, `*(...)`,
+  // `+(...)`, `!(...)`, `@(...)`) that referenceGlobMatch intentionally omits.
+  (p) => !p.includes('**') && !/[?*+!@]\(/.test(p),
 );
 
 void describe('glob differential tests vs independent RegExp oracle', () => {

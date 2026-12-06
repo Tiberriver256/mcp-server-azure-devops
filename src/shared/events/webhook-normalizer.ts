@@ -107,7 +107,13 @@ export function verifyWebhookAuth(
   const authHeader = extractHeader(headers, 'authorization');
   if (authHeader !== undefined) {
     const basicToken = extractBasicAuthToken(authHeader);
-    if (basicToken !== null) {
+    if (
+      basicToken !== null &&
+      basicToken.length > 0 &&
+      /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+        basicToken,
+      )
+    ) {
       try {
         const decoded = Buffer.from(basicToken, 'base64').toString('utf8');
         const colonIdx = decoded.indexOf(':');
@@ -152,12 +158,12 @@ function asString(value: unknown): string | undefined {
 }
 
 function asNumber(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
     return value;
   }
   if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
     const parsed = Number.parseInt(value.trim(), 10);
-    return Number.isSafeInteger(parsed) ? parsed : undefined;
+    return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
   }
   return undefined;
 }
@@ -199,9 +205,16 @@ function extractFieldOldValue(
   return rec && 'oldValue' in rec ? rec.oldValue : undefined;
 }
 
+const ISO_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+
 function extractTimestamp(payload: Record<string, unknown>): string {
-  const created = asString(payload.createdDate);
-  if (created && !Number.isNaN(Date.parse(created))) {
+  const created = asString(payload.createdDate)?.trim();
+  if (
+    created &&
+    ISO_TIMESTAMP_RE.test(created) &&
+    !Number.isNaN(Date.parse(created))
+  ) {
     return created;
   }
   return new Date().toISOString();

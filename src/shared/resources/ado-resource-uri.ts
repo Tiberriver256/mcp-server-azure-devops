@@ -80,6 +80,27 @@ function safeDecode(segment: string): string {
   }
 }
 
+function encodePathSegment(segment: string, escapeContents = false): string {
+  if (segment === '.') {
+    return '%2E';
+  }
+  if (segment === '..') {
+    return '%2E%2E';
+  }
+  if (escapeContents && segment === 'contents') {
+    return '%63ontents';
+  }
+  return encodeURIComponent(segment);
+}
+
+function extractRawAdoSegments(uriString: string): string[] {
+  const withoutScheme = uriString.replace(/^ado:\/\//i, '');
+  const endIdx = withoutScheme.search(/[?#]/);
+  const authorityAndPath =
+    endIdx === -1 ? withoutScheme : withoutScheme.slice(0, endIdx);
+  return authorityAndPath.split('/').filter(Boolean);
+}
+
 /**
  * Parse an `ado://` MCP resource URI into structured components.
  *
@@ -104,23 +125,20 @@ export function parseAdoResourceUri(uriString: string): ParsedAdoResourceUri {
     );
   }
 
-  const pathSegments = uri.pathname
-    .split('/')
-    .filter(Boolean)
-    .map((segment) => safeDecode(segment));
+  const rawAllSegments = extractRawAdoSegments(uriString);
 
-  const hostOrg = uri.host ? safeDecode(uri.host) : undefined;
-  const allSegments = hostOrg ? [hostOrg, ...pathSegments] : pathSegments;
-
-  if (allSegments.length < 3) {
+  if (rawAllSegments.length < 3) {
     throw new AzureDevOpsResourceNotFoundError(
       `Resource URI must include organization, project, and repository: ${uriString}`,
     );
   }
 
-  const [organization, project, repository, ...rest] = allSegments;
+  const organization = safeDecode(rawAllSegments[0]);
+  const project = safeDecode(rawAllSegments[1]);
+  const repository = safeDecode(rawAllSegments[2]);
+  const rawRest = rawAllSegments.slice(3);
 
-  if (rest.length === 0) {
+  if (rawRest.length === 0) {
     return {
       organization,
       project,
@@ -130,9 +148,11 @@ export function parseAdoResourceUri(uriString: string): ParsedAdoResourceUri {
     };
   }
 
-  const selector = rest[0];
+  const selector = safeDecode(rawRest[0]);
   if (selector === 'contents') {
-    const filePath = rest.length > 1 ? `/${rest.slice(1).join('/')}` : '/';
+    const fileSegments = rawRest.slice(1).map((s) => safeDecode(s));
+    const filePath =
+      fileSegments.length > 0 ? `/${fileSegments.join('/')}` : '/';
     return {
       organization,
       project,
@@ -148,28 +168,30 @@ export function parseAdoResourceUri(uriString: string): ParsedAdoResourceUri {
     selector === 'tags' ||
     selector === 'pullrequests'
   ) {
-    const afterSelector = rest.slice(1);
-    if (afterSelector.length === 0) {
+    const rawAfterSelector = rawRest.slice(1);
+    if (rawAfterSelector.length === 0) {
       throw new AzureDevOpsResourceNotFoundError(
         `Missing identifier after '${selector}' in resource URI: ${uriString}`,
       );
     }
 
-    const contentsIndex = afterSelector.indexOf('contents');
-    const refSegments =
+    // Match literal unencoded `contents` delimiter first so `%63ontents` in ref names round-trips cleanly.
+    const contentsIndex = rawAfterSelector.indexOf('contents');
+    const rawRefSegments =
       contentsIndex === -1
-        ? afterSelector
-        : afterSelector.slice(0, contentsIndex);
-    const fileSegments =
-      contentsIndex === -1 ? [] : afterSelector.slice(contentsIndex + 1);
+        ? rawAfterSelector
+        : rawAfterSelector.slice(0, contentsIndex);
+    const rawFileSegments =
+      contentsIndex === -1 ? [] : rawAfterSelector.slice(contentsIndex + 1);
 
-    if (refSegments.length === 0) {
+    if (rawRefSegments.length === 0) {
       throw new AzureDevOpsResourceNotFoundError(
         `Missing identifier after '${selector}' in resource URI: ${uriString}`,
       );
     }
 
-    const refValue = refSegments.join('/');
+    const refValue = rawRefSegments.map((s) => safeDecode(s)).join('/');
+    const fileSegments = rawFileSegments.map((s) => safeDecode(s));
     const filePath =
       fileSegments.length > 0 ? `/${fileSegments.join('/')}` : '/';
 
@@ -230,13 +252,13 @@ export function parseAdoResourceUri(uriString: string): ParsedAdoResourceUri {
  * Construct a canonical `ado://` resource URI from parsed components.
  */
 export function buildAdoResourceUri(parsed: ParsedAdoResourceUri): string {
-  const org = encodeURIComponent(parsed.organization);
-  const project = encodeURIComponent(parsed.project);
-  const repo = encodeURIComponent(parsed.repository);
+  const org = encodePathSegment(parsed.organization);
+  const project = encodePathSegment(parsed.project);
+  const repo = encodePathSegment(parsed.repository);
   const normalizedPath = parsed.path
     .split('/')
     .filter(Boolean)
-    .map((s) => encodeURIComponent(s))
+    .map((s) => encodePathSegment(s))
     .join('/');
   const contentsSuffix = normalizedPath
     ? `contents/${normalizedPath}`
@@ -248,16 +270,16 @@ export function buildAdoResourceUri(parsed: ParsedAdoResourceUri): string {
     case 'branch': {
       const encodedBranch = parsed.ref.branch
         .split('/')
-        .map((s) => encodeURIComponent(s))
+        .map((s) => encodePathSegment(s, true))
         .join('/');
       return `ado://${org}/${project}/${repo}/branches/${encodedBranch}/${contentsSuffix}`;
     }
     case 'commit':
-      return `ado://${org}/${project}/${repo}/commits/${encodeURIComponent(parsed.ref.commit)}/${contentsSuffix}`;
+      return `ado://${org}/${project}/${repo}/commits/${encodePathSegment(parsed.ref.commit, true)}/${contentsSuffix}`;
     case 'tag': {
       const encodedTag = parsed.ref.tag
         .split('/')
-        .map((s) => encodeURIComponent(s))
+        .map((s) => encodePathSegment(s, true))
         .join('/');
       return `ado://${org}/${project}/${repo}/tags/${encodedTag}/${contentsSuffix}`;
     }
@@ -331,21 +353,12 @@ function parsePositiveIntSegment(
 }
 
 /**
- * Return true iff the URI is an `ado://` event resource URI (`/{org}/{project}/events/...`).
+ * Return true iff the URI is a valid `ado://` event resource URI (`/{org}/{project}/events/...`).
  */
 export function isAdoEventResourceUri(uriString: string): boolean {
   try {
-    const uri = new URL(uriString);
-    if (uri.protocol !== 'ado:') {
-      return false;
-    }
-    const pathSegments = uri.pathname
-      .split('/')
-      .filter(Boolean)
-      .map((segment) => safeDecode(segment));
-    const hostOrg = uri.host ? safeDecode(uri.host) : undefined;
-    const allSegments = hostOrg ? [hostOrg, ...pathSegments] : pathSegments;
-    return allSegments.length >= 4 && allSegments[2] === 'events';
+    parseAdoEventResourceUri(uriString);
+    return true;
   } catch {
     return false;
   }
@@ -372,12 +385,9 @@ export function parseAdoEventResourceUri(
     );
   }
 
-  const pathSegments = uri.pathname
-    .split('/')
-    .filter(Boolean)
-    .map((segment) => safeDecode(segment));
-  const hostOrg = uri.host ? safeDecode(uri.host) : undefined;
-  const allSegments = hostOrg ? [hostOrg, ...pathSegments] : pathSegments;
+  const allSegments = extractRawAdoSegments(uriString).map((segment) =>
+    safeDecode(segment),
+  );
 
   if (allSegments.length < 4 || allSegments[2] !== 'events') {
     throw new AzureDevOpsResourceNotFoundError(

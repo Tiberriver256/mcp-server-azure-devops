@@ -17,12 +17,18 @@ export async function mapWithConcurrency<T, R>(
   const limit = Math.max(1, Math.min(safeConcurrency, items.length));
   const results = new Array<R>(items.length);
   let nextIndex = 0;
+  let aborted = false;
 
   const worker = async (): Promise<void> => {
-    while (nextIndex < items.length) {
+    while (!aborted && nextIndex < items.length) {
       const current = nextIndex;
       nextIndex += 1;
-      results[current] = await mapper(items[current], current);
+      try {
+        results[current] = await mapper(items[current], current);
+      } catch (err) {
+        aborted = true;
+        throw err;
+      }
     }
   };
 

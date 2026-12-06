@@ -205,7 +205,7 @@ export class BoundedRingBuffer<T> {
 
     const limit =
       maxItems !== undefined && Number.isFinite(maxItems) && maxItems > 0
-        ? Math.trunc(maxItems)
+        ? Math.max(1, Math.trunc(maxItems))
         : Number.POSITIVE_INFINITY;
 
     const epochMismatch = parsed.epoch !== this.epoch;

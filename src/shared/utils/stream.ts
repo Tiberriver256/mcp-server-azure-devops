@@ -33,6 +33,11 @@ export async function streamToBuffer(
   stream: NodeJS.ReadableStream,
   maxBytes: number = DEFAULT_MAX_STREAM_BYTES,
 ): Promise<Buffer> {
+  if (!Number.isFinite(maxBytes) || maxBytes < 0) {
+    throw new RangeError(
+      `maxBytes must be a non-negative finite number (received ${String(maxBytes)})`,
+    );
+  }
   return await new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
