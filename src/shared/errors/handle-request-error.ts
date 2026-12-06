@@ -43,7 +43,10 @@ export function formatErrorForMcpResponse(error: AzureDevOpsError): string {
     return `Permission Denied: ${safeMessage}`;
   }
   if (error instanceof AzureDevOpsRateLimitError) {
-    return `Rate Limit Exceeded: ${safeMessage} (resets at ${error.resetAt.toISOString()})`;
+    const resetLabel = Number.isFinite(error.resetAt.getTime())
+      ? error.resetAt.toISOString()
+      : 'unknown';
+    return `Rate Limit Exceeded: ${safeMessage} (resets at ${resetLabel})`;
   }
 
   return `Azure DevOps API Error: ${safeMessage}`;

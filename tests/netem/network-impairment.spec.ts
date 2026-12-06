@@ -7,8 +7,15 @@ import { afterEach, describe, it } from 'node:test';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { probeAzureDevOpsWithPat } from '../../src/cli/probe.ts';
-import { AzureDevOpsError } from '../../src/shared/errors/index.ts';
-import { createHttpClient } from '../../src/shared/http/http-client.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsRateLimitError,
+  formatErrorForMcpResponse,
+} from '../../src/shared/errors/index.ts';
+import {
+  createHttpClient,
+  mapHttpErrorToAzureDevOpsError,
+} from '../../src/shared/http/http-client.ts';
 import { startStreamableHttpServer } from '../../src/transport/http.ts';
 
 function runTc(args: string[]): void {
@@ -353,6 +360,70 @@ void describe('Linux kernel tc netem network-impairment chaos suite', () => {
         }
         clearNetem();
         await started.close();
+      }
+    },
+  );
+
+  void it(
+    'HttpClient bounds overflowing Retry-After 429 headers and supports AbortSignal cancellation under netem',
+    { skip: !HAS_NETEM && 'Requires Linux netem inside unshare -rn' },
+    async () => {
+      const srv = createServer((req, res) => {
+        if (req.url?.includes('/429')) {
+          res.writeHead(429, {
+            'Content-Type': 'application/json',
+            'Retry-After': '9999999999999',
+          });
+          res.end(JSON.stringify({ message: 'Too many requests' }));
+          return;
+        }
+        const timer = setTimeout(() => {
+          try {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true }));
+          } catch {
+            // Aborted by caller signal
+          }
+        }, 1_500);
+        timer.unref();
+      });
+      await new Promise<void>((resolveListen) => {
+        srv.listen(0, '127.0.0.1', () => {
+          resolveListen();
+        });
+      });
+      const { port } = srv.address() as AddressInfo;
+
+      try {
+        setNetem('delay 30ms 10ms loss 3%');
+        const client = createHttpClient({ defaultTimeoutMs: 5_000 });
+
+        let caught: unknown;
+        try {
+          await client.get(`http://127.0.0.1:${port}/429`);
+        } catch (err) {
+          caught = err;
+        }
+        const mapped = mapHttpErrorToAzureDevOpsError(caught, 'polling test');
+        assert.ok(mapped instanceof AzureDevOpsRateLimitError);
+        assert.ok(Number.isFinite(mapped.resetAt.getTime()));
+        assert.doesNotThrow(() => formatErrorForMcpResponse(mapped));
+
+        const ac = new AbortController();
+        setTimeout(() => ac.abort(), 120);
+        const start = Date.now();
+        await assert.rejects(() =>
+          client.get(`http://127.0.0.1:${port}/slow`, { signal: ac.signal }),
+        );
+        assert.ok(Date.now() - start < 900);
+      } finally {
+        clearNetem();
+        srv.closeAllConnections();
+        await new Promise<void>((resolveClose) => {
+          srv.close(() => {
+            resolveClose();
+          });
+        });
       }
     },
   );

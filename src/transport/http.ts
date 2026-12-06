@@ -1086,8 +1086,13 @@ export async function startStreamableHttpServer(
       return;
     }
 
-    if (entry.cleanedUp || draining) {
+    if (draining) {
       sendJsonRpcError(res, 503, -32000, 'Server is shutting down');
+      return;
+    }
+
+    if (entry.cleanedUp || !sessions.has(incomingSessionId)) {
+      sendJsonRpcError(res, 404, -32001, 'Session not found');
       return;
     }
 

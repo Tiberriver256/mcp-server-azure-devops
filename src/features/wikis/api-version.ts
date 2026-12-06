@@ -26,11 +26,43 @@ export const WIKI_PAGES_BATCH_UNSUPPORTED_MESSAGE =
   'Listing wiki pages (wiki/pagesbatch) is not available on this server (Azure DevOps Server 2019 / API version 5.0 does not support _apis/wiki/.../pagesbatch). It requires Azure DevOps Server 2020 (API version 6.0-preview.1) or later, or Azure DevOps Services.';
 
 const OPTIONS_TIMEOUT_MS = 10_000;
+const OPTIONS_MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB bounded OPTIONS catalog
 
 const wikiAreaCache = createBoundedAsyncCache<Map<
   string,
   WikiApiResourceLocation
 > | null>();
+
+async function readBoundedJson(
+  response: Response,
+  maxBytes: number,
+): Promise<unknown> {
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        if (value) {
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            return null;
+          }
+          chunks.push(value);
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
+  }
+  return await response.json();
+}
 
 async function fetchAreaLocations(
   session: ToolContext,
@@ -60,7 +92,10 @@ async function fetchAreaLocations(
         return null;
       }
 
-      const payload: unknown = await response.json();
+      const payload: unknown = await readBoundedJson(
+        response,
+        OPTIONS_MAX_RESPONSE_BYTES,
+      );
       return parseOptionsCatalog(payload);
     } catch {
       return null;

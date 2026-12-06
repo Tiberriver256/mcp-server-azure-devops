@@ -29,6 +29,7 @@ export interface HttpRequestOptions {
   responseType?: HttpResponseType;
   timeoutMs?: number;
   maxResponseBytes?: number;
+  signal?: AbortSignal;
 }
 
 export interface HttpResponse<T = unknown> {
@@ -158,6 +159,15 @@ export function extractContinuationToken(
 ): string | undefined {
   const token = extractHeader(headers, 'x-ms-continuationtoken')?.trim();
   return token && token.length > 0 ? token : undefined;
+}
+
+/**
+ * Case-insensitive extraction of HTTP ETag header preserving weak validator prefix (`W/"..."`)
+ * for safe conditional request headers (`If-Match`).
+ */
+export function extractRawETag(headers?: unknown): string | undefined {
+  const raw = extractHeader(headers, 'etag')?.trim();
+  return raw && raw.length > 0 ? raw : undefined;
 }
 
 /**
@@ -297,19 +307,42 @@ function extractErrorMessage(data: unknown, fallback: string): string {
   return fallback;
 }
 
-function parseRetryAfterDate(headers: Record<string, string>): Date {
+const MAX_RETRY_AFTER_SECONDS = 86_400; // 24 hours
+const MAX_RETRY_AFTER_MS = MAX_RETRY_AFTER_SECONDS * 1000;
+const DEFAULT_RETRY_AFTER_MS = 60_000;
+
+/**
+ * Parse an HTTP `Retry-After` header (RFC 9110 §10.2.3) into a guaranteed valid,
+ * bounded `Date` in `[now, now + 24h]`, falling back to `now + 60s` on malformed values.
+ */
+export function parseRetryAfterDate(
+  headers: Record<string, string>,
+  nowMs: number = Date.now(),
+): Date {
   const raw = extractHeader(headers, 'retry-after')?.trim();
   if (raw && raw.length > 0) {
-    const seconds = Number(raw);
-    if (Number.isFinite(seconds) && seconds >= 0) {
-      return new Date(Date.now() + seconds * 1000);
+    if (/^\d+$/.test(raw)) {
+      const seconds = Number(raw);
+      const boundedSeconds =
+        Number.isFinite(seconds) && seconds <= MAX_RETRY_AFTER_SECONDS
+          ? seconds
+          : MAX_RETRY_AFTER_SECONDS;
+      return new Date(nowMs + boundedSeconds * 1000);
+    }
+    // Reject negative or scientific-notation numeric strings before Date.parse()
+    if (/^[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(raw)) {
+      return new Date(nowMs + DEFAULT_RETRY_AFTER_MS);
     }
     const parsedDate = Date.parse(raw);
-    if (!Number.isNaN(parsedDate)) {
-      return new Date(parsedDate);
+    if (Number.isFinite(parsedDate)) {
+      const clamped = Math.min(
+        nowMs + MAX_RETRY_AFTER_MS,
+        Math.max(nowMs, parsedDate),
+      );
+      return new Date(clamped);
     }
   }
-  return new Date(Date.now() + 60_000);
+  return new Date(nowMs + DEFAULT_RETRY_AFTER_MS);
 }
 
 function toApiErrorResponse(data: unknown): ApiErrorResponse | undefined {
@@ -464,10 +497,14 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
       }
     }
 
-    const signal =
+    const timeoutSignal =
       Number.isFinite(timeoutMs) && timeoutMs > 0
         ? AbortSignal.timeout(timeoutMs)
         : undefined;
+    const signal =
+      options.signal && timeoutSignal
+        ? AbortSignal.any([options.signal, timeoutSignal])
+        : (options.signal ?? timeoutSignal);
 
     const response = await fetchFn(fullUrl, {
       method,
