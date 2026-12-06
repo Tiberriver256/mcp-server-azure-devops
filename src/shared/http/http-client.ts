@@ -11,7 +11,13 @@ import {
 export const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_HTTP_RESPONSE_BYTES = 25 * 1024 * 1024; // 25 MiB
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type HttpMethod =
+  | 'GET'
+  | 'POST'
+  | 'PUT'
+  | 'PATCH'
+  | 'DELETE'
+  | 'OPTIONS';
 export type HttpResponseType = 'json' | 'text' | 'arraybuffer';
 
 export interface HttpRequestOptions {

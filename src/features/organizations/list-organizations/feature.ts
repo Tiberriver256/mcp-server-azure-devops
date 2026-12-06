@@ -19,6 +19,31 @@ interface AzureDevOpsAccountRecord {
   accountUri: string;
 }
 
+export function buildListOrganizationsProfileRequest(organizationUrl: string): {
+  readonly method: 'GET';
+  readonly url: string;
+} {
+  if (!isAzureDevOpsServicesUrl(organizationUrl)) {
+    throw new AzureDevOpsValidationError(
+      'The list_organizations endpoint is only available for Azure DevOps Services',
+    );
+  }
+  return {
+    method: 'GET',
+    url: 'https://app.vssps.visualstudio.com/_apis/profile/profiles/me?api-version=6.0',
+  };
+}
+
+export function buildListOrganizationsAccountsRequest(publicAlias: string): {
+  readonly method: 'GET';
+  readonly url: string;
+} {
+  return {
+    method: 'GET',
+    url: `https://app.vssps.visualstudio.com/_apis/accounts?memberId=${encodeURIComponent(publicAlias)}&api-version=6.0`,
+  };
+}
+
 /**
  * Lists all Azure DevOps organizations accessible to the authenticated user
  * (Azure DevOps Services only).
@@ -32,11 +57,7 @@ export async function listOrganizations(
       ? configOrContext.config.organizationUrl
       : configOrContext.organizationUrl;
 
-    if (!isAzureDevOpsServicesUrl(organizationUrl)) {
-      throw new AzureDevOpsValidationError(
-        'The list_organizations endpoint is only available for Azure DevOps Services',
-      );
-    }
+    const profileReq = buildListOrganizationsProfileRequest(organizationUrl);
 
     const ctx = isContext
       ? configOrContext
@@ -46,7 +67,7 @@ export async function listOrganizations(
 
     // Step 1: Get the user profile to get the publicAlias
     const profileResponse = await ctx.http.get<{ publicAlias?: string }>(
-      'https://app.vssps.visualstudio.com/_apis/profile/profiles/me?api-version=6.0',
+      profileReq.url,
       {
         headers: {
           Authorization: authHeader,
@@ -66,17 +87,15 @@ export async function listOrganizations(
     }
 
     // Step 2: Get organizations using the publicAlias
+    const accountsReq = buildListOrganizationsAccountsRequest(publicAlias);
     const orgsResponse = await ctx.http.get<{
       value?: AzureDevOpsAccountRecord[];
-    }>(
-      `https://app.vssps.visualstudio.com/_apis/accounts?memberId=${encodeURIComponent(publicAlias)}&api-version=6.0`,
-      {
-        headers: {
-          Authorization: authHeader,
-          'Content-Type': 'application/json',
-        },
+    }>(accountsReq.url, {
+      headers: {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
       },
-    );
+    });
 
     if (
       !orgsResponse.data ||
