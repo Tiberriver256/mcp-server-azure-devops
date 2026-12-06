@@ -41,7 +41,6 @@ export async function getPipelineLog(
       const route = `${encodeURIComponent(projectId)}/_apis/build/builds/${runId}/logs/${logId}`;
       const url = new URL(`${route}`, `${baseUrl}/`);
       url.searchParams.set('api-version', apiVersion);
-      url.searchParams.set('format', 'json');
       if (typeof startLine === 'number') {
         url.searchParams.set('startLine', startLine.toString());
       }

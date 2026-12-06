@@ -6,6 +6,7 @@ import {
 } from '../errors/index.ts';
 import type { ToolContext } from './azure-devops-session.ts';
 import {
+  clearIdentityApiVersionCache,
   isUuid,
   resolveCurrentUserId,
   resolveIdentityId,
@@ -89,7 +90,8 @@ void describe('identity-resolver', () => {
     assert.strictEqual(requestMock.mock.callCount(), 0);
   });
 
-  void it('resolves email via identityBaseUrl on Services and Server', async () => {
+  void it('resolves email via identityBaseUrl on Services and Server with OPTIONS api-version negotiation', async () => {
+    clearIdentityApiVersionCache();
     const { ctx, requestMock } = makeMockCtx({
       type: 'server',
       identityBaseUrl: 'https://ado.corp:8080/tfs/DefaultCollection',
@@ -104,16 +106,25 @@ void describe('identity-resolver', () => {
     });
     const result = await resolveIdentityId(ctx, 'bob@corp.local');
     assert.strictEqual(result.id, '22222222-2222-4222-8222-222222222222');
-    assert.strictEqual(requestMock.mock.callCount(), 1);
-    const callArg = requestMock.mock.calls[0].arguments[0] as {
+    assert.strictEqual(requestMock.mock.callCount(), 2);
+    const optionsCall = requestMock.mock.calls[0].arguments[0] as {
+      method: string;
+      url: string;
+    };
+    assert.strictEqual(optionsCall.method, 'OPTIONS');
+    assert.strictEqual(
+      optionsCall.url,
+      'https://ado.corp:8080/tfs/DefaultCollection/_apis/ims',
+    );
+    const getCall = requestMock.mock.calls[1].arguments[0] as {
       url: string;
       query: Record<string, string>;
     };
     assert.strictEqual(
-      callArg.url,
+      getCall.url,
       'https://ado.corp:8080/tfs/DefaultCollection/_apis/identities',
     );
-    assert.strictEqual(callArg.query['api-version'], '6.0');
+    assert.strictEqual(getCall.query['api-version'], '6.0');
   });
 
   void it('disambiguates multiple candidates by exact email match and rejects ambiguous names', async () => {

@@ -35,7 +35,11 @@ export async function createBranch(
       options.repositoryId,
       options.projectId,
     );
-    if (!result.every((r) => r.success)) {
+    if (
+      !Array.isArray(result) ||
+      result.length === 0 ||
+      !result.every((r) => r.success)
+    ) {
       throw new AzureDevOpsError('Failed to create new branch');
     }
   } catch (error) {

@@ -15,6 +15,29 @@ import { createSessionFromEnv } from '../../../shared/session/azure-devops-sessi
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import type { UserProfile } from '../types.ts';
 
+export function buildGetMeRequest(serverUrl: string): {
+  readonly method: 'GET';
+  readonly url: string;
+} {
+  if (!isAzureDevOpsServicesUrl(serverUrl)) {
+    throw new AzureDevOpsValidationError(
+      'The get_me profile endpoint is only available for Azure DevOps Services',
+    );
+  }
+  const baseUrls = resolveAzureDevOpsBaseUrls(serverUrl);
+  const organization = baseUrls.organization;
+  if (!organization) {
+    throw new AzureDevOpsValidationError(
+      'Could not extract organization from Azure DevOps Services URL',
+    );
+  }
+  // Use org-scoped vssps.dev.azure.com so organization-scoped PATs authenticate (app.vssps.visualstudio.com returns 401 for org-scoped PATs).
+  return {
+    method: 'GET',
+    url: `https://vssps.dev.azure.com/${encodeURIComponent(organization)}/_apis/profile/profiles/me?api-version=7.1`,
+  };
+}
+
 /**
  * Get details of the currently authenticated user (Azure DevOps Services only).
  */
@@ -27,20 +50,7 @@ export async function getMe(
       ? connectionOrContext.config.organizationUrl
       : connectionOrContext.serverUrl;
 
-    if (!isAzureDevOpsServicesUrl(serverUrl)) {
-      throw new AzureDevOpsValidationError(
-        'The get_me profile endpoint is only available for Azure DevOps Services',
-      );
-    }
-
-    const baseUrls = resolveAzureDevOpsBaseUrls(serverUrl);
-    const organization = baseUrls.organization;
-
-    if (!organization) {
-      throw new AzureDevOpsValidationError(
-        'Could not extract organization from Azure DevOps Services URL',
-      );
-    }
+    const req = buildGetMeRequest(serverUrl);
 
     const ctx = isContext
       ? connectionOrContext
@@ -51,15 +61,12 @@ export async function getMe(
       id: string;
       displayName?: string;
       emailAddress?: string;
-    }>(
-      `https://vssps.dev.azure.com/${encodeURIComponent(organization)}/_apis/profile/profiles/me?api-version=7.1`,
-      {
-        headers: {
-          Authorization: authHeader,
-          'Content-Type': 'application/json',
-        },
+    }>(req.url, {
+      headers: {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
       },
-    );
+    });
 
     const profile = response.data;
     if (

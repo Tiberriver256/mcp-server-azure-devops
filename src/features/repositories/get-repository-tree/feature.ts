@@ -56,7 +56,7 @@ export async function getRepositoryTree(
     const treeItems: RepositoryTreeItem[] = [];
     const stats = { directories: 0, files: 0 };
 
-    for (const item of items) {
+    for (const item of items ?? []) {
       const path = item.path || '';
       if (path === rootPath || item.gitObjectType === GitObjectType.Bad) {
         continue;

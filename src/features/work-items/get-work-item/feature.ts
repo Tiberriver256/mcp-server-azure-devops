@@ -77,19 +77,24 @@ export async function getWorkItem(
       return workItem;
     }
 
-    // Get all possible fields for this work item type
-    const allFields =
-      workItemTypeFieldsCache[projectName]?.[workItemType] ??
-      (await witApi.getWorkItemTypeFieldsWithReferences(
+    // Get all possible fields for this work item type without caching null/undefined responses
+    let allFields = workItemTypeFieldsCache[projectName]?.[workItemType];
+    if (!allFields) {
+      const fetchedFields = await witApi.getWorkItemTypeFieldsWithReferences(
         projectName,
         workItemType,
         WorkItemTypeFieldsExpandLevel.All,
-      ));
-
-    workItemTypeFieldsCache[projectName] = {
-      ...workItemTypeFieldsCache[projectName],
-      [workItemType]: allFields,
-    };
+      );
+      if (Array.isArray(fetchedFields)) {
+        allFields = fetchedFields;
+        workItemTypeFieldsCache[projectName] = {
+          ...workItemTypeFieldsCache[projectName],
+          [workItemType]: fetchedFields,
+        };
+      } else {
+        allFields = [];
+      }
+    }
 
     // Create a new work item object with all fields
     const enhancedWorkItem = { ...workItem };

@@ -81,13 +81,14 @@ void describe('getPipelineRun unit', () => {
     const run = await getPipelineRun(mockConnection, {
       projectId: 'test-project',
       runId: 200,
+      pipelineId: 42,
     });
 
     assert.deepStrictEqual(run, baseRun);
     assert.strictEqual(mockRestGet.mock.callCount(), 1);
     const requestUrl = mockRestGet.mock.calls[0]?.arguments[0];
     assert.ok(requestUrl);
-    assert.ok(requestUrl.includes('/_apis/pipelines/runs/200'));
+    assert.ok(requestUrl.includes('/_apis/pipelines/42/runs/200'));
     assert.ok(requestUrl.includes('api-version=7.1'));
   });
 
@@ -198,35 +199,16 @@ void describe('getPipelineRun unit', () => {
     );
   });
 
-  void it('falls back to generic run endpoint when pipeline-specific lookup fails', async () => {
-    mockRestGet.mock.mockImplementationOnce(
-      () => Promise.resolve({ statusCode: 404, result: null, headers: {} }),
-      0,
-    );
-    mockRestGet.mock.mockImplementationOnce(
+  void it('throws resource not found without calling non-spec /pipelines/runs/{runId} when pipelineId cannot be resolved', async () => {
+    await assert.rejects(
       () =>
-        Promise.resolve({
-          statusCode: 200,
-          result: baseRun,
-          headers: {},
+        getPipelineRun(mockConnection, {
+          projectId: 'test-project',
+          runId: 200,
         }),
-      1,
+      AzureDevOpsResourceNotFoundError,
     );
-
-    const run = await getPipelineRun(mockConnection, {
-      projectId: 'test-project',
-      runId: 200,
-      pipelineId: 42,
-    });
-
-    assert.deepStrictEqual(run, baseRun);
-    assert.strictEqual(mockRestGet.mock.callCount(), 2);
-    const firstUrl = mockRestGet.mock.calls[0]?.arguments[0];
-    const secondUrl = mockRestGet.mock.calls[1]?.arguments[0];
-    assert.ok(firstUrl);
-    assert.ok(secondUrl);
-    assert.ok(firstUrl.includes('/pipelines/42/runs/200'));
-    assert.ok(secondUrl.includes('/pipelines/runs/200'));
+    assert.strictEqual(mockRestGet.mock.callCount(), 0);
   });
 
   void it('maps authentication errors', async () => {
@@ -239,6 +221,7 @@ void describe('getPipelineRun unit', () => {
         getPipelineRun(mockConnection, {
           projectId: 'test-project',
           runId: 200,
+          pipelineId: 42,
         }),
       AzureDevOpsAuthenticationError,
     );
@@ -254,6 +237,7 @@ void describe('getPipelineRun unit', () => {
         getPipelineRun(mockConnection, {
           projectId: 'test-project',
           runId: 200,
+          pipelineId: 42,
         }),
       AzureDevOpsError,
     );
