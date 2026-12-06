@@ -53,6 +53,12 @@ export async function getPipelineRun(
       options.pipelineId,
     );
 
+    if (typeof resolvedPipelineId !== 'number') {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Unable to resolve pipelineId for run ${runId} in project ${projectId}. Provide pipelineId explicitly or verify that run ${runId} exists.`,
+      );
+    }
+
     const encodedProject = encodeURIComponent(projectId);
 
     const requestOptions = pipelinesApi.createRequestOptions(
@@ -60,40 +66,16 @@ export async function getPipelineRun(
       apiVersion,
     );
 
-    const buildRunUrl = (pipelineId?: number) => {
-      const route =
-        typeof pipelineId === 'number'
-          ? `${encodedProject}/_apis/pipelines/${pipelineId}/runs/${runId}`
-          : `${encodedProject}/_apis/pipelines/runs/${runId}`;
-      const url = new URL(`${route}`, `${baseUrl}/`);
-      url.searchParams.set('api-version', apiVersion);
-      return url;
-    };
+    const route = `${encodedProject}/_apis/pipelines/${resolvedPipelineId}/runs/${runId}`;
+    const url = new URL(`${route}`, `${baseUrl}/`);
+    url.searchParams.set('api-version', apiVersion);
 
-    const urlsToTry: URL[] = [];
-    if (typeof resolvedPipelineId === 'number') {
-      urlsToTry.push(buildRunUrl(resolvedPipelineId));
-    }
-    urlsToTry.push(buildRunUrl());
+    const response = await pipelinesApi.rest.get<PipelineRunDetails | null>(
+      url.toString(),
+      requestOptions,
+    );
 
-    let response: {
-      statusCode: number;
-      result: PipelineRunDetails | null;
-    } | null = null;
-
-    for (const url of urlsToTry) {
-      const attempt = await pipelinesApi.rest.get<PipelineRunDetails | null>(
-        url.toString(),
-        requestOptions,
-      );
-
-      if (attempt.statusCode !== 404 && attempt.result) {
-        response = attempt;
-        break;
-      }
-    }
-
-    if (!response || !response.result) {
+    if (response.statusCode === 404 || !response.result) {
       throw new AzureDevOpsResourceNotFoundError(
         `Pipeline run ${runId} not found in project ${projectId}`,
       );

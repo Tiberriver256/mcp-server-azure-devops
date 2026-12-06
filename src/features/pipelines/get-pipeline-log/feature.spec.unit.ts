@@ -87,7 +87,7 @@ void describe('getPipelineLog unit', () => {
     assert.ok(requestUrl);
     const url = new URL(requestUrl);
     assert.ok(url.pathname.includes('/build/builds/101/logs/7'));
-    assert.strictEqual(url.searchParams.get('format'), 'json');
+    assert.strictEqual(url.searchParams.get('format'), null);
     assert.strictEqual(url.searchParams.get('startLine'), '10');
     assert.strictEqual(url.searchParams.get('endLine'), '20');
   });

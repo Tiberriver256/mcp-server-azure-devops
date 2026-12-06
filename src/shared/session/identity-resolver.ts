@@ -1,8 +1,92 @@
 import type { ToolContext } from './azure-devops-session.ts';
+import type { AzureDevOpsBaseUrls } from '../azure-devops-url.ts';
+import {
+  buildAreaCacheKey,
+  buildAreaOptionsUrl,
+  createBoundedAsyncCache,
+  parseOptionsCatalog,
+  resolveVersionFromCatalog,
+} from '../api-version.ts';
+import type { ApiResourceLocationLike } from '../api-version.ts';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../errors/index.ts';
+
+const IMS_AREA = 'ims';
+const IMS_IDENTITIES_LOCATION_ID = '28010c54-d0c0-4c89-a5b0-1c9e188b9fb7';
+const OPTIONS_TIMEOUT_MS = 10_000;
+const OPTIONS_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+const imsAreaCache = createBoundedAsyncCache<Map<
+  string,
+  ApiResourceLocationLike
+> | null>();
+
+export function clearIdentityApiVersionCache(): void {
+  imsAreaCache.clear();
+}
+
+export function buildResolveIdentityRequest(params: {
+  readonly baseUrls: AzureDevOpsBaseUrls;
+  readonly identifier: string;
+  readonly apiVersion: string;
+}) {
+  const baseUrl = params.baseUrls.identityBaseUrl.replace(/\/+$/, '');
+  return {
+    method: 'GET' as const,
+    url: `${baseUrl}/_apis/identities`,
+    query: {
+      searchFilter: 'General' as const,
+      filterValue: params.identifier,
+      queryMembership: 'None' as const,
+      'api-version': params.apiVersion,
+    },
+  };
+}
+
+async function negotiateIdentityApiVersion(
+  ctx: ToolContext,
+  baseUrls: AzureDevOpsBaseUrls,
+): Promise<string> {
+  if (baseUrls.type === 'services') {
+    return '7.1';
+  }
+  const fallback = ctx.config.apiVersion;
+  const baseUrl = baseUrls.identityBaseUrl.replace(/\/+$/, '');
+  const cacheKey = buildAreaCacheKey(baseUrl, IMS_AREA);
+  const optionsUrl = buildAreaOptionsUrl(baseUrl, IMS_AREA);
+
+  const locations = await imsAreaCache.getOrLoad(cacheKey, async () => {
+    try {
+      const response = await ctx.requestAzureDevOps<unknown>({
+        method: 'OPTIONS',
+        url: optionsUrl,
+        headers: { Accept: 'application/json' },
+        timeoutMs: OPTIONS_TIMEOUT_MS,
+        maxResponseBytes: OPTIONS_MAX_RESPONSE_BYTES,
+        context: 'negotiate ims api-version',
+      });
+      if (response.status !== 200) {
+        return null;
+      }
+      return parseOptionsCatalog(response.data, {
+        allowEmpty: false,
+        includeUnkeyedEntries: true,
+      });
+    } catch {
+      return null;
+    }
+  });
+
+  return resolveVersionFromCatalog(
+    locations,
+    IMS_IDENTITIES_LOCATION_ID,
+    'identities',
+    fallback,
+    { fallbackToFirstVersioned: true },
+  ).apiVersion;
+}
 
 export const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -110,19 +194,15 @@ export async function resolveIdentityId(
     organizationId && typeof ctx.resolveBaseUrls === 'function'
       ? ctx.resolveBaseUrls({ organizationId })
       : ctx.baseUrls;
-  const baseUrl = baseUrls.identityBaseUrl.replace(/\/+$/, '');
-  const apiVersion =
-    baseUrls.type === 'services' ? '7.1' : ctx.config.apiVersion;
+  const apiVersion = await negotiateIdentityApiVersion(ctx, baseUrls);
+  const req = buildResolveIdentityRequest({
+    baseUrls,
+    identifier: trimmed,
+    apiVersion,
+  });
 
   const response = await ctx.requestAzureDevOps<IdentitiesResponse>({
-    method: 'GET',
-    url: `${baseUrl}/_apis/identities`,
-    query: {
-      searchFilter: 'General',
-      filterValue: trimmed,
-      queryMembership: 'None',
-      'api-version': apiVersion,
-    },
+    ...req,
     context: `resolve identity '${trimmed}'`,
   });
 

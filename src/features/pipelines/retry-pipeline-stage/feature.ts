@@ -2,6 +2,10 @@ import type { WebApi } from 'azure-devops-node-api';
 import type { UpdateStageParameters } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import { StageUpdateType } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import {
+  compareApiVersions,
+  parseApiVersion,
+} from '../../../shared/api-version.ts';
+import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
   AzureDevOpsPermissionError,
@@ -62,6 +66,40 @@ function isUnsupportedStageEndpointError(
   return false;
 }
 
+export function buildStageUpdateParameters(params: {
+  readonly state: StageActionState;
+  readonly stageUpdateType: StageUpdateType;
+  readonly forceRetryAllJobs: boolean;
+  readonly retryDependencies?: boolean;
+  readonly negotiatedApiVersion?: string;
+}): UpdateStageParameters {
+  const parsed = params.negotiatedApiVersion
+    ? parseApiVersion(params.negotiatedApiVersion)
+    : null;
+  const supportsV72Fields =
+    parsed === null || compareApiVersions(parsed, { major: 7, minor: 2 }) >= 0;
+
+  if (!supportsV72Fields && params.state === 'run') {
+    throw new AzureDevOpsValidationError(
+      `Stage state "run" requires Azure DevOps REST API 7.2 or later (server negotiated ${params.negotiatedApiVersion}).`,
+    );
+  }
+  if (!supportsV72Fields && params.retryDependencies !== undefined) {
+    throw new AzureDevOpsValidationError(
+      `Option "retryDependencies" requires Azure DevOps REST API 7.2 or later (server negotiated ${params.negotiatedApiVersion}).`,
+    );
+  }
+
+  const updateParameters: UpdateStageParameters = {
+    state: params.stageUpdateType,
+    forceRetryAllJobs: params.forceRetryAllJobs,
+    ...(supportsV72Fields && params.retryDependencies !== undefined
+      ? { retryDependencies: params.retryDependencies }
+      : {}),
+  };
+  return updateParameters;
+}
+
 /**
  * Retry, cancel, or run a specific stage in an Azure Pipelines build run.
  * Requires Azure DevOps Server 2020 (API version 6.0-preview.1) or later, or Azure DevOps Services.
@@ -89,13 +127,6 @@ export async function retryPipelineStage(
   }
 
   const forceRetryAllJobs = options.forceRetryAllJobs ?? false;
-  const updateParameters: UpdateStageParameters = {
-    state: stageUpdateType,
-    forceRetryAllJobs,
-  };
-  if (options.retryDependencies !== undefined) {
-    updateParameters.retryDependencies = options.retryDependencies;
-  }
 
   try {
     const buildApi = await connection.getBuildApi();
@@ -116,6 +147,13 @@ export async function retryPipelineStage(
           'Retrying or updating pipeline stages is not supported by this Azure DevOps server (for example Azure DevOps Server 2019 / API version 5.0). Stage updates require Azure DevOps Server 2020 (API version 6.0-preview.1) or later, or Azure DevOps Services.',
         );
       }
+      const updateParameters = buildStageUpdateParameters({
+        state,
+        stageUpdateType,
+        forceRetryAllJobs,
+        retryDependencies: options.retryDependencies,
+        negotiatedApiVersion: verData.apiVersion,
+      });
       const optionsWithHeaders = verData.apiVersion
         ? {
             acceptHeader: buildApi.createAcceptHeader(
@@ -141,6 +179,12 @@ export async function retryPipelineStage(
       }
     } else {
       // Fallback for unit-test mocks exposing only buildApi.updateStage
+      const updateParameters = buildStageUpdateParameters({
+        state,
+        stageUpdateType,
+        forceRetryAllJobs,
+        retryDependencies: options.retryDependencies,
+      });
       await buildApi.updateStage(
         updateParameters,
         buildId,

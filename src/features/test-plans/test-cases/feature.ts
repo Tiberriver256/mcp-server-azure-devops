@@ -1,4 +1,8 @@
 import type { WebApi } from 'azure-devops-node-api';
+import {
+  compareApiVersions,
+  parseApiVersion,
+} from '../../../shared/api-version.ts';
 import type {
   SuiteTestCaseCreateUpdateParameters,
   TestCase,
@@ -167,12 +171,69 @@ export async function removeTestCasesFromSuite(
     }
 
     const testPlanApi = await connection.getTestPlanApi();
-    await testPlanApi.removeTestCasesFromSuite(
-      project,
-      options.planId,
-      options.suiteId,
-      uniqueIds.join(','),
-    );
+    const idList = uniqueIds.join(',');
+    const suiteTestCaseLocationId = 'a9bd61ac-45cf-4d13-9441-43dcd01edf8d';
+
+    if (
+      testPlanApi.vsoClient &&
+      typeof testPlanApi.vsoClient.getVersioningData === 'function' &&
+      testPlanApi.rest &&
+      typeof testPlanApi.rest.del === 'function' &&
+      typeof testPlanApi.createRequestOptions === 'function'
+    ) {
+      const probe = await testPlanApi.vsoClient.getVersioningData(
+        '7.2-preview.3',
+        'testplan',
+        suiteTestCaseLocationId,
+        { project, planId: options.planId, suiteId: options.suiteId },
+        { testIds: idList },
+      );
+      const parsedVer = probe?.apiVersion
+        ? parseApiVersion(probe.apiVersion)
+        : null;
+      const isLegacyPathStyle =
+        parsedVer !== null &&
+        compareApiVersions(parsedVer, { major: 7, minor: 0 }) < 0;
+
+      const verData = isLegacyPathStyle
+        ? await testPlanApi.vsoClient.getVersioningData(
+            '7.2-preview.3',
+            'testplan',
+            suiteTestCaseLocationId,
+            {
+              project,
+              planId: options.planId,
+              suiteId: options.suiteId,
+              testCaseIds: idList,
+            },
+          )
+        : probe;
+
+      if (!verData?.requestUrl) {
+        throw new AzureDevOpsValidationError(
+          'Unable to resolve Test Plan suite test case removal endpoint URL',
+        );
+      }
+      const reqOpts = testPlanApi.createRequestOptions(
+        'application/json',
+        verData.apiVersion,
+      );
+      await testPlanApi.rest.del(verData.requestUrl, reqOpts);
+    } else if (typeof testPlanApi.removeTestCasesListFromSuite === 'function') {
+      await testPlanApi.removeTestCasesListFromSuite(
+        project,
+        options.planId,
+        options.suiteId,
+        idList,
+      );
+    } else {
+      await testPlanApi.removeTestCasesFromSuite(
+        project,
+        options.planId,
+        options.suiteId,
+        idList,
+      );
+    }
 
     return {
       planId: options.planId,

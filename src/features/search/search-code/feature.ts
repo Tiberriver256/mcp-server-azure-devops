@@ -1,5 +1,9 @@
 import type { WebApi } from 'azure-devops-node-api';
 import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import {
+  compareApiVersions,
+  parseApiVersion,
+} from '../../../shared/api-version.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/index.ts';
 import { resolveAzureDevOpsBaseUrls } from '../../../shared/azure-devops-url.ts';
 import { logError } from '../../../shared/logging.ts';
@@ -20,6 +24,48 @@ import type {
 
 const MAX_ENRICHED_FILE_BYTES = 1024 * 1024; // 1 MiB per file when enriching code search
 
+export function buildCodeSearchRequest(params: {
+  readonly searchBaseUrl: string;
+  readonly projectId: string;
+  readonly apiVersion: string;
+  readonly options: SearchCodeOptions;
+}): {
+  readonly method: 'POST';
+  readonly url: string;
+  readonly query: { readonly 'api-version': string };
+  readonly body: CodeSearchRequest;
+} {
+  const { searchBaseUrl, projectId, apiVersion, options } = params;
+  const top = options.includeContent
+    ? Math.min(options.top || 10, 10)
+    : options.top;
+  const parsedVersion = parseApiVersion(apiVersion);
+  const supportsIncludeSnippet =
+    parsedVersion === null ||
+    compareApiVersions(parsedVersion, { major: 6, minor: 0 }) >= 0;
+
+  const body: CodeSearchRequest = {
+    searchText: options.searchText,
+    $skip: options.skip,
+    $top: top,
+    filters: {
+      Project: [projectId],
+      ...(options.filters || {}),
+    },
+    includeFacets: true,
+    ...(supportsIncludeSnippet && options.includeSnippet !== undefined
+      ? { includeSnippet: options.includeSnippet }
+      : {}),
+  };
+
+  return {
+    method: 'POST',
+    url: `${searchBaseUrl}/${encodeURIComponent(projectId)}/_apis/search/codesearchresults`,
+    query: { 'api-version': apiVersion },
+    body,
+  };
+}
+
 /**
  * Search for code in Azure DevOps repositories.
  */
@@ -31,28 +77,12 @@ export async function searchCode(
   const session =
     ctx ?? createSessionFromEnv({ organizationUrl: connection.serverUrl });
 
-  const top = options.includeContent
-    ? Math.min(options.top || 10, 10)
-    : options.top;
-
   const projectId = session.resolveOptionalProjectId(options.projectId);
   if (!projectId) {
     throw new AzureDevOpsValidationError(
       'Project ID is required. Either provide a projectId or set the AZURE_DEVOPS_DEFAULT_PROJECT environment variable.',
     );
   }
-
-  const searchRequest: CodeSearchRequest = {
-    searchText: options.searchText,
-    $skip: options.skip,
-    $top: top,
-    filters: {
-      Project: [projectId],
-      ...(options.filters || {}),
-    },
-    includeFacets: true,
-    includeSnippet: options.includeSnippet,
-  };
 
   const baseUrls = resolveAzureDevOpsBaseUrls(connection.serverUrl, {
     organizationId: options.organizationId,
@@ -66,19 +96,22 @@ export async function searchCode(
     'codeSearchResults',
   );
 
-  const searchUrl = `${baseUrls.searchBaseUrl}/${encodeURIComponent(projectId)}/_apis/search/codesearchresults`;
+  const req = buildCodeSearchRequest({
+    searchBaseUrl: baseUrls.searchBaseUrl,
+    projectId,
+    apiVersion,
+    options,
+  });
   const searchResponse = await session.requestAzureDevOps<CodeSearchResponse>({
-    method: 'POST',
-    url: searchUrl,
-    query: { 'api-version': apiVersion },
-    body: searchRequest,
+    ...req,
     context: 'searching code',
   });
 
   const results = searchResponse.data;
+  const resultItems = Array.isArray(results?.results) ? results.results : [];
 
-  if (options.includeContent && results.results.length > 0) {
-    await enrichResultsWithContent(connection, results.results);
+  if (options.includeContent && resultItems.length > 0) {
+    await enrichResultsWithContent(connection, resultItems);
   }
 
   return results;
@@ -93,6 +126,9 @@ async function enrichResultsWithContent(
 
     await mapWithConcurrency(results, 5, async (result) => {
       try {
+        const commitId = Array.isArray(result.versions)
+          ? result.versions[0]?.changeId
+          : undefined;
         const contentStream = await gitApi.getItemContent(
           result.repository.id,
           result.path,
@@ -102,10 +138,12 @@ async function enrichResultsWithContent(
           undefined,
           undefined,
           false,
-          {
-            version: result.versions[0]?.changeId,
-            versionType: GitVersionType.Commit,
-          },
+          commitId
+            ? {
+                version: commitId,
+                versionType: GitVersionType.Commit,
+              }
+            : undefined,
           true,
         );
 

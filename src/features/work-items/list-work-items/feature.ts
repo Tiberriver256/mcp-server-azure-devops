@@ -19,15 +19,11 @@ function escapeWiqlString(value: string): string {
 }
 
 /**
- * Constructs the default WIQL query for listing work items
+ * Constructs the default WIQL query for listing work items.
+ * Team scoping is passed via `TeamContext`, not a WIQL `[System.TeamId]` field (which does not exist).
  */
-function constructDefaultWiql(projectId: string, teamId?: string): string {
-  let query = `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '${escapeWiqlString(projectId)}'`;
-  if (teamId) {
-    query += ` AND [System.TeamId] = '${escapeWiqlString(teamId)}'`;
-  }
-  query += ' ORDER BY [System.Id]';
-  return query;
+function constructDefaultWiql(projectId: string): string {
+  return `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '${escapeWiqlString(projectId)}' ORDER BY [System.Id]`;
 }
 
 /**
@@ -53,15 +49,15 @@ export async function listWorkItems(
         team: teamId,
       };
       const queryResult = await witApi.queryById(queryId, teamContext);
-      workItemRefs = queryResult.workItems || [];
+      workItemRefs = queryResult?.workItems || [];
     } else {
-      const query = wiql || constructDefaultWiql(projectId, teamId);
+      const query = wiql || constructDefaultWiql(projectId);
       const teamContext: TeamContext = {
         project: projectId,
         team: teamId,
       };
       const queryResult = await witApi.queryByWiql({ query }, teamContext);
-      workItemRefs = queryResult.workItems || [];
+      workItemRefs = queryResult?.workItems || [];
     }
 
     // Apply pagination in memory

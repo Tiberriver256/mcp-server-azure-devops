@@ -29,9 +29,8 @@ export async function getAllRepositoriesTree(
 ): Promise<AllRepositoriesTreeResponse> {
   try {
     const gitApi = await connection.getGitApi();
-    let repositories: GitRepository[] = await gitApi.getRepositories(
-      options.projectId,
-    );
+    let repositories: GitRepository[] =
+      (await gitApi.getRepositories(options.projectId)) ?? [];
 
     if (options.repositoryPattern) {
       const repoMatcher = compileGlobMatcher(options.repositoryPattern);
@@ -80,7 +79,7 @@ export async function getAllRepositoriesTree(
             },
           );
 
-          const itemsToProcess = allItems.filter(
+          const itemsToProcess = (allItems ?? []).filter(
             (item) =>
               item.path !== '/' && item.gitObjectType !== GitObjectType.Bad,
           );
@@ -107,7 +106,7 @@ export async function getAllRepositoriesTree(
             },
           );
 
-          const itemsToProcess = rootItems.filter(
+          const itemsToProcess = (rootItems ?? []).filter(
             (item) =>
               item.path !== '/' && item.gitObjectType !== GitObjectType.Bad,
           );
@@ -279,7 +278,7 @@ async function processItems(
           },
         );
 
-        const itemsToProcess = childItems.filter(
+        const itemsToProcess = (childItems ?? []).filter(
           (child: GitItem) =>
             child.path !== folder.path &&
             child.gitObjectType !== GitObjectType.Bad,
