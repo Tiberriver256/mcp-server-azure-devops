@@ -1,7 +1,7 @@
 # Azure DevOps MCP Server
 
 [![CI](https://github.com/Tiberriver256/mcp-server-azure-devops/actions/workflows/main.yml/badge.svg)](https://github.com/Tiberriver256/mcp-server-azure-devops/actions/workflows/main.yml)
-[![npm version](https://img.shields.io/npm/v/@tiberriver256/mcp-server-azure-devops)](https://www.npmjs.com/package/@tiberriver256/mcp-server-azure-devops)
+[![npm version](https://badgen.net/npm/v/@tiberriver256/mcp-server-azure-devops)](https://www.npmjs.com/package/@tiberriver256/mcp-server-azure-devops)
 [![Node.js >=24.0.0](https://img.shields.io/badge/node-%3E%3D24.0.0-brightgreen)](./package.json)
 
 <!-- doc-meta: mode=tutorial, audience=USER, OPS, CONTRIB, AGENT-REPO, AGENT-MCP -->
