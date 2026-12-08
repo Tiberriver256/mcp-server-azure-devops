@@ -91,10 +91,9 @@ void describe('PAT scope resolver (pure core)', () => {
       TOOLSET_PRESETS['ci-debug'],
       false,
     );
-    assert.ok(
-      withProjects[0]?.includes(
-        'https://dev.azure.com/contoso/_usersSettings/tokens',
-      ),
+    assert.equal(
+      withProjects[0],
+      'Create a Personal Access Token (PAT) at: https://dev.azure.com/contoso/_usersSettings/tokens',
     );
     assert.ok(withProjects.some((l) => l.includes('Build (Read & Execute)')));
     assert.ok(withProjects.some((l) => l.includes('Code (Read & Write)')));
