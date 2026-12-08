@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.5](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.4...mcp-server-azure-devops-v0.2.5) (2026-12-08)
+
+
+### Features
+
+* **cli:** add tailored PAT scope guidance to init and expand doctor checks ([#460](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/460)) ([16afeb3](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/16afeb3f6c8fb3ed532e2f35c45b8940c56ebffe))
+
 ## [0.2.4](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.3...mcp-server-azure-devops-v0.2.4) (2026-12-06)
 
 
