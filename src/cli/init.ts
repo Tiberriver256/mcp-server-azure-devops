@@ -5,6 +5,12 @@ import {
   formatOrgUrlForLog,
   resolveAzureDevOpsBaseUrls,
 } from '../shared/azure-devops-url.ts';
+import {
+  parseBooleanOption,
+  parseCsvList,
+  resolveSelectedToolsets,
+} from '../shared/config/tool-filter.ts';
+import type { ToolsetName } from '../shared/config/tool-filter.ts';
 import { VERSION } from '../shared/config/version.ts';
 import {
   AzureDevOpsValidationError,
@@ -24,6 +30,7 @@ import {
 import type { ClientPathContext, TargetClient } from './client-config.ts';
 import { renderSelfDocumentingEnvFile } from './env-template.ts';
 import type { EnvTemplateValues } from './env-template.ts';
+import { formatPatScopeGuidance, isPlaceholderValue } from './pat-scopes.ts';
 import {
   detectAzureDevOpsFromGitCwd,
   probeAzureCliLogin,
@@ -143,6 +150,9 @@ function validateOrgUrlInput(raw: string): string | undefined {
   if (/[\r\n\0]/.test(trimmed)) {
     return 'URL must not contain control characters.';
   }
+  if (isPlaceholderValue(trimmed)) {
+    return 'Replace the <PLACEHOLDER> text with your real organization or collection URL.';
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.username || parsed.password) {
@@ -168,7 +178,34 @@ function validatePatInput(raw: string): string | undefined {
   if (/[\r\n\0]/.test(raw)) {
     return 'PAT must not contain newline or NUL characters.';
   }
+  if (isPlaceholderValue(raw)) {
+    return 'Replace the <PLACEHOLDER> text with a real Personal Access Token.';
+  }
   return undefined;
+}
+
+const DOCTOR_SECRET_ENV_KEYS = [
+  'AZURE_DEVOPS_PAT',
+  'AZURE_DEVOPS_HTTP_AUTH_TOKEN',
+  'AZURE_DEVOPS_WEBHOOK_SECRET',
+  'AZURE_DEVOPS_OBO_CLIENT_SECRET',
+  'AZURE_CLIENT_SECRET',
+] as const;
+
+function writePatScopeGuidance(
+  io: TerminalIO,
+  orgUrl: string,
+  toolsets: readonly ToolsetName[],
+  readOnly: boolean,
+  includeProbeScopeNote: boolean,
+): void {
+  const lines = formatPatScopeGuidance(orgUrl, toolsets, readOnly, {
+    includeProbeScopeNote,
+  });
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    writeLine(io, i === 0 ? paint(io, 'cyan', line) : paint(io, 'dim', line));
+  }
 }
 
 function formatInitHelp(): string {
@@ -444,7 +481,59 @@ export async function runInitCli(
       }
     }
 
-    // 2. Authentication Method (Server locks strictly to `pat`)
+    // 2. Toolset Scope and Read-Only Guard (collected before PAT so the wizard
+    // prints exact least-privilege PAT scopes for the user's chosen toolsets)
+    let toolsets: string | undefined = opts.toolsets?.trim() || undefined;
+    let readOnly: boolean = opts['read-only'];
+
+    if (!nonInteractive) {
+      if (toolsets === undefined) {
+        const pickedToolsets = await selectPrompt(io, reader, {
+          message: 'Toolset exposure',
+          defaultIndex: 0,
+          choices: [
+            {
+              value: 'all',
+              label: 'All 77 tools across 13 toolsets',
+              hint: 'default',
+            },
+            {
+              value: 'pr-review',
+              label: 'pr-review preset',
+              hint: 'users, projects, repositories, and pull requests',
+            },
+            {
+              value: 'ci-debug',
+              label: 'ci-debug preset',
+              hint: 'projects, pipelines, and pull requests',
+            },
+            {
+              value: 'boards',
+              label: 'boards preset',
+              hint: 'users, projects, work items, search, and sprints',
+            },
+            {
+              value: 'core',
+              label: 'core preset',
+              hint: 'users, organizations, projects, repositories, work items, and pull requests',
+            },
+          ],
+        });
+        toolsets = pickedToolsets === 'all' ? undefined : pickedToolsets;
+      }
+
+      if (!opts['read-only']) {
+        readOnly = await confirmPrompt(io, reader, {
+          message:
+            'Enable read-only mode (blocks all write and local file-download tools)?',
+          defaultValue: false,
+        });
+      }
+    }
+
+    const selectedToolsets = resolveSelectedToolsets(parseCsvList(toolsets));
+
+    // 3. Authentication Method (Server locks strictly to `pat`)
     let authMethod: InitAuthMethod;
     if (opts.auth) {
       const parsedAuth = parseInitAuthMethod(opts.auth);
@@ -500,7 +589,7 @@ export async function runInitCli(
       });
     }
 
-    // 3. Credentials, API Version, and Live Connection Verification
+    // 4. Credentials, API Version, and Live Connection Verification
     let pat: string | undefined =
       opts.pat ?? (nonInteractive ? env.AZURE_DEVOPS_PAT : undefined);
     let apiVersion: string | undefined =
@@ -549,9 +638,20 @@ export async function runInitCli(
           apiVersion = '7.0';
         }
       } else {
-        // Interactive PAT entry with live probe and retry loop
+        // Interactive PAT entry with least-privilege scope guidance, live probe, and retry loop
+        let showScopeGuidance = !pat;
         while (true) {
           if (!pat) {
+            if (showScopeGuidance) {
+              writePatScopeGuidance(
+                io,
+                orgUrl,
+                selectedToolsets,
+                readOnly,
+                !skipProbe,
+              );
+              showScopeGuidance = false;
+            }
             pat = await passwordPrompt(io, reader, {
               message: 'Personal Access Token (PAT)',
               validate: validatePatInput,
@@ -629,6 +729,7 @@ export async function runInitCli(
             });
             orgUrl = normalizeOrgUrl(nextUrl);
             isCloud = resolveAzureDevOpsBaseUrls(orgUrl).type === 'services';
+            showScopeGuidance = true;
           }
           pat = undefined;
         }
@@ -682,6 +783,26 @@ export async function runInitCli(
       }
     } else if (authMethod === 'entra-obo') {
       if (!nonInteractive) {
+        writeLine(
+          io,
+          paint(io, 'cyan', 'Microsoft Entra ID On-Behalf-Of (OBO) checklist:'),
+        );
+        writeLine(
+          io,
+          paint(
+            io,
+            'dim',
+            '  1. Server app registration: expose api://<SERVER_CLIENT_ID>/Mcp.Invoke and grant admin consent for Azure DevOps user_impersonation.',
+          ),
+        );
+        writeLine(
+          io,
+          paint(
+            io,
+            'dim',
+            '  2. After init writes ado-mcp.env, uncomment exactly one AZURE_DEVOPS_OBO_* credential (Managed Identity, certificate, or secret).',
+          ),
+        );
         oboTenantId = await textPrompt(io, reader, {
           message: 'Microsoft Entra ID tenant GUID',
           defaultValue: '<TENANT_GUID>',
@@ -696,7 +817,7 @@ export async function runInitCli(
       }
     }
 
-    // 4. Optional Default Project
+    // 5. Optional Default Project
     let defaultProject: string | undefined = opts.project?.trim() || undefined;
     if (defaultProject === undefined && !nonInteractive) {
       if (discoveredProjects.length > 0) {
@@ -741,55 +862,6 @@ export async function runInitCli(
           defaultValue: detectedGit?.project ?? '',
         });
         defaultProject = entered || undefined;
-      }
-    }
-
-    // 5. Toolset Scope and Read-Only Guard
-    let toolsets: string | undefined = opts.toolsets?.trim() || undefined;
-    let readOnly: boolean = opts['read-only'];
-
-    if (!nonInteractive) {
-      if (toolsets === undefined) {
-        const pickedToolsets = await selectPrompt(io, reader, {
-          message: 'Toolset exposure',
-          defaultIndex: 0,
-          choices: [
-            {
-              value: 'all',
-              label: 'All 77 tools across 13 toolsets',
-              hint: 'default',
-            },
-            {
-              value: 'pr-review',
-              label: 'pr-review preset',
-              hint: 'repositories, pull requests, and core reads',
-            },
-            {
-              value: 'ci-debug',
-              label: 'ci-debug preset',
-              hint: 'pipelines, repositories, and test results',
-            },
-            {
-              value: 'boards',
-              label: 'boards preset',
-              hint: 'work items, sprints, and queries',
-            },
-            {
-              value: 'core',
-              label: 'core preset',
-              hint: 'users, organizations, projects',
-            },
-          ],
-        });
-        toolsets = pickedToolsets === 'all' ? undefined : pickedToolsets;
-      }
-
-      if (!opts['read-only']) {
-        readOnly = await confirmPrompt(io, reader, {
-          message:
-            'Enable read-only mode (blocks all write and local file-download tools)?',
-          defaultValue: false,
-        });
       }
     }
 
@@ -1046,7 +1118,7 @@ export async function runInitCli(
     if (client === 'docker-http') {
       writeLine(
         io,
-        'Next step: start the container and verify GET /health and POST /mcp.',
+        'Next step: start the container and verify GET /healthz, GET /readyz, and POST /mcp.',
       );
     } else if (client === 'env-only') {
       writeLine(
@@ -1168,7 +1240,10 @@ export async function runDoctorCli(
         if (pathContext.platform !== 'win32') {
           const stat = fs.statSync(candidateEnvFile);
           const groupOrWorld = stat.mode & 0o077;
-          if (groupOrWorld !== 0 && effectiveEnv.AZURE_DEVOPS_PAT) {
+          const hasSecret = DOCTOR_SECRET_ENV_KEYS.some((key) =>
+            Boolean(effectiveEnv[key]?.trim()),
+          );
+          if (groupOrWorld !== 0 && hasSecret) {
             warn(
               `File ${candidateEnvFile} has broad permissions (${(stat.mode & 0o777).toString(8)}). Run: chmod 600 ${quotePosixShellArg(candidateEnvFile)}`,
             );
@@ -1196,12 +1271,35 @@ export async function runDoctorCli(
     }
   }
 
-  // 3. Validate AZURE_DEVOPS_ORG_URL
+  // 3. Validate NODE_EXTRA_CA_CERTS if configured
+  const extraCaCerts = effectiveEnv.NODE_EXTRA_CA_CERTS?.trim();
+  if (extraCaCerts) {
+    if (isPlaceholderValue(extraCaCerts)) {
+      fail(
+        'NODE_EXTRA_CA_CERTS still contains a <PLACEHOLDER> value. Point it to a PEM CA bundle file.',
+      );
+    } else {
+      try {
+        fs.accessSync(extraCaCerts, fs.constants.R_OK);
+        pass(`Custom CA bundle readable: ${extraCaCerts}`);
+      } catch {
+        fail(
+          `NODE_EXTRA_CA_CERTS file is missing or unreadable: ${extraCaCerts}`,
+        );
+      }
+    }
+  }
+
+  // 4. Validate AZURE_DEVOPS_ORG_URL
   const orgUrl = effectiveEnv.AZURE_DEVOPS_ORG_URL?.trim() ?? '';
   let isCloud = true;
   if (!orgUrl) {
     fail(
       'AZURE_DEVOPS_ORG_URL is not set. Run "npx -y @tiberriver256/mcp-server-azure-devops init".',
+    );
+  } else if (isPlaceholderValue(orgUrl)) {
+    fail(
+      `AZURE_DEVOPS_ORG_URL still contains a <PLACEHOLDER> value (${formatOrgUrlForLog(orgUrl)}). Replace it with your real organization or collection URL.`,
     );
   } else {
     try {
@@ -1223,7 +1321,29 @@ export async function runDoctorCli(
     }
   }
 
-  // 4. Validate auth method & compatibility
+  // 5. Validate toolsets and read-only configuration
+  let doctorToolsets: readonly ToolsetName[] = resolveSelectedToolsets();
+  let doctorReadOnly = false;
+  try {
+    doctorToolsets = resolveSelectedToolsets(
+      parseCsvList(effectiveEnv.AZURE_DEVOPS_TOOLSETS),
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail(`Invalid AZURE_DEVOPS_TOOLSETS: ${msg}`);
+  }
+  try {
+    doctorReadOnly =
+      parseBooleanOption(
+        effectiveEnv.AZURE_DEVOPS_READ_ONLY,
+        'AZURE_DEVOPS_READ_ONLY',
+      ) ?? false;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    fail(`Invalid AZURE_DEVOPS_READ_ONLY: ${msg}`);
+  }
+
+  // 6. Validate auth method & compatibility
   const rawAuth =
     effectiveEnv.AZURE_DEVOPS_AUTH_METHOD?.trim().toLowerCase() ||
     'azure-identity';
@@ -1239,11 +1359,33 @@ export async function runDoctorCli(
     pass(`Authentication method: ${rawAuth}`);
   }
 
-  // 5. Auth-specific checks & live probe
+  // 7. Validate HTTP placeholder settings when transport=http
+  const transport =
+    effectiveEnv.AZURE_DEVOPS_TRANSPORT?.trim().toLowerCase() || 'stdio';
+  if (transport === 'http') {
+    for (const httpKey of [
+      'AZURE_DEVOPS_HTTP_AUTH_TOKEN',
+      'AZURE_DEVOPS_ALLOWED_HOSTS',
+      'AZURE_DEVOPS_TRUSTED_PROXIES',
+    ] as const) {
+      const value = effectiveEnv[httpKey]?.trim();
+      if (value && isPlaceholderValue(value)) {
+        fail(
+          `${httpKey} still contains a <PLACEHOLDER> value. Replace it before starting HTTP mode.`,
+        );
+      }
+    }
+  }
+
+  // 8. Auth-specific checks & live probe
   if (rawAuth === 'pat') {
     const pat = effectiveEnv.AZURE_DEVOPS_PAT?.trim();
     if (!pat) {
       fail('AZURE_DEVOPS_PAT is missing for pat authentication.');
+    } else if (isPlaceholderValue(pat)) {
+      fail(
+        'AZURE_DEVOPS_PAT still contains a <PLACEHOLDER> value. Replace it with a real Personal Access Token.',
+      );
     } else if (!opts['skip-probe'] && orgUrl && failures === 0) {
       const probe = await probePat({
         orgUrl,
@@ -1257,8 +1399,21 @@ export async function runDoctorCli(
         );
       } else {
         fail(`${probe.reason} ${probe.hint}`);
+        if (
+          probe.status === 403 ||
+          probe.status === 401 ||
+          probe.status === 203
+        ) {
+          writePatScopeGuidance(
+            io,
+            orgUrl,
+            doctorToolsets,
+            doctorReadOnly,
+            true,
+          );
+        }
       }
-    } else if (pat) {
+    } else {
       pass('AZURE_DEVOPS_PAT is set.');
     }
   } else if (rawAuth === 'azure-identity' || rawAuth === 'azure-cli') {
@@ -1273,8 +1428,6 @@ export async function runDoctorCli(
       }
     }
   } else if (rawAuth === 'entra-obo') {
-    const transport =
-      effectiveEnv.AZURE_DEVOPS_TRANSPORT?.trim().toLowerCase() || 'stdio';
     const mode =
       effectiveEnv.AZURE_DEVOPS_HTTP_MODE?.trim().toLowerCase() || 'stateful';
     if (transport !== 'http' || mode !== 'stateless') {
@@ -1284,15 +1437,61 @@ export async function runDoctorCli(
     } else {
       pass('entra-obo HTTP stateless transport settings are valid.');
     }
-    if (
-      !effectiveEnv.AZURE_DEVOPS_OBO_TENANT_ID ||
-      !effectiveEnv.AZURE_DEVOPS_OBO_CLIENT_ID
-    ) {
+    const tenantId = effectiveEnv.AZURE_DEVOPS_OBO_TENANT_ID?.trim();
+    const clientId = effectiveEnv.AZURE_DEVOPS_OBO_CLIENT_ID?.trim();
+    if (!tenantId || !clientId) {
       fail(
         'entra-obo requires AZURE_DEVOPS_OBO_TENANT_ID and AZURE_DEVOPS_OBO_CLIENT_ID.',
       );
+    } else if (isPlaceholderValue(tenantId) || isPlaceholderValue(clientId)) {
+      fail(
+        'AZURE_DEVOPS_OBO_TENANT_ID and AZURE_DEVOPS_OBO_CLIENT_ID still contain <PLACEHOLDER> values.',
+      );
     } else {
       pass('entra-obo tenant and client IDs are set.');
+    }
+
+    const oboCredEntries = [
+      [
+        'AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID',
+        effectiveEnv.AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID?.trim(),
+      ],
+      [
+        'AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH',
+        effectiveEnv.AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH?.trim(),
+      ],
+      [
+        'AZURE_DEVOPS_OBO_CLIENT_SECRET',
+        effectiveEnv.AZURE_DEVOPS_OBO_CLIENT_SECRET?.trim(),
+      ],
+    ].filter((entry): entry is [string, string] => Boolean(entry[1]));
+
+    if (oboCredEntries.length === 0) {
+      fail(
+        'entra-obo requires exactly one app credential: AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID, AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH, or AZURE_DEVOPS_OBO_CLIENT_SECRET.',
+      );
+    } else if (oboCredEntries.length > 1) {
+      fail(
+        `entra-obo allows only one app credential; found ${oboCredEntries.map(([k]) => k).join(', ')}.`,
+      );
+    } else {
+      const [credKey, credVal] = oboCredEntries[0];
+      if (isPlaceholderValue(credVal)) {
+        fail(
+          `${credKey} still contains a <PLACEHOLDER> value. Replace it with a real credential.`,
+        );
+      } else if (credKey === 'AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH') {
+        try {
+          fs.accessSync(credVal, fs.constants.R_OK);
+          pass(`entra-obo certificate file readable: ${credVal}`);
+        } catch {
+          fail(
+            `AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH is missing or unreadable: ${credVal}`,
+          );
+        }
+      } else {
+        pass(`entra-obo app credential configured (${credKey}).`);
+      }
     }
   }
 

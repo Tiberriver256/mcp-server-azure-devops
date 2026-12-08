@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { SELF_DOCUMENTING_ENV_VARS } from '../../src/cli/env-template.ts';
+import { PAT_SCOPE_AREAS } from '../../src/cli/pat-scopes.ts';
 import { getRegisteredToolRegistry } from '../../src/server.ts';
 import { AuthenticationMethod } from '../../src/shared/auth/auth-factory.ts';
 import { ADO_EVENT_RESOURCE_TEMPLATES } from '../../src/shared/events/event-uri.ts';
@@ -1174,6 +1175,24 @@ void describe('Documentation Integrity Suite', () => {
       assert.ok(
         optionASection.includes('`AZURE_DEVOPS_PAT`'),
         'docs/quickstart.md Option A (Cloud) quickstart must instruct PAT users to set AZURE_DEVOPS_PAT',
+      );
+
+      const authDoc = readRepoFile('docs/authentication.md');
+      for (const area of PAT_SCOPE_AREAS) {
+        assert.ok(
+          authDoc.includes(area.readScope),
+          `docs/authentication.md must document PAT read scope '${area.readScope}' from src/cli/pat-scopes.ts`,
+        );
+        if (area.writeScope) {
+          assert.ok(
+            authDoc.includes(area.writeScope),
+            `docs/authentication.md must document PAT write scope '${area.writeScope}' from src/cli/pat-scopes.ts`,
+          );
+        }
+      }
+      assert.ok(
+        authDoc.includes('init') && authDoc.includes('doctor'),
+        'docs/authentication.md must document guided init and doctor verification commands',
       );
     });
 

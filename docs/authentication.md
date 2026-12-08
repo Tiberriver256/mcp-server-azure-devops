@@ -4,6 +4,20 @@
 
 Select, configure, verify, and troubleshoot all four authentication methods supported by the Model Context Protocol (MCP) server `@tiberriver256/mcp-server-azure-devops`.
 
+## Fastest Setup (`init` and `doctor`)
+
+Run the guided wizard to compute least-privilege Personal Access Token (PAT) scopes, print the token URL, test connectivity, and write `ado-mcp.env` (mode `0600`):
+
+```bash
+npx -y @tiberriver256/mcp-server-azure-devops init
+```
+
+Diagnose an existing configuration file or environment at any time with `doctor`:
+
+```bash
+npx -y @tiberriver256/mcp-server-azure-devops doctor --config ~/.config/ado-mcp/ado-mcp.env
+```
+
 ## Authentication Method Comparison
 
 Azure DevOps Server (on-premises) supports `pat` authentication only. Azure DevOps Services (cloud) supports all four methods.
@@ -206,7 +220,13 @@ To connect Microsoft Copilot Studio:
 
 ### Verify Local Stdio (`pat`, `azure-identity`, or `azure-cli`)
 
-Run this command from a directory with a configured `.env` file, or pass `AZURE_DEVOPS_ORG_URL` (and `AZURE_DEVOPS_AUTH_METHOD=pat` plus `AZURE_DEVOPS_PAT` when using `pat`) inline.
+Run `doctor` first to validate Node.js, file permissions, placeholders, auth compatibility, custom certificates, and live connectivity:
+
+```bash
+npx -y @tiberriver256/mcp-server-azure-devops doctor --config ~/.config/ado-mcp/ado-mcp.env
+```
+
+If you configure `.env` manually instead of using `init`, run these checks:
 
 1. Start the server with debug logging enabled to confirm sanitized startup configuration on `stderr`:
 
@@ -286,3 +306,16 @@ env | grep -E '^AZURE_DEVOPS_(ORG_URL|API_VERSION)='
 ```
 
 - **Fix:** Set `AZURE_DEVOPS_API_VERSION` to `7.0` (Server 2022), `6.0` (Server 2020), or `5.0` (Server 2019).
+
+### Corporate TLS Certificates (`NODE_EXTRA_CA_CERTS`) and Sign-In Redirects (`HTTP 203`)
+
+- **Symptom:** Requests to Azure DevOps Server fail with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `SELF_SIGNED_CERT_IN_CHAIN`, or HTTP `203` HTML sign-in redirects.
+- **Cause:** Node.js does not trust your internal corporate Certificate Authority (CA), or the PAT or collection URL redirected to an interactive sign-in page.
+- **Verification:** Run `doctor` with your CA bundle path exported:
+
+```bash
+NODE_EXTRA_CA_CERTS=/path/to/ca-bundle.pem \
+npx -y @tiberriver256/mcp-server-azure-devops doctor --config ~/.config/ado-mcp/ado-mcp.env
+```
+
+- **Fix:** Export `NODE_EXTRA_CA_CERTS` pointing to a readable Privacy-Enhanced Mail (PEM) bundle, and verify the PAT belongs to the target collection URL.

@@ -27,6 +27,7 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/shared/utils/to-json-schema.ts',
   'src/shared/utils/zip-reader.ts',
   'src/cli/env-template.ts',
+  'src/cli/pat-scopes.ts',
   'src/transport/http-policy.ts',
   'src/transport/http-security-policy.ts',
   'src/features/analytics/edmx-parser.ts',
