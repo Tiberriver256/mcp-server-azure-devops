@@ -1,3 +1,5 @@
+![Azure DevOps MCP Server](./docs/assets/banner.svg)
+
 # Azure DevOps MCP Server
 
 [![CI](https://github.com/Tiberriver256/mcp-server-azure-devops/actions/workflows/main.yml/badge.svg)](https://github.com/Tiberriver256/mcp-server-azure-devops/actions/workflows/main.yml)
