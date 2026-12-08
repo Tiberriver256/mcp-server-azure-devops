@@ -143,10 +143,10 @@ void describe('CLI differential tests', () => {
             [
               '1', // Server (on-prem)
               'https://ado.corp:8080/tfs/DefaultCollection',
-              'diff-secret-token',
-              '2', // Project: Core (1 is None, 2 is Core)
               '2', // Toolsets: pr-review
               'y', // Read-only: true
+              'diff-secret-token',
+              '2', // Project: Core (1 is None, 2 is Core)
               '1', // Client: claude-desktop
               envTarget,
             ].join('\n') + '\n',
@@ -184,17 +184,8 @@ void describe('CLI differential tests', () => {
           input.write('\r');
           await pUrl;
 
-          const pPat = waitFor(/Personal Access Token/);
-          input.write('https://ado.corp:8080/tfs/DefaultCollection\n');
-          await pPat;
-
-          const pProj = waitFor(/Default Azure DevOps project/);
-          input.write('diff-secret-token\r');
-          await pProj;
-
           const pToolsets = waitFor(/Toolset exposure/);
-          // Arrow down from None (0) to Core (1), Enter
-          input.write('\u001b[B\r');
+          input.write('https://ado.corp:8080/tfs/DefaultCollection\n');
           await pToolsets;
 
           const pReadOnly = waitFor(/Enable read-only mode/);
@@ -202,8 +193,17 @@ void describe('CLI differential tests', () => {
           input.write('j\r');
           await pReadOnly;
 
-          const pClient = waitFor(/Which MCP client/);
+          const pPat = waitFor(/Personal Access Token/);
           input.write('y\n');
+          await pPat;
+
+          const pProj = waitFor(/Default Azure DevOps project/);
+          input.write('diff-secret-token\r');
+          await pProj;
+
+          const pClient = waitFor(/Which MCP client/);
+          // Arrow down from None (0) to Core (1), Enter
+          input.write('\u001b[B\r');
           await pClient;
 
           const pSave = waitFor(/Save self-documenting ado-mcp\.env to/);
