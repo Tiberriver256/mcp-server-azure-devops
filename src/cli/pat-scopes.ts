@@ -5,7 +5,8 @@ export type PatScopeAreaId =
   | 'work-items'
   | 'build'
   | 'project-and-team'
-  | 'graph'
+  | 'identity'
+  | 'user-profile'
   | 'wiki'
   | 'test-management'
   | 'analytics';
@@ -15,11 +16,21 @@ export interface PatScopeAreaDefinition {
   readonly areaLabel: string;
   readonly readScope: string;
   readonly writeScope?: string;
+  /**
+   * True when Azure DevOps hides this scope under the "Show all scopes"
+   * expander on the PAT creation form.
+   */
+  readonly hiddenUnderShowAll: boolean;
 }
 
 export interface ToolsetPatScopeNeed {
   readonly area: PatScopeAreaId;
   readonly needsWrite: boolean;
+  /**
+   * True when this scope is only called by write tools (`readOnly: false`) in
+   * the toolset, so read-only mode does not require it.
+   */
+  readonly onlyWhenWritable?: boolean;
 }
 
 export interface ResolvedPatScope {
@@ -27,12 +38,15 @@ export interface ResolvedPatScope {
   readonly areaLabel: string;
   readonly scope: string;
   readonly access: 'read' | 'write';
+  readonly hiddenUnderShowAll: boolean;
   readonly toolsets: readonly ToolsetName[];
 }
 
 /**
  * Canonical Azure DevOps PAT scope areas in documentation display order.
- * Kept in parity with `docs/authentication.md` via `tests/docs/docs-integrity.spec.ts`.
+ * Verified against all 77 tool handlers and official Microsoft Learn REST API
+ * OAuth/PAT scope documentation. Kept in parity with `docs/authentication.md`
+ * via `tests/docs/docs-integrity.spec.ts`.
  */
 export const PAT_SCOPE_AREAS: readonly PatScopeAreaDefinition[] = [
   {
@@ -40,45 +54,59 @@ export const PAT_SCOPE_AREAS: readonly PatScopeAreaDefinition[] = [
     areaLabel: 'Repositories and Pull Requests',
     readScope: 'Code (Read)',
     writeScope: 'Code (Read & Write)',
+    hiddenUnderShowAll: false,
   },
   {
     id: 'work-items',
     areaLabel: 'Work Items and Sprints',
     readScope: 'Work Items (Read)',
     writeScope: 'Work Items (Read & Write)',
+    hiddenUnderShowAll: false,
   },
   {
     id: 'build',
     areaLabel: 'Pipelines and Builds',
     readScope: 'Build (Read)',
     writeScope: 'Build (Read & Execute)',
+    hiddenUnderShowAll: false,
   },
   {
     id: 'project-and-team',
     areaLabel: 'Projects and Teams',
     readScope: 'Project and Team (Read)',
+    hiddenUnderShowAll: false,
   },
   {
-    id: 'graph',
-    areaLabel: 'Users and Identities',
-    readScope: 'Graph (Read)',
+    id: 'identity',
+    areaLabel: 'Identities (Pull Request Reviewers)',
+    readScope: 'Identity (Read)',
+    hiddenUnderShowAll: true,
+  },
+  {
+    id: 'user-profile',
+    areaLabel: 'User Profile and Organizations (Cloud)',
+    readScope: 'User Profile (Read)',
+    hiddenUnderShowAll: true,
   },
   {
     id: 'wiki',
     areaLabel: 'Wikis',
     readScope: 'Wiki (Read)',
     writeScope: 'Wiki (Read & Write)',
+    hiddenUnderShowAll: true,
   },
   {
     id: 'test-management',
-    areaLabel: 'Test Plans',
+    areaLabel: 'Test Plans and Build Test Results',
     readScope: 'Test Management (Read)',
     writeScope: 'Test Management (Read & Write)',
+    hiddenUnderShowAll: false,
   },
   {
     id: 'analytics',
     areaLabel: 'OData Analytics',
     readScope: 'Analytics (Read)',
+    hiddenUnderShowAll: true,
   },
 ];
 
@@ -90,9 +118,12 @@ export const PAT_SCOPE_AREAS: readonly PatScopeAreaDefinition[] = [
 export const TOOLSET_PAT_SCOPES: Readonly<
   Record<ToolsetName, readonly ToolsetPatScopeNeed[]>
 > = {
-  users: [{ area: 'graph', needsWrite: false }],
-  organizations: [{ area: 'project-and-team', needsWrite: false }],
-  projects: [{ area: 'project-and-team', needsWrite: false }],
+  users: [{ area: 'user-profile', needsWrite: false }],
+  organizations: [{ area: 'user-profile', needsWrite: false }],
+  projects: [
+    { area: 'project-and-team', needsWrite: false },
+    { area: 'work-items', needsWrite: false },
+  ],
   repositories: [{ area: 'code', needsWrite: true }],
   'work-items': [{ area: 'work-items', needsWrite: true }],
   search: [
@@ -100,14 +131,25 @@ export const TOOLSET_PAT_SCOPES: Readonly<
     { area: 'work-items', needsWrite: false },
     { area: 'wiki', needsWrite: false },
   ],
-  'pull-requests': [{ area: 'code', needsWrite: true }],
-  pipelines: [{ area: 'build', needsWrite: true }],
-  wikis: [{ area: 'wiki', needsWrite: true }],
-  'test-plans': [{ area: 'test-management', needsWrite: true }],
-  work: [
-    { area: 'work-items', needsWrite: false },
+  'pull-requests': [
+    { area: 'code', needsWrite: true },
     { area: 'project-and-team', needsWrite: false },
+    { area: 'identity', needsWrite: false, onlyWhenWritable: true },
+    { area: 'work-items', needsWrite: true, onlyWhenWritable: true },
   ],
+  pipelines: [
+    { area: 'build', needsWrite: true },
+    { area: 'test-management', needsWrite: false },
+  ],
+  wikis: [
+    { area: 'wiki', needsWrite: true },
+    { area: 'project-and-team', needsWrite: false, onlyWhenWritable: true },
+  ],
+  'test-plans': [
+    { area: 'test-management', needsWrite: true },
+    { area: 'work-items', needsWrite: true, onlyWhenWritable: true },
+  ],
+  work: [{ area: 'work-items', needsWrite: false }],
   analytics: [{ area: 'analytics', needsWrite: false }],
   events: [
     { area: 'code', needsWrite: false },
@@ -141,6 +183,9 @@ export function resolveRequiredPatScopes(
   for (const toolset of toolsets) {
     const needs = TOOLSET_PAT_SCOPES[toolset];
     for (const need of needs) {
+      if (readOnly && need.onlyWhenWritable) {
+        continue;
+      }
       const existing = byArea.get(need.area);
       const wantsWrite = !readOnly && need.needsWrite;
       if (existing) {
@@ -169,6 +214,7 @@ export function resolveRequiredPatScopes(
       areaLabel: areaDef.areaLabel,
       scope: useWrite ? areaDef.writeScope : areaDef.readScope,
       access: useWrite ? 'write' : 'read',
+      hiddenUnderShowAll: areaDef.hiddenUnderShowAll,
       toolsets: entry.toolsets,
     });
   }
@@ -201,6 +247,12 @@ export function formatPatScopeGuidance(
   if (options.includeProbeScopeNote !== false && !hasProjectScope) {
     lines.push(
       '  - Project and Team (Read) (needed for live init/doctor connection verification)',
+    );
+  }
+
+  if (scopes.some((s) => s.hiddenUnderShowAll)) {
+    lines.push(
+      'Tip: select "Show all scopes" at the bottom of the PAT form to reveal hidden scopes.',
     );
   }
 

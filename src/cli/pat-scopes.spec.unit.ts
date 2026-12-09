@@ -35,13 +35,73 @@ void describe('PAT scope resolver (pure core)', () => {
     );
   });
 
-  void it('resolves minimal read-only scopes for pr-review preset', () => {
+  void it('resolves minimal read-only scopes for pr-review preset without write-only cross-area scopes', () => {
     const scopes = resolveRequiredPatScopes(TOOLSET_PRESETS['pr-review'], true);
     assert.deepEqual(
       scopes.map((s) => s.scope),
-      ['Code (Read)', 'Project and Team (Read)', 'Graph (Read)'],
+      [
+        'Code (Read)',
+        'Work Items (Read)',
+        'Project and Team (Read)',
+        'User Profile (Read)',
+      ],
     );
     assert.ok(scopes.every((s) => s.access === 'read'));
+    assert.equal(
+      scopes.some((s) => s.area === 'identity'),
+      false,
+    );
+  });
+
+  void it('includes Identity (Read) and Work Items (Read & Write) for writable pr-review and Test Management (Read) for pipelines', () => {
+    const prWritable = resolveRequiredPatScopes(
+      TOOLSET_PRESETS['pr-review'],
+      false,
+    );
+    assert.deepEqual(
+      prWritable.map((s) => s.scope),
+      [
+        'Code (Read & Write)',
+        'Work Items (Read & Write)',
+        'Project and Team (Read)',
+        'Identity (Read)',
+        'User Profile (Read)',
+      ],
+    );
+
+    const ciDebugRo = resolveRequiredPatScopes(
+      TOOLSET_PRESETS['ci-debug'],
+      true,
+    );
+    assert.ok(ciDebugRo.some((s) => s.scope === 'Test Management (Read)'));
+
+    const testPlansRo = resolveRequiredPatScopes(['test-plans'], true);
+    assert.deepEqual(
+      testPlansRo.map((s) => s.scope),
+      ['Test Management (Read)'],
+    );
+    const testPlansRw = resolveRequiredPatScopes(['test-plans'], false);
+    assert.deepEqual(
+      testPlansRw.map((s) => s.scope),
+      ['Work Items (Read & Write)', 'Test Management (Read & Write)'],
+    );
+
+    const wikisRo = resolveRequiredPatScopes(['wikis'], true);
+    assert.deepEqual(
+      wikisRo.map((s) => s.scope),
+      ['Wiki (Read)'],
+    );
+    const wikisRw = resolveRequiredPatScopes(['wikis'], false);
+    assert.deepEqual(
+      wikisRw.map((s) => s.scope),
+      ['Project and Team (Read)', 'Wiki (Read & Write)'],
+    );
+
+    const workOnly = resolveRequiredPatScopes(['work'], false);
+    assert.deepEqual(
+      workOnly.map((s) => s.scope),
+      ['Work Items (Read)'],
+    );
   });
 
   void it('upgrades writable areas when readOnly is false without duplicating shared areas', () => {
@@ -52,16 +112,21 @@ void describe('PAT scope resolver (pure core)', () => {
         'Code (Read)',
         'Work Items (Read & Write)',
         'Project and Team (Read)',
-        'Graph (Read)',
+        'User Profile (Read)',
         'Wiki (Read)',
       ],
     );
     const workItems = scopes.find((s) => s.area === 'work-items');
     assert.ok(workItems);
-    assert.deepEqual(workItems.toolsets, ['work-items', 'search', 'work']);
+    assert.deepEqual(workItems.toolsets, [
+      'projects',
+      'work-items',
+      'search',
+      'work',
+    ]);
   });
 
-  void it('resolves all 8 documented scope areas for all toolsets', () => {
+  void it('resolves all 9 audited scope areas for all toolsets without unused Graph scope', () => {
     const rwScopes = resolveRequiredPatScopes(TOOLSET_NAMES, false);
     assert.equal(rwScopes.length, PAT_SCOPE_AREAS.length);
     assert.deepEqual(
@@ -71,7 +136,8 @@ void describe('PAT scope resolver (pure core)', () => {
         'Work Items (Read & Write)',
         'Build (Read & Execute)',
         'Project and Team (Read)',
-        'Graph (Read)',
+        'Identity (Read)',
+        'User Profile (Read)',
         'Wiki (Read & Write)',
         'Test Management (Read & Write)',
         'Analytics (Read)',
@@ -81,11 +147,13 @@ void describe('PAT scope resolver (pure core)', () => {
     const roScopes = resolveRequiredPatScopes(TOOLSET_NAMES, true);
     assert.deepEqual(
       roScopes.map((s) => s.scope),
-      PAT_SCOPE_AREAS.map((a) => a.readScope),
+      PAT_SCOPE_AREAS.filter((a) => a.id !== 'identity').map(
+        (a) => a.readScope,
+      ),
     );
   });
 
-  void it('formats guidance with token URL and optional probe scope note when projects is omitted', () => {
+  void it('formats guidance with token URL, Show all scopes tip when needed, and optional probe scope note', () => {
     const withProjects = formatPatScopeGuidance(
       'https://dev.azure.com/contoso',
       TOOLSET_PRESETS['ci-debug'],
@@ -97,23 +165,30 @@ void describe('PAT scope resolver (pure core)', () => {
     );
     assert.ok(withProjects.some((l) => l.includes('Build (Read & Execute)')));
     assert.ok(withProjects.some((l) => l.includes('Code (Read & Write)')));
+    assert.ok(withProjects.some((l) => l.includes('Identity (Read)')));
+    assert.ok(withProjects.some((l) => l.includes('Test Management (Read)')));
+    assert.ok(withProjects.some((l) => l.includes('Show all scopes')));
     assert.equal(
       withProjects.some((l) => l.includes('live init/doctor')),
       false,
     );
 
-    const withoutProjects = formatPatScopeGuidance(
+    const withoutHidden = formatPatScopeGuidance(
       'https://dev.azure.com/contoso',
       ['repositories'],
       true,
     );
-    assert.ok(withoutProjects.some((l) => l.includes('Code (Read)')));
+    assert.ok(withoutHidden.some((l) => l.includes('Code (Read)')));
     assert.ok(
-      withoutProjects.some((l) =>
+      withoutHidden.some((l) =>
         l.includes(
           'Project and Team (Read) (needed for live init/doctor connection verification)',
         ),
       ),
+    );
+    assert.equal(
+      withoutHidden.some((l) => l.includes('Show all scopes')),
+      false,
     );
   });
 

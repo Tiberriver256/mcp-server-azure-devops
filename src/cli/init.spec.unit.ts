@@ -19,21 +19,27 @@ function makeIo(
   readonly input: PassThrough & TerminalInputLike;
   readonly getOutput: () => string;
 } {
-  const input = new PassThrough() as PassThrough & TerminalInputLike;
+  const isTTY = options.isTTY ?? false;
+  const input: PassThrough & TerminalInputLike = Object.assign(
+    new PassThrough(),
+    {
+      isTTY,
+      isRaw: false,
+      ...(isTTY
+        ? {
+            setRawMode(mode: boolean) {
+              input.isRaw = mode;
+              return input;
+            },
+          }
+        : {}),
+    },
+  );
   const output = new PassThrough();
   const chunks: string[] = [];
   output.on('data', (c: Buffer | string) => {
     chunks.push(typeof c === 'string' ? c : c.toString('utf8'));
   });
-  const isTTY = options.isTTY ?? false;
-  input.isTTY = isTTY;
-  input.isRaw = false;
-  if (isTTY) {
-    input.setRawMode = (mode: boolean) => {
-      input.isRaw = mode;
-      return input;
-    };
-  }
   if (scriptedInput.length > 0) {
     input.end(scriptedInput);
   }
@@ -178,10 +184,13 @@ void describe('init and doctor CLI', () => {
           `Expected direct PAT URL in output:\n${initOutput}`,
         );
         assert.match(initOutput, /Code \(Read\)/);
+        assert.match(initOutput, /Work Items \(Read\)/);
         assert.match(initOutput, /Project and Team \(Read\)/);
-        assert.match(initOutput, /Graph \(Read\)/);
+        assert.match(initOutput, /User Profile \(Read\)/);
+        assert.match(initOutput, /Show all scopes/);
         assert.equal(initOutput.includes('Code (Read & Write)'), false);
-        assert.equal(initOutput.includes('Work Items (Read'), false);
+        assert.equal(initOutput.includes('Work Items (Read & Write)'), false);
+        assert.equal(initOutput.includes('Identity (Read)'), false);
         const urlIdx = initOutput.indexOf('_usersSettings/tokens');
         const promptIdx = initOutput.indexOf(
           '? Personal Access Token (PAT) (hidden):',
@@ -568,6 +577,7 @@ void describe('init and doctor CLI', () => {
       assert.match(out403, /Build \(Read\)/);
       assert.match(out403, /Code \(Read\)/);
       assert.match(out403, /Project and Team \(Read\)/);
+      assert.match(out403, /Test Management \(Read\)/);
       assert.equal(out403.includes('Build (Read & Execute)'), false);
     } finally {
       envTmp.cleanup();
