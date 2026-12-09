@@ -41,20 +41,23 @@ Ready-to-copy `.env` templates for all four methods live in [Environment Example
 2. Select **New Token**.
 3. Enter a descriptive name.
 4. Set the shortest practical expiration date.
-5. Choose **Custom defined** scopes and enable only the permissions required by your active toolsets.
+5. Choose **Custom defined** scopes, select **Show all scopes** if needed, and enable only permissions for your toolsets.
 6. Select **Create**.
 7. Copy the token into a password manager or secret store.
 
 | Toolset Area | Minimum Read Scope | Write Scope |
 | --- | --- | --- |
 | Repositories and Pull Requests | **Code (Read)** | **Code (Read & Write)** |
-| Work Items and Sprints | **Work Items (Read)** | **Work Items (Read & Write)** |
+| Work Items, Sprints, and Project Details | **Work Items (Read)** | **Work Items (Read & Write)** |
 | Pipelines and Builds | **Build (Read)** | **Build (Read & Execute)** |
-| Projects and Teams | **Project and Team (Read)** | None |
-| Users and Identities | **Graph (Read)** | None |
+| Projects, Teams, PR Checks, and Wiki Creation | **Project and Team (Read)** | None |
+| Pull Request Reviewer Resolution | **Identity (Read)** | None |
+| User Profile and Organizations (Cloud) | **User Profile (Read)** | None |
 | Wikis | **Wiki (Read)** | **Wiki (Read & Write)** |
-| Test Plans | **Test Management (Read)** | **Test Management (Read & Write)** |
+| Test Plans and Build Test Results | **Test Management (Read)** | **Test Management (Read & Write)** |
 | Open Data Protocol (OData) Analytics | **Analytics (Read)** | None |
+
+Select **Show all scopes** at the bottom of the Azure DevOps PAT form to reveal **Identity (Read)**, **User Profile (Read)**, **Wiki**, and **Analytics (Read)**.
 
 ### Configure PAT Authentication
 

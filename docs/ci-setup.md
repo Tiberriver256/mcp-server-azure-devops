@@ -49,10 +49,11 @@ Create a dedicated Personal Access Token (PAT) for the `integration` job with th
 - **Work Items**: Read & Write
 - **Build**: Read & Execute
 - **Project and Team**: Read
-- **Graph**: Read
+- **Identity**: Read
+- **User Profile**: Read
 - **Wiki**: Read & Write
 
-If you add live Test Plans integration tests later, also grant **Test Management**: Read & Write.
+Select **Show all scopes** on the PAT form to find **Identity**, **User Profile**, and **Wiki**. If you add live Test Plans integration tests later, also grant **Test Management**: Read & Write.
 
 ## Security Practices
 
@@ -73,7 +74,7 @@ If you add live Test Plans integration tests later, also grant **Test Management
 curl -s -o /dev/null -w "%{http_code}\n" -u ":<YOUR_PAT>" "https://dev.azure.com/<YOUR_ORG>/_apis/projects?api-version=7.1"
 ```
 
-- **Fix**: Mint a new PAT with all six scopes listed above and update `AZURE_DEVOPS_PAT` in the `external-pr-check` environment.
+- **Fix**: Mint a new PAT with all scopes listed above and update `AZURE_DEVOPS_PAT` in the `external-pr-check` environment.
 
 ### Integration Job Fails to Find Repository `eShopOnWeb`
 
