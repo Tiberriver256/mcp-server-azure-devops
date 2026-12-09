@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.6](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.5...mcp-server-azure-devops-v0.2.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **cli:** align PAT scopes with audited REST endpoints across all 13 toolsets ([#462](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/462)) ([656c7e3](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/656c7e3c9c0798d4bfedb7272f70e8a179f508bc))
+
 ## [0.2.5](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.4...mcp-server-azure-devops-v0.2.5) (2026-12-08)
 
 
