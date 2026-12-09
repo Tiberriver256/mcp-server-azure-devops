@@ -19,21 +19,27 @@ function makeIo(
   readonly input: PassThrough & TerminalInputLike;
   readonly getOutput: () => string;
 } {
-  const input = new PassThrough();
+  const isTTY = options.isTTY ?? false;
+  const input: PassThrough & TerminalInputLike = Object.assign(
+    new PassThrough(),
+    {
+      isTTY,
+      isRaw: false,
+      ...(isTTY
+        ? {
+            setRawMode(mode: boolean) {
+              input.isRaw = mode;
+              return input;
+            },
+          }
+        : {}),
+    },
+  );
   const output = new PassThrough();
   const chunks: string[] = [];
   output.on('data', (c: Buffer | string) => {
     chunks.push(typeof c === 'string' ? c : c.toString('utf8'));
   });
-  const isTTY = options.isTTY ?? false;
-  input.isTTY = isTTY;
-  input.isRaw = false;
-  if (isTTY) {
-    input.setRawMode = (mode: boolean) => {
-      input.isRaw = mode;
-      return input;
-    };
-  }
   if (scriptedInput.length > 0) {
     input.end(scriptedInput);
   }
