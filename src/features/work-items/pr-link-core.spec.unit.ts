@@ -90,7 +90,10 @@ void describe('pr-link-core pure core unit tests', () => {
       { rel: 'Hyperlink', url: URI },
       { rel: ARTIFACT_LINK_REL },
       { rel: ARTIFACT_LINK_REL, url: 'vstfs:///other/1' },
-      { rel: ARTIFACT_LINK_REL, url: URI.toUpperCase().replace('%2F', '%2f') },
+      {
+        rel: ARTIFACT_LINK_REL,
+        url: URI.toUpperCase().replaceAll('%2F', '%2f'),
+      },
     ];
     assert.strictEqual(findArtifactLinkIndex(relations, URI), 3);
     assert.strictEqual(
