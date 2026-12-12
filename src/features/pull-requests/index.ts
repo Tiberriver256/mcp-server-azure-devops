@@ -3,6 +3,7 @@ export * from './types.ts';
 export { createPullRequest } from './create-pull-request/feature.ts';
 export { getPullRequest } from './get-pull-request/feature.ts';
 export { listPullRequests } from './list-pull-requests/feature.ts';
+export { listMyPullRequests } from './list-my-pull-requests/feature.ts';
 export { getPullRequestComments } from './get-pull-request-comments/feature.ts';
 export { addPullRequestComment } from './add-pull-request-comment/feature.ts';
 export { updatePullRequest } from './update-pull-request/feature.ts';
@@ -20,7 +21,10 @@ export {
 } from './vote-pull-request/feature.ts';
 export { managePullRequestReviewers } from './manage-pull-request-reviewers/feature.ts';
 
-import { defineTool } from '../../shared/registry/tool-registry.ts';
+import {
+  defineTool,
+  jsonToolResult,
+} from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import {
   AddPullRequestCommentSchema,
@@ -29,6 +33,8 @@ import {
   GetPullRequestChecksSchema,
   GetPullRequestCommentsSchema,
   GetPullRequestSchema,
+  ListMyPullRequestsOutputSchema,
+  ListMyPullRequestsSchema,
   ListPullRequestsSchema,
   ManagePullRequestReviewersSchema,
   MergePullRequestSchema,
@@ -39,6 +45,7 @@ import {
 import { createPullRequest } from './create-pull-request/feature.ts';
 import { getPullRequest } from './get-pull-request/feature.ts';
 import { listPullRequests } from './list-pull-requests/feature.ts';
+import { listMyPullRequests } from './list-my-pull-requests/feature.ts';
 import { getPullRequestComments } from './get-pull-request-comments/feature.ts';
 import { addPullRequestComment } from './add-pull-request-comment/feature.ts';
 import { updatePullRequest } from './update-pull-request/feature.ts';
@@ -109,6 +116,19 @@ export const pullRequestsFeature: FeatureModule = {
             skip: args.skip,
           },
         );
+      },
+    }),
+    defineTool({
+      name: 'list_my_pull_requests',
+      description:
+        'List pull requests authored by or assigned for review to the authenticated caller across a repository or entire project',
+      schema: ListMyPullRequestsSchema,
+      outputSchema: ListMyPullRequestsOutputSchema,
+      readOnly: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const result = await listMyPullRequests(ctx, args);
+        return jsonToolResult({ ...result });
       },
     }),
     defineTool({

@@ -8,7 +8,7 @@
 
 <!-- doc-meta: mode=tutorial, audience=USER, OPS, CONTRIB, AGENT-REPO, AGENT-MCP -->
 
-Connect AI assistants to Azure DevOps Server (on-premises) and Azure DevOps Services over stdio or Streamable HTTP. The server exposes 78 tools across 13 toolsets, workflow prompts, argument completions, `ado://` resources, and Model Context Protocol (MCP) events.
+Connect AI assistants to Azure DevOps Server (on-premises) and Azure DevOps Services over stdio or Streamable HTTP. The server exposes 83 tools across 13 toolsets, workflow prompts, argument completions, `ado://` resources, and Model Context Protocol (MCP) events.
 
 > **Official server versus community server:** Microsoft maintains the official cloud-focused server at [microsoft/azure-devops-mcp](https://github.com/microsoft/azure-devops-mcp). Choose this community server when you need Azure DevOps Server 2019, 2020, or 2022 support, self-hosted Streamable HTTP with `entra-obo`, or `--read-only` tool scoping.
 
@@ -27,14 +27,14 @@ Verify your configuration at any time with `npx -y @tiberriver256/mcp-server-azu
 ## Highlights
 
 - **On-premises first:** Supports Azure DevOps Server 2019, 2020, and 2022 with `/tfs` and non-`/tfs` collection URLs.
-- **78 tools across 13 toolsets:** Scope exposure with `--toolsets` (`pr-review`, `ci-debug`, `boards`, `core`) and fail-closed `--read-only`.
+- **83 tools across 13 toolsets:** Scope exposure with `--toolsets` (`pr-review`, `ci-debug`, `boards`, `core`) and fail-closed `--read-only`.
 - **Four authentication methods:** Supports `pat`, `azure-identity`, `azure-cli`, and `entra-obo` for stateless multi-user HTTP.
 - **Streamable HTTP and MCP events:** Ships with Host and Origin checks, reverse-proxy rate limiting, Spotlighting nonces, and webhooks.
 
 ## Documentation
 
 - **Quickstart and manual client setup:** [docs/quickstart.md](./docs/quickstart.md)
-- **Tools reference (all 78 tools):** [docs/tools/README.md](./docs/tools/README.md)
+- **Tools reference (all 83 tools):** [docs/tools/README.md](./docs/tools/README.md)
 - **Configuration, environment variables, and CLI flags:** [docs/configuration.md](./docs/configuration.md)
 - **Authentication (`pat`, `azure-identity`, `azure-cli`, `entra-obo`):** [docs/authentication.md](./docs/authentication.md)
 - **Self-hosted HTTP and Docker runbook:** [docs/deployment/http-and-docker.md](./docs/deployment/http-and-docker.md)

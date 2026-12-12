@@ -29,7 +29,7 @@ const EXPECTED_ANNOTATION_KEYS = [
 ];
 
 void describe('tool-registry contract differential tests: Zod definitions vs MCP ListTools JSON Schema', () => {
-  void it('validates all 78 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
+  void it('validates all 83 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
     const server = createAzureDevOpsServer({
       organizationUrl: 'https://dev.azure.com/contract-org',
       authMethod: AuthenticationMethod.PersonalAccessToken,
@@ -54,7 +54,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
 
     // 1. Validate against official MCP SDK ListToolsResultSchema
     const mcpResult = ListToolsResultSchema.parse(rawResult);
-    assert.strictEqual(mcpResult.tools.length, 78);
+    assert.strictEqual(mcpResult.tools.length, 83);
 
     // 2. Build independent catalog from feature modules
     const modules = getFeatureModules();
@@ -67,11 +67,11 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     const registeredList = TOOLSET_NAMES.flatMap(
       (ts) => registeredRegistry[ts],
     );
-    assert.strictEqual(registeredList.length, 78);
+    assert.strictEqual(registeredList.length, 83);
 
     // 3. No duplicate tool names across all toolsets
     const names = registeredList.map((t) => t.name);
-    assert.strictEqual(new Set(names).size, 78);
+    assert.strictEqual(new Set(names).size, 83);
     assert.deepStrictEqual(
       mcpResult.tools.map((t) => t.name),
       names,

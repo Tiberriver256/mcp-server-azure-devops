@@ -57,7 +57,7 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
     return handler;
   }
 
-  void it('registers all 78 tools across 13 toolsets with explicit boolean readOnly', () => {
+  void it('registers all 83 tools across 13 toolsets with explicit boolean readOnly', () => {
     const registry = getToolRegistry();
     let total = 0;
     for (const toolset of TOOLSET_NAMES) {
@@ -67,7 +67,7 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
         total += 1;
       }
     }
-    assert.strictEqual(total, 78);
+    assert.strictEqual(total, 83);
   });
 
   void it('keeps KNOWN_TOOLS_BY_TOOLSET in exact parity with getRegisteredToolRegistry', () => {

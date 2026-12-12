@@ -2,9 +2,9 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **78 tools** across **13 toolsets** (**52 read-only** and **26 write**), plus `ado://` resources and events.
+The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **83 tools** across **13 toolsets** (**57 read-only** and **26 write**), plus `ado://` resources and events.
 
-Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 52 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
+Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 57 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
 
 Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) and wraps every `tools/call` text response in per-call 128-bit hexadecimal nonce delimiters. Tools that declare an MCP 2025-06-18 `outputSchema` also return a raw JSON object in `structuredContent` alongside the spotlighted text block. See [Prompt-Injection Spotlighting Format](../configuration.md#prompt-injection-spotlighting-format) for the exact wrapper format, `structuredContent` boundary, and opt-out flag.
 
@@ -15,11 +15,11 @@ Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTI
 | `users` | [Users](./user-tools.md) | 1 | 1 read-only | Authenticated user profile on Azure DevOps Services |
 | `organizations` | [Organizations](./organizations.md) | 1 | 1 read-only | Accessible organizations on Azure DevOps Services |
 | `projects` | [Projects](./projects.md) | 4 | 4 read-only | Projects, process metadata, and teams |
-| `repositories` | [Repositories](./repositories.md) | 10 | 8 read-only, 2 write | Git repositories, files, trees, branches, and commits |
-| `work-items` | [Work Items](./work-items.md) | 12 | 5 read-only, 7 write | Work items, types, form layouts, links, comments, revisions, and attachments |
+| `repositories` | [Repositories](./repositories.md) | 11 | 9 read-only, 2 write | Git repositories, files, trees, branches, and commits |
+| `work-items` | [Work Items](./work-items.md) | 13 | 6 read-only, 7 write | Work items, types, form layouts, links, comments, revisions, and attachments |
 | `search` | [Search](./search.md) | 3 | 3 read-only | Code, wiki, and work item search |
-| `pull-requests` | [Pull Requests](./pull-requests.md) | 12 | 5 read-only, 7 write | Pull requests, comments, reviews, votes, checks, and merges |
-| `pipelines` | [Pipelines](./pipelines.md) | 10 | 8 read-only, 2 write | Pipelines, runs, artifacts, timelines, logs, tests, and retries |
+| `pull-requests` | [Pull Requests](./pull-requests.md) | 13 | 6 read-only, 7 write | Pull requests, comments, reviews, votes, checks, and merges |
+| `pipelines` | [Pipelines](./pipelines.md) | 12 | 10 read-only, 2 write | Pipelines, runs, approvals, artifacts, timelines, logs, tests, and retries |
 | `wikis` | [Wikis](./wiki.md) | 6 | 3 read-only, 3 write | Project wikis, code wikis, and wiki pages |
 | `test-plans` | [Test Plans](./test-plans.md) | 10 | 5 read-only, 5 write | Test plans, suites, and test cases |
 | `work` | [Work and Sprints](./work.md) | 4 | 4 read-only | Project iterations, team sprints, settings, and sprint items |
@@ -60,10 +60,12 @@ Additional reference guides in this directory:
 - [`create_commit`](./repositories.md#create_commit) (`write`): Commit file additions, edits, or deletions using search/replace entries or unified diffs.
 - [`list_commits`](./repositories.md#list_commits) (`read-only`): List recent commits on a branch with file-level diff content.
 - [`list_branches`](./repositories.md#list_branches) (`read-only`): List branches in a Git repository with optional filters, statuses, pagination, and ahead/behind statistics.
+- [`list_my_branches`](./repositories.md#list_my_branches) (`read-only`): List branches created by the authenticated caller in one repository or across bounded project repositories.
 
 ### Work Item Tools (`work-items`)
 
 - [`list_work_items`](./work-items.md#list_work_items) (`read-only`): List work items in a project using Work Item Query Language (WIQL) or a saved query.
+- [`list_my_work_items`](./work-items.md#list_my_work_items) (`read-only`): List work items assigned to, created by, or recently accessed by the authenticated caller.
 - [`get_work_item`](./work-items.md#get_work_item) (`read-only`): Retrieve details of a specific work item by ID with form-aware field projection.
 - [`get_work_item_type`](./work-items.md#get_work_item_type) (`read-only`): Get form layout and field metadata (visible, required, and hidden fields) for a work item type.
 - [`create_work_item`](./work-items.md#create_work_item) (`write`): Create a new work item.
@@ -87,6 +89,7 @@ Additional reference guides in this directory:
 - [`create_pull_request`](./pull-requests.md#create_pull_request) (`write`): Create a pull request with reviewers, linked work items, and optional tags.
 - [`get_pull_request`](./pull-requests.md#get_pull_request) (`read-only`): Get a pull request by ID without requiring a repository ID.
 - [`list_pull_requests`](./pull-requests.md#list_pull_requests) (`read-only`): List pull requests in a repository with optional status and branch filters.
+- [`list_my_pull_requests`](./pull-requests.md#list_my_pull_requests) (`read-only`): List pull requests authored by or assigned for review to the authenticated caller.
 - [`get_pull_request_comments`](./pull-requests.md#get_pull_request_comments) (`read-only`): Get comment threads from a pull request.
 - [`add_pull_request_comment`](./pull-requests.md#add_pull_request_comment) (`write`): Add a comment or open a review thread on a pull request.
 - [`update_pull_request`](./pull-requests.md#update_pull_request) (`write`): Update pull request metadata, status, draft state, reviewers, linked work items, and tags.
@@ -102,6 +105,8 @@ Additional reference guides in this directory:
 - [`list_pipelines`](./pipelines.md#list_pipelines) (`read-only`): List pipelines in a project.
 - [`get_pipeline`](./pipelines.md#get_pipeline) (`read-only`): Get details of a specific pipeline by ID or name.
 - [`list_pipeline_runs`](./pipelines.md#list_pipeline_runs) (`read-only`): List recent runs for a pipeline with optional filters.
+- [`list_my_pipeline_runs`](./pipelines.md#list_my_pipeline_runs) (`read-only`): List recent pipeline runs requested for the authenticated caller across all pipelines in a project.
+- [`list_my_pending_approvals`](./pipelines.md#list_my_pending_approvals) (`read-only`): List pipeline approvals assigned to the authenticated caller on Azure DevOps Services or Server 2020+.
 - [`get_pipeline_run`](./pipelines.md#get_pipeline_run) (`read-only`): Get details and artifact summaries for a specific pipeline run.
 - [`download_pipeline_artifact`](./pipelines.md#download_pipeline_artifact) (`read-only`): Download a text file from a pipeline run artifact.
 - [`pipeline_timeline`](./pipelines.md#pipeline_timeline) (`read-only`): Retrieve stage and job timeline records for a pipeline run.

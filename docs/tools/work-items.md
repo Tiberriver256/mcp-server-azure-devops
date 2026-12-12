@@ -2,17 +2,18 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The `work-items` Model Context Protocol (MCP) toolset exposes 12 tools for managing work items, work item types, links, comments, revisions, and attachments. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
+The `work-items` Model Context Protocol (MCP) toolset exposes 13 tools for managing work items, work item types, links, comments, revisions, and attachments. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 
-Use the `work-items` toolset to query, inspect, create, update, link, comment on, audit revisions of, and manage file attachments for Azure DevOps work items. Eleven tools support Azure DevOps Services and Azure DevOps Server 2019 Release to Manufacturing (RTM) and later. The `get_work_item_comments` tool requires Azure DevOps Services, Azure DevOps Server 2019 Update 1, or Server 2020 and later.
+Use the `work-items` toolset to query, inspect, create, update, link, comment on, audit revisions of, and manage file attachments for Azure DevOps work items. Twelve tools support Azure DevOps Services and Azure DevOps Server 2019 Release to Manufacturing (RTM) and later. The `get_work_item_comments` tool requires Azure DevOps Services, Azure DevOps Server 2019 Update 1, or Server 2020 and later.
 
-All 12 tools declare an MCP 2025-06-18 object-rooted `outputSchema` in `tools/list` and return `structuredContent` alongside backwards-compatible `content[0].text` JSON. For list tools (`list_work_items` and `get_work_item_revisions`), `structuredContent` wraps items in an object while `content[0].text` keeps the legacy array or revision JSON format.
+All 13 tools declare an MCP 2025-06-18 object-rooted `outputSchema` in `tools/list` and return `structuredContent` alongside backwards-compatible `content[0].text` JSON. For list tools (`list_work_items` and `get_work_item_revisions`), `structuredContent` wraps items in an object while `content[0].text` keeps the legacy array or revision JSON format.
 
 Under Streamable HTTP transport, the server blocks `create_work_item_attachment` and `get_work_item_attachment` through `HTTP_LOCKED_OUT_TOOLS` because both tools access the local filesystem. The server also marks `get_work_item_attachment` as a write tool (`readOnlyHint: false`), so `--read-only` excludes it because it writes downloaded files to local disk.
 
 - [`list_work_items`](#list_work_items)
+- [`list_my_work_items`](#list_my_work_items)
 - [`get_work_item`](#get_work_item)
 - [`get_work_item_type`](#get_work_item_type)
 - [`create_work_item`](#create_work_item)
@@ -65,6 +66,49 @@ Returns a JSON array of `WorkItem` objects containing `id`, `rev`, `fields`, and
   "wiql": "SELECT [System.Id] FROM WorkItems WHERE [System.WorkItemType] = 'Task' ORDER BY [System.CreatedDate] DESC",
   "top": 10,
   "fields": ["Microsoft.VSTS.Scheduling.StoryPoints", "System.IterationPath"]
+}
+```
+
+### `list_my_work_items`
+
+List work items assigned to, created by, or recently accessed by the authenticated caller. The tool uses safe Work Item Query Language (WIQL) with `@Me` for `assigned` and `created` modes and calls `getRecentActivityData()` for `recent_activity` mode.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | No | Project ID or name to scope results. Uses `AZURE_DEVOPS_DEFAULT_PROJECT` when configured, or queries across projects when unset. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `mode` | string | No | Query mode: `assigned` (default), `created`, or `recent_activity`. |
+| `states` | string[] | No | Work item states to include, such as `["Active", "New"]`. |
+| `workItemTypes` | string[] | No | Work item types to include, such as `["Bug", "User Story"]`. |
+| `excludeClosed` | boolean | No | Exclude `Closed`, `Done`, and `Removed` states when `states` is omitted. Defaults to `true` for `assigned` and `created` modes and `false` for `recent_activity`. |
+| `activityTypes` | string[] | No | Activity types to include in `recent_activity` mode: `visited`, `edited`, `deleted`, or `restored`. |
+| `top` | integer | No | Maximum number of work items to return (`1` to `200`). Defaults to `50`. |
+| `skip` | integer | No | Number of work items to skip for pagination. Defaults to `0`. |
+
+**Response**
+
+Returns `{ mode, projectId?, count, totalCount, hasMore, items }` in both `structuredContent` and JSON text. Items sort deterministically by `activityDate` or `changedDate` descending and tie-break by `id` ascending.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `top`, `skip`, or filter values contain invalid bounds or control characters.
+- `AzureDevOpsResourceNotFoundError` when the requested project does not exist.
+- `AzureDevOpsAuthenticationError` or permission error when credentials lack work item read access (`vso.work`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "mode": "assigned",
+  "workItemTypes": ["Bug", "User Story"],
+  "excludeClosed": true,
+  "top": 25
 }
 ```
 

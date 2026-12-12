@@ -1,0 +1,159 @@
+import type {
+  GitPullRequest,
+  GitPullRequestSearchCriteria,
+} from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import { resolveCurrentUserId } from '../../../shared/session/identity-resolver.ts';
+import {
+  mergeMyPullRequests,
+  resolvePullRequestStatusCode,
+  validateMyPullRequestsPagination,
+} from './my-pull-requests.ts';
+import type {
+  ListMyPullRequestsResult,
+  MyPullRequestRole,
+  MyPullRequestStatus,
+} from './my-pull-requests.ts';
+
+export interface ListMyPullRequestsOptions {
+  readonly projectId?: string;
+  readonly organizationId?: string;
+  readonly repositoryId?: string;
+  readonly role?: MyPullRequestRole;
+  readonly status?: MyPullRequestStatus;
+  readonly top?: number;
+  readonly skip?: number;
+}
+
+const MAX_COMBINED_FETCH_TOP = 1000;
+
+/**
+ * List pull requests authored by or assigned for review to the authenticated
+ * caller across Azure DevOps Services and Azure DevOps Server 2019–2022.
+ */
+export async function listMyPullRequests(
+  ctx: ToolContext,
+  options: ListMyPullRequestsOptions = {},
+): Promise<ListMyPullRequestsResult> {
+  try {
+    const projectId = ctx.resolveProjectId(options.projectId);
+    const role: MyPullRequestRole = options.role ?? 'all';
+    const status: MyPullRequestStatus = options.status ?? 'active';
+    const { top, skip } = validateMyPullRequestsPagination(
+      options.top,
+      options.skip,
+    );
+
+    const [currentUser, connection] = await Promise.all([
+      resolveCurrentUserId(ctx, options.organizationId),
+      ctx.getWebApi(options.organizationId),
+    ]);
+    const gitApi = await connection.getGitApi();
+    const statusCode = resolvePullRequestStatusCode(status);
+    const repositoryId = options.repositoryId?.trim() || undefined;
+
+    const queryPullRequests = async (
+      criteria: GitPullRequestSearchCriteria,
+      querySkip: number,
+      queryTop: number,
+    ): Promise<GitPullRequest[]> => {
+      if (repositoryId) {
+        return (
+          (await gitApi.getPullRequests(
+            repositoryId,
+            criteria,
+            projectId,
+            undefined,
+            querySkip,
+            queryTop,
+          )) ?? []
+        );
+      }
+      return (
+        (await gitApi.getPullRequestsByProject(
+          projectId,
+          criteria,
+          undefined,
+          querySkip,
+          queryTop,
+        )) ?? []
+      );
+    };
+
+    if (role === 'all') {
+      const combinedTop = Math.min(skip + top + 1, MAX_COMBINED_FETCH_TOP);
+      const [authored, reviewing] = await Promise.all([
+        queryPullRequests(
+          { status: statusCode, creatorId: currentUser.id },
+          0,
+          combinedTop,
+        ),
+        queryPullRequests(
+          { status: statusCode, reviewerId: currentUser.id },
+          0,
+          combinedTop,
+        ),
+      ]);
+
+      return mergeMyPullRequests({
+        currentUserId: currentUser.id,
+        userDisplayName: currentUser.displayName,
+        projectId,
+        repositoryId,
+        role,
+        status,
+        authored,
+        reviewing,
+        top,
+        skip,
+        fetchedLimitPerQuery: combinedTop,
+      });
+    }
+
+    if (role === 'author') {
+      const authored = await queryPullRequests(
+        { status: statusCode, creatorId: currentUser.id },
+        skip,
+        top,
+      );
+      return mergeMyPullRequests({
+        currentUserId: currentUser.id,
+        userDisplayName: currentUser.displayName,
+        projectId,
+        repositoryId,
+        role,
+        status,
+        authored,
+        top,
+        skip,
+        fetchedLimitPerQuery: top,
+      });
+    }
+
+    const reviewing = await queryPullRequests(
+      { status: statusCode, reviewerId: currentUser.id },
+      skip,
+      top,
+    );
+    return mergeMyPullRequests({
+      currentUserId: currentUser.id,
+      userDisplayName: currentUser.displayName,
+      projectId,
+      repositoryId,
+      role,
+      status,
+      reviewing,
+      top,
+      skip,
+      fetchedLimitPerQuery: top,
+    });
+  } catch (error) {
+    if (error instanceof AzureDevOpsError) {
+      throw error;
+    }
+    throw new AzureDevOpsError(
+      `Failed to list my pull requests: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
