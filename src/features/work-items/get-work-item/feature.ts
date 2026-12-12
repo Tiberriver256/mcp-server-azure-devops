@@ -143,7 +143,7 @@ export async function getWorkItem(
       ...workItem,
       fields: projected.fields,
       hiddenFieldCount: projected.hiddenFieldCount,
-      hiddenFieldNames: [...projected.hiddenFieldNames],
+      hiddenFieldNames: projected.hiddenFieldNames,
     };
   } catch (error) {
     if (error instanceof AzureDevOpsError) {

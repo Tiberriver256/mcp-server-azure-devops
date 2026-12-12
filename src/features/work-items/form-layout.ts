@@ -59,7 +59,7 @@ export interface ProjectWorkItemFieldsOptions {
 export interface ProjectedWorkItemFields {
   readonly fields: Record<string, unknown>;
   readonly hiddenFieldCount: number;
-  readonly hiddenFieldNames: readonly string[];
+  readonly hiddenFieldNames: string[];
 }
 
 /**
@@ -201,12 +201,14 @@ function findTagEnd(xml: string, startIndex: number): number {
   return -1;
 }
 
-function scanAttributes(
+function scanControlAttributes(
   xml: string,
   start: number,
   end: number,
-  onAttr: (nameLower: string, value: string) => void,
-): void {
+  needFieldName: boolean,
+): { fieldName: string; isExplicitlyHidden: boolean } {
+  let fieldName = '';
+  let isExplicitlyHidden = false;
   let i = start;
   while (i < end) {
     while (i < end && isWhitespace(xml.charCodeAt(i))) {
@@ -241,12 +243,22 @@ function scanAttributes(
     }
     const valStart = i + 1;
     const valEnd = xml.indexOf(quote === 34 ? '"' : "'", valStart);
-    onAttr(
-      xml.slice(nameStart, nameEnd).toLowerCase(),
-      decodeXmlEntities(xml.slice(valStart, valEnd)),
-    );
+    const nameLen = nameEnd - nameStart;
+    if (needFieldName && nameLen === 9) {
+      if (xml.slice(nameStart, nameEnd).toLowerCase() === 'fieldname') {
+        fieldName = decodeXmlEntities(xml.slice(valStart, valEnd)).trim();
+      }
+    } else if (nameLen === 7) {
+      if (xml.slice(nameStart, nameEnd).toLowerCase() === 'visible') {
+        isExplicitlyHidden =
+          decodeXmlEntities(xml.slice(valStart, valEnd))
+            .trim()
+            .toLowerCase() === 'false';
+      }
+    }
     i = valEnd + 1;
   }
+  return { fieldName, isExplicitlyHidden };
 }
 
 function scanControlFields(xml: string): ParsedWorkItemFormLayout {
@@ -305,18 +317,20 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
     }
     const nameEnd = i;
     const localStart = colonPos !== -1 ? colonPos + 1 : nameStart;
-    const localTagLower = xml.slice(localStart, nameEnd).toLowerCase();
 
     if (isClose) {
       const closeEnd = xml.indexOf('>', nameEnd);
       if (closeEnd === -1) {
         break;
       }
-      if (
-        hiddenContainerStack.length > 0 &&
-        hiddenContainerStack[hiddenContainerStack.length - 1] === localTagLower
-      ) {
-        hiddenContainerStack.pop();
+      if (hiddenContainerStack.length > 0) {
+        const localTagLower = xml.slice(localStart, nameEnd).toLowerCase();
+        if (
+          hiddenContainerStack[hiddenContainerStack.length - 1] ===
+          localTagLower
+        ) {
+          hiddenContainerStack.pop();
+        }
       }
       pos = closeEnd + 1;
       continue;
@@ -337,35 +351,38 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
       attrEnd -= 1;
     }
 
-    let fieldName = '';
-    let isExplicitlyHidden = false;
-    scanAttributes(xml, nameEnd, attrEnd, (attrNameLower, attrVal) => {
-      if (attrNameLower === 'fieldname') {
-        fieldName = attrVal.trim();
-      } else if (attrNameLower === 'visible') {
-        isExplicitlyHidden = attrVal.trim().toLowerCase() === 'false';
-      }
-    });
+    const localLen = nameEnd - localStart;
+    const isControl =
+      localLen === 7 &&
+      xml.slice(localStart, nameEnd).toLowerCase() === 'control';
+    if (nameEnd < attrEnd && (isControl || !isSelfClosing)) {
+      const { fieldName, isExplicitlyHidden } = scanControlAttributes(
+        xml,
+        nameEnd,
+        attrEnd,
+        isControl,
+      );
 
-    if (localTagLower === 'control') {
-      if (fieldName.length > 0) {
-        const lower = fieldName.toLowerCase();
-        const hidden = isExplicitlyHidden || hiddenContainerStack.length > 0;
-        if (hidden) {
-          if (
-            !visibleSeenLower.has(lower) &&
-            !hiddenControlByLower.has(lower)
-          ) {
-            hiddenControlByLower.set(lower, fieldName);
+      if (isControl) {
+        if (fieldName.length > 0) {
+          const lower = fieldName.toLowerCase();
+          const hidden = isExplicitlyHidden || hiddenContainerStack.length > 0;
+          if (hidden) {
+            if (
+              !visibleSeenLower.has(lower) &&
+              !hiddenControlByLower.has(lower)
+            ) {
+              hiddenControlByLower.set(lower, fieldName);
+            }
+          } else if (!visibleSeenLower.has(lower)) {
+            visibleSeenLower.add(lower);
+            hiddenControlByLower.delete(lower);
+            visibleFieldNames.push(fieldName);
           }
-        } else if (!visibleSeenLower.has(lower)) {
-          visibleSeenLower.add(lower);
-          hiddenControlByLower.delete(lower);
-          visibleFieldNames.push(fieldName);
         }
+      } else if (isExplicitlyHidden) {
+        hiddenContainerStack.push(xml.slice(localStart, nameEnd).toLowerCase());
       }
-    } else if (!isSelfClosing && isExplicitlyHidden) {
-      hiddenContainerStack.push(localTagLower);
     }
 
     pos = tagEnd + 1;
@@ -418,11 +435,24 @@ export function parseXmlFormLayout(xmlForm?: string): ParsedWorkItemFormLayout {
   }
 
   const cleaned = stripXmlComments(xmlForm);
-  const webLayoutMatch = WEB_LAYOUT_RE.exec(cleaned);
-  if (webLayoutMatch) {
-    const webLayout = scanControlFields(webLayoutMatch[1]);
-    if (webLayout.hasXmlForm) {
-      return webLayout;
+  const literalWebStart = cleaned.indexOf('<WebLayout>');
+  if (literalWebStart !== -1) {
+    const literalWebEnd = cleaned.indexOf('</WebLayout>', literalWebStart + 11);
+    if (literalWebEnd !== -1) {
+      const webLayout = scanControlFields(
+        cleaned.slice(literalWebStart + 11, literalWebEnd),
+      );
+      if (webLayout.hasXmlForm) {
+        return webLayout;
+      }
+    }
+  } else {
+    const webLayoutMatch = WEB_LAYOUT_RE.exec(cleaned);
+    if (webLayoutMatch) {
+      const webLayout = scanControlFields(webLayoutMatch[1]);
+      if (webLayout.hasXmlForm) {
+        return webLayout;
+      }
     }
   }
 
@@ -545,6 +575,48 @@ export function extractWorkItemTypeMetadata(
   };
 }
 
+const DECISION_CORE_FALLBACK = -1;
+const DECISION_HIDDEN = -2;
+const MAX_KEY_DECISION_CACHE_SIZE = 512;
+
+interface CompiledLayoutIndex {
+  readonly visibleOrderIndex: ReadonlyMap<string, number>;
+  readonly hiddenControlLower: ReadonlySet<string>;
+  readonly visibleCount: number;
+  readonly keyDecisionCache: Map<string, number>;
+}
+
+const layoutIndexCache = new WeakMap<
+  ParsedWorkItemFormLayout,
+  CompiledLayoutIndex
+>();
+
+function getCompiledLayoutIndex(
+  layout: ParsedWorkItemFormLayout,
+): CompiledLayoutIndex {
+  const cached = layoutIndexCache.get(layout);
+  if (cached) {
+    return cached;
+  }
+  const visibleOrderIndex = new Map<string, number>();
+  const visibleCount = layout.visibleFieldNames.length;
+  for (let i = 0; i < visibleCount; i += 1) {
+    visibleOrderIndex.set(layout.visibleFieldNames[i].toLowerCase(), i);
+  }
+  const hiddenControlLower = new Set<string>();
+  for (let i = 0; i < layout.hiddenControlFieldNames.length; i += 1) {
+    hiddenControlLower.add(layout.hiddenControlFieldNames[i].toLowerCase());
+  }
+  const compiled: CompiledLayoutIndex = {
+    visibleOrderIndex,
+    hiddenControlLower,
+    visibleCount,
+    keyDecisionCache: new Map<string, number>(),
+  };
+  layoutIndexCache.set(layout, compiled);
+  return compiled;
+}
+
 /**
  * Project a work item's `fields` dictionary into visible fields plus a summary
  * of hidden fields (`hiddenFieldCount`, `hiddenFieldNames`).
@@ -561,8 +633,8 @@ export function projectWorkItemFields(
   layout?: ParsedWorkItemFormLayout,
   options?: ProjectWorkItemFieldsOptions,
 ): ProjectedWorkItemFields {
-  const entries = Object.entries(rawFields);
-  if (entries.length === 0) {
+  const keys = Object.keys(rawFields);
+  if (keys.length === 0) {
     return {
       fields: {},
       hiddenFieldCount: 0,
@@ -572,7 +644,7 @@ export function projectWorkItemFields(
 
   if (options?.includeHiddenFields === true) {
     return {
-      fields: Object.fromEntries(entries),
+      fields: { ...rawFields },
       hiddenFieldCount: 0,
       hiddenFieldNames: [],
     };
@@ -586,9 +658,10 @@ export function projectWorkItemFields(
     const requestedSet = new Set(requestedFields);
     const projected: Record<string, unknown> = {};
     const hiddenFieldNames: string[] = [];
-    for (const [key, value] of entries) {
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i];
       if (requestedSet.has(key.toLowerCase())) {
-        projected[key] = value;
+        projected[key] = rawFields[key];
       } else {
         hiddenFieldNames.push(key);
       }
@@ -601,45 +674,74 @@ export function projectWorkItemFields(
   }
 
   if (layout?.hasXmlForm) {
-    const visibleOrderIndex = new Map<string, number>();
-    for (let i = 0; i < layout.visibleFieldNames.length; i += 1) {
-      visibleOrderIndex.set(layout.visibleFieldNames[i].toLowerCase(), i);
-    }
-    const hiddenControlLower = new Set(
-      layout.hiddenControlFieldNames.map((f) => f.toLowerCase()),
-    );
+    const {
+      visibleOrderIndex,
+      hiddenControlLower,
+      visibleCount,
+      keyDecisionCache,
+    } = getCompiledLayoutIndex(layout);
 
-    const visibleFormEntries: Array<{
+    const slotKeys = new Array<string | undefined>(visibleCount);
+    let extraVisibleEntries: Array<{
       readonly key: string;
-      readonly value: unknown;
       readonly order: number;
-    }> = [];
-    const coreFallbackEntries: Array<readonly [string, unknown]> = [];
+    }> | null = null;
+    const coreFallbackKeys: string[] = [];
     const hiddenFieldNames: string[] = [];
 
-    for (const [key, value] of entries) {
-      const lower = key.toLowerCase();
-      const order = visibleOrderIndex.get(lower);
-      if (order !== undefined) {
-        visibleFormEntries.push({ key, value, order });
-      } else if (
-        !hiddenControlLower.has(lower) &&
-        CORE_WORK_ITEM_FIELDS_LOWER.has(lower)
-      ) {
-        coreFallbackEntries.push([key, value]);
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i];
+      let decision = keyDecisionCache.get(key);
+      if (decision === undefined) {
+        const lower = key.toLowerCase();
+        const order = visibleOrderIndex.get(lower);
+        if (order !== undefined) {
+          decision = order;
+        } else if (
+          !hiddenControlLower.has(lower) &&
+          CORE_WORK_ITEM_FIELDS_LOWER.has(lower)
+        ) {
+          decision = DECISION_CORE_FALLBACK;
+        } else {
+          decision = DECISION_HIDDEN;
+        }
+        if (keyDecisionCache.size < MAX_KEY_DECISION_CACHE_SIZE) {
+          keyDecisionCache.set(key, decision);
+        }
+      }
+
+      if (decision >= 0) {
+        if (slotKeys[decision] === undefined) {
+          slotKeys[decision] = key;
+        } else {
+          extraVisibleEntries ??= [];
+          extraVisibleEntries.push({ key, order: decision });
+        }
+      } else if (decision === DECISION_CORE_FALLBACK) {
+        coreFallbackKeys.push(key);
       } else {
         hiddenFieldNames.push(key);
       }
     }
 
-    visibleFormEntries.sort((a, b) => a.order - b.order);
-
     const projected: Record<string, unknown> = {};
-    for (const item of visibleFormEntries) {
-      projected[item.key] = item.value;
+    for (let i = 0; i < visibleCount; i += 1) {
+      const key = slotKeys[i];
+      if (key !== undefined) {
+        projected[key] = rawFields[key];
+        if (extraVisibleEntries !== null) {
+          for (let j = 0; j < extraVisibleEntries.length; j += 1) {
+            const extra = extraVisibleEntries[j];
+            if (extra.order === i) {
+              projected[extra.key] = rawFields[extra.key];
+            }
+          }
+        }
+      }
     }
-    for (const [key, value] of coreFallbackEntries) {
-      projected[key] = value;
+    for (let i = 0; i < coreFallbackKeys.length; i += 1) {
+      const key = coreFallbackKeys[i];
+      projected[key] = rawFields[key];
     }
 
     return {
@@ -652,11 +754,12 @@ export function projectWorkItemFields(
   // Fallback when xmlForm is unavailable/empty: preserve all non-internal fields
   const projected: Record<string, unknown> = {};
   const hiddenFieldNames: string[] = [];
-  for (const [key, value] of entries) {
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i];
     if (isInternalHiddenField(key)) {
       hiddenFieldNames.push(key);
     } else {
-      projected[key] = value;
+      projected[key] = rawFields[key];
     }
   }
   return {

@@ -17,7 +17,12 @@ import {
   formatToolSourceLabel,
   wrapToolResultWithSpotlighting,
 } from '../../shared/security/spotlighting.ts';
-import { parseXmlFormLayout } from './form-layout.ts';
+import {
+  CORE_WORK_ITEM_FIELDS,
+  parseXmlFormLayout,
+  projectWorkItemFields,
+} from './form-layout.ts';
+import type { ParsedWorkItemFormLayout } from './form-layout.ts';
 import { workItemsFeature } from './index.ts';
 
 /**
@@ -677,5 +682,116 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  void it('matches reference projection oracle across cached layouts, case collisions, cache saturation, and WebLayout variants', () => {
+    const coreLower = new Set(
+      CORE_WORK_ITEM_FIELDS.map((f) => f.toLowerCase()),
+    );
+    const oracleProject = (
+      rawFields: Record<string, unknown>,
+      layout: ParsedWorkItemFormLayout,
+    ) => {
+      const visOrder = new Map(
+        layout.visibleFieldNames.map((f, idx) => [f.toLowerCase(), idx]),
+      );
+      const hidLower = new Set(
+        layout.hiddenControlFieldNames.map((f) => f.toLowerCase()),
+      );
+      const vis: Array<{ key: string; value: unknown; order: number }> = [];
+      const core: Array<[string, unknown]> = [];
+      const hiddenFieldNames: string[] = [];
+      for (const [k, v] of Object.entries(rawFields)) {
+        const lower = k.toLowerCase();
+        const order = visOrder.get(lower);
+        if (order !== undefined) {
+          vis.push({ key: k, value: v, order });
+        } else if (!hidLower.has(lower) && coreLower.has(lower)) {
+          core.push([k, v]);
+        } else {
+          hiddenFieldNames.push(k);
+        }
+      }
+      vis.sort((a, b) => a.order - b.order);
+      const fields: Record<string, unknown> = {};
+      for (const item of vis) {
+        fields[item.key] = item.value;
+      }
+      for (const [k, v] of core) {
+        fields[k] = v;
+      }
+      return {
+        fields,
+        hiddenFieldCount: hiddenFieldNames.length,
+        hiddenFieldNames,
+      };
+    };
+
+    // WebLayout fast-path and regex-fallback variants
+    const nsWebLayout = parseXmlFormLayout(
+      '<FORM><ns:WebLayout mode="v2"><Control FieldName="System.Title" /><Control FieldName="System.State" Visible="false" /></ns:WebLayout></FORM>',
+    );
+    assert.deepStrictEqual(nsWebLayout.visibleFieldNames, ['System.Title']);
+    assert.deepStrictEqual(nsWebLayout.hiddenControlFieldNames, [
+      'System.State',
+    ]);
+
+    const unclosedWebLayout = parseXmlFormLayout(
+      '<FORM><WebLayout><Control FieldName="System.Title" /></FORM>',
+    );
+    assert.deepStrictEqual(unclosedWebLayout.visibleFieldNames, [
+      'System.Title',
+    ]);
+
+    const emptyWebLayoutFallback = parseXmlFormLayout(
+      '<FORM><WebLayout></WebLayout><Layout><Control FieldName="System.Title" /></Layout></FORM>',
+    );
+    assert.deepStrictEqual(emptyWebLayoutFallback.visibleFieldNames, [
+      'System.Title',
+    ]);
+
+    const emptyNsWebLayoutFallback = parseXmlFormLayout(
+      '<FORM><ns:WebLayout></ns:WebLayout><Layout><Control FieldName="System.Title" /></Layout></FORM>',
+    );
+    assert.deepStrictEqual(emptyNsWebLayoutFallback.visibleFieldNames, [
+      'System.Title',
+    ]);
+
+    // Case-insensitive duplicate visible keys + repeated cached projections + >512 key saturation
+    const layout = parseXmlFormLayout(
+      '<FORM><WebLayout><Control FieldName="System.Title" /><Control FieldName="System.Description" /><Control FieldName="System.BoardColumn" Visible="false" /></WebLayout></FORM>',
+    );
+    const duplicateCaseFields: Record<string, unknown> = {
+      'System.Description': 'desc-1',
+      'System.Title': 'title-1',
+      'system.title': 'title-2',
+      'SYSTEM.TITLE': 'title-3',
+      'System.State': 'Active',
+      'System.BoardColumn': 'Doing',
+      'System.Watermark': 99,
+    };
+
+    // Call twice to cover both cache-miss and cache-hit paths with duplicates
+    for (let pass = 0; pass < 2; pass += 1) {
+      const actual = projectWorkItemFields(duplicateCaseFields, layout);
+      const expected = oracleProject(duplicateCaseFields, layout);
+      assert.deepStrictEqual(actual, expected);
+      assert.deepStrictEqual(
+        Object.keys(actual.fields),
+        Object.keys(expected.fields),
+      );
+    }
+
+    // Saturate keyDecisionCache beyond 512 unique keys and verify identical output
+    const largeFields: Record<string, unknown> = {
+      'System.Title': 'Large',
+      'System.State': 'Active',
+    };
+    for (let i = 0; i < 530; i += 1) {
+      largeFields[`Custom.Field_${i}`] = i;
+    }
+    const actualLarge = projectWorkItemFields(largeFields, layout);
+    const expectedLarge = oracleProject(largeFields, layout);
+    assert.deepStrictEqual(actualLarge, expectedLarge);
   });
 });

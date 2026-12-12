@@ -261,4 +261,57 @@ void describe('tool-resource-links differential tests vs parseAdoResourceUri and
       { numRuns: 120 },
     );
   });
+
+  void it('produces identical resource links whether structuredContent is passed directly or parsed from resultText', () => {
+    const cases = [
+      {
+        toolName: 'get_file_content',
+        rawArgs: {
+          projectId: 'DemoProject',
+          repositoryId: 'DemoRepo',
+          path: '/src',
+        },
+        payload: { isDirectory: true, content: '[]' },
+      },
+      {
+        toolName: 'get_pull_request',
+        rawArgs: { pullRequestId: 7 },
+        payload: {
+          pullRequestId: 7,
+          repository: { name: 'DemoRepo', project: { name: 'DemoProject' } },
+        },
+      },
+      {
+        toolName: 'get_work_item',
+        rawArgs: { workItemId: 42 },
+        payload: { id: 42, fields: { 'System.TeamProject': 'DemoProject' } },
+      },
+      {
+        toolName: 'get_pipeline_run',
+        rawArgs: { projectId: 'DemoProject', runId: 99 },
+        payload: { id: 99 },
+      },
+    ];
+
+    for (const c of cases) {
+      const resultText = JSON.stringify(c.payload);
+      const fromText = deriveToolResourceLinks({
+        toolName: c.toolName,
+        rawArgs: c.rawArgs,
+        resultText,
+        organization: 'DemoOrg',
+        eventsEnabled: true,
+      });
+      const fromStructured = deriveToolResourceLinks({
+        toolName: c.toolName,
+        rawArgs: c.rawArgs,
+        resultText: '',
+        structuredContent: c.payload,
+        organization: 'DemoOrg',
+        eventsEnabled: true,
+      });
+      assert.deepStrictEqual(fromStructured, fromText);
+      assert.ok(fromStructured.length > 0);
+    }
+  });
 });

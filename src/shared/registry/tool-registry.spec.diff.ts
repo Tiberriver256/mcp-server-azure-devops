@@ -582,4 +582,56 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       content: [{ type: 'text', text: 'done' }],
     });
   });
+
+  void it('matches JSON.parse(JSON.stringify) oracle across primitives, Date/toJSON, NaN/Infinity, arrays, __proto__, and BigInt', () => {
+    const withProto: Record<string, unknown> = {
+      str: 'hello',
+      num: 42,
+      nan: Number.NaN,
+      inf: Number.POSITIVE_INFINITY,
+      negInf: Number.NEGATIVE_INFINITY,
+      bool: true,
+      nil: null,
+      undef: undefined,
+      fn: () => 1,
+      sym: Symbol('s'),
+      when: new Date('2026-01-02T03:04:05.000Z'),
+      custom: {
+        toJSON() {
+          return { nested: [1, undefined, () => 2, Symbol('x'), Number.NaN] };
+        },
+      },
+      arr: [1, 'two', undefined, Number.POSITIVE_INFINITY, { ok: true }],
+    };
+    Object.defineProperty(withProto, '__proto__', {
+      value: { polluted: false },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+
+    const serialized = JSON.stringify(withProto);
+    const oracle = JSON.parse(serialized) as Record<string, unknown>;
+    const formatted = formatToolResult(withProto, {
+      includeStructuredContent: true,
+    });
+    assert.deepStrictEqual(formatted.structuredContent, oracle);
+    assert.strictEqual(
+      Object.getPrototypeOf(formatted.structuredContent),
+      Object.prototype,
+    );
+    assert.deepStrictEqual(
+      Object.getOwnPropertyDescriptor(formatted.structuredContent, '__proto__')
+        ?.value,
+      { polluted: false },
+    );
+
+    const jsonRes = jsonToolResult(withProto);
+    assert.deepStrictEqual(jsonRes.structuredContent, oracle);
+
+    assert.throws(
+      () => jsonToolResult({ big: 10n }),
+      /Do not know how to serialize a BigInt/,
+    );
+  });
 });

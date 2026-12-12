@@ -278,32 +278,36 @@ export function createAzureDevOpsServerFromModules(
     }
   };
 
-  let cachedMcpTools: Array<{
-    name: string;
-    title: string;
-    description: string;
-    inputSchema: Record<string, unknown>;
-    outputSchema?: Record<string, unknown>;
-    execution: { taskSupport: 'optional' };
-    annotations: ToolAnnotations;
-  }> | null = null;
+  let cachedListToolsResult: {
+    tools: Array<{
+      name: string;
+      title: string;
+      description: string;
+      inputSchema: Record<string, unknown>;
+      outputSchema?: Record<string, unknown>;
+      execution: { taskSupport: 'optional' };
+      annotations: ToolAnnotations;
+    }>;
+  } | null = null;
 
-  const getMcpTools = () => {
-    if (!cachedMcpTools) {
-      cachedMcpTools = toolCatalog.tools.map((tool) => {
-        const def = tool.toDefinition();
-        return {
-          name: def.name,
-          title: def.annotations.title,
-          description: def.description,
-          inputSchema: def.inputSchema,
-          ...(def.outputSchema ? { outputSchema: def.outputSchema } : {}),
-          execution: { taskSupport: 'optional' as const },
-          annotations: def.annotations,
-        };
-      });
+  const getListToolsResult = () => {
+    if (!cachedListToolsResult) {
+      cachedListToolsResult = {
+        tools: toolCatalog.tools.map((tool) => {
+          const def = tool.toDefinition();
+          return {
+            name: def.name,
+            title: def.annotations.title,
+            description: def.description,
+            inputSchema: def.inputSchema,
+            ...(def.outputSchema ? { outputSchema: def.outputSchema } : {}),
+            execution: { taskSupport: 'optional' as const },
+            annotations: def.annotations,
+          };
+        }),
+      };
     }
-    return cachedMcpTools;
+    return cachedListToolsResult;
   };
 
   const sessionLogLevels = new Map<string, McpLogLevel>();
@@ -775,7 +779,7 @@ export function createAzureDevOpsServerFromModules(
   });
 
   server.setRequestHandler(ListToolsRequestSchema, () => {
-    return { tools: getMcpTools() };
+    return getListToolsResult();
   });
 
   server.setRequestHandler(ListResourcesRequestSchema, () => {
@@ -1112,7 +1116,12 @@ export function createAzureDevOpsServerFromModules(
             }
           : undefined;
 
-      const workspaceHint = await resolveWorkspaceHint();
+      const workspaceHint =
+        session.config.defaultProject ||
+        session.config.transport === 'http' ||
+        !server.getClientCapabilities()?.roots
+          ? undefined
+          : await resolveWorkspaceHint();
       const executionCtx = withToolExecutionContext(session, {
         signal,
         reportProgress,
@@ -1121,12 +1130,20 @@ export function createAzureDevOpsServerFromModules(
           : {}),
       });
 
-      void emitMcpLog(
-        'debug',
-        'tools',
-        { tool: toolName },
-        options.requestSessionId,
-      );
+      const debugLogKey = options.requestSessionId ?? sessionId;
+      if (
+        shouldEmitMcpLog(
+          'debug',
+          sessionLogLevels.get(debugLogKey) ?? DEFAULT_MCP_LOG_LEVEL,
+        )
+      ) {
+        void emitMcpLog(
+          'debug',
+          'tools',
+          { tool: toolName },
+          options.requestSessionId,
+        );
+      }
 
       const rawResult = await tool.execute(executionCtx, rawArgs);
 
@@ -1139,6 +1156,7 @@ export function createAzureDevOpsServerFromModules(
           toolName,
           rawArgs,
           resultText,
+          structuredContent: rawResult.structuredContent,
           organization:
             session.baseUrls.organization ?? session.baseUrls.collection,
           defaultProject:

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomFillSync } from 'node:crypto';
 import type {
   McpCallToolResult,
   McpToolResult,
@@ -7,7 +7,14 @@ import type {
 const DEFAULT_SOURCE = 'AZURE DEVOPS';
 const TOOL_SOURCE_PREFIX = 'AZURE DEVOPS TOOL';
 const NONCE_BYTES = 16;
+const NONCE_POOL_BYTES = NONCE_BYTES * 256;
+const MAX_SOURCE_CACHE_ENTRIES = 512;
 const SPOTLIGHTED_SYMBOL = Symbol('ado.spotlighted');
+
+const noncePool = Buffer.alloc(NONCE_POOL_BYTES);
+let noncePoolOffset = NONCE_POOL_BYTES;
+const sanitizedSourceCache = new Map<string, string>();
+const toolSourceLabelCache = new Map<string, string>();
 
 type SpotlightedToolResult = McpCallToolResult & {
   readonly [SPOTLIGHTED_SYMBOL]?: true;
@@ -46,12 +53,26 @@ function sanitizeSourceFragment(raw: string): string {
 }
 
 function sanitizeSource(source: string): string {
+  const cached = sanitizedSourceCache.get(source);
+  if (cached !== undefined) {
+    return cached;
+  }
   const sanitized = sanitizeSourceFragment(source);
-  return sanitized.length > 0 ? sanitized : DEFAULT_SOURCE;
+  const resolved = sanitized.length > 0 ? sanitized : DEFAULT_SOURCE;
+  if (sanitizedSourceCache.size < MAX_SOURCE_CACHE_ENTRIES) {
+    sanitizedSourceCache.set(source, resolved);
+  }
+  return resolved;
 }
 
 function generateNonce(): string {
-  return randomBytes(NONCE_BYTES).toString('hex');
+  if (noncePoolOffset + NONCE_BYTES > NONCE_POOL_BYTES) {
+    randomFillSync(noncePool);
+    noncePoolOffset = 0;
+  }
+  const start = noncePoolOffset;
+  noncePoolOffset += NONCE_BYTES;
+  return noncePool.toString('hex', start, start + NONCE_BYTES);
 }
 
 function isTextContentBlock(
@@ -77,10 +98,19 @@ function isAlreadySpotlighted(result: McpCallToolResult): boolean {
  * (e.g. `AZURE DEVOPS TOOL get_work_item`).
  */
 export function formatToolSourceLabel(toolName: string): string {
+  const cached = toolSourceLabelCache.get(toolName);
+  if (cached !== undefined) {
+    return cached;
+  }
   const safeToolName = sanitizeSourceFragment(toolName);
-  return safeToolName.length > 0
-    ? `${TOOL_SOURCE_PREFIX} ${safeToolName}`
-    : TOOL_SOURCE_PREFIX;
+  const label =
+    safeToolName.length > 0
+      ? `${TOOL_SOURCE_PREFIX} ${safeToolName}`
+      : TOOL_SOURCE_PREFIX;
+  if (toolSourceLabelCache.size < MAX_SOURCE_CACHE_ENTRIES) {
+    toolSourceLabelCache.set(toolName, label);
+  }
+  return label;
 }
 
 /**
