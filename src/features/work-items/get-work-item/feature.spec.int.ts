@@ -155,48 +155,65 @@ void describe(
       );
     });
 
-    void test('should include all possible fields with null values for empty fields', async () => {
-      // Act - get work item by ID
-      const result = await getWorkItem(connection, testWorkItemId);
+    void test('should project form-visible fields by default and support includeHiddenFields and explicit fields allowlist', async () => {
+      const defaultResult = await getWorkItem(connection, testWorkItemId);
 
-      // Assert
-      assert.notStrictEqual(result, undefined);
-      assert.notStrictEqual(result.fields, undefined);
+      assert.notStrictEqual(defaultResult, undefined);
+      assert.notStrictEqual(defaultResult.fields, undefined);
 
-      if (result.fields) {
-        // Get a direct connection to WorkItemTrackingApi to fetch field info for comparison
-        const witApi = await connection.getWorkItemTrackingApi();
-        const projectName = result.fields['System.TeamProject'];
-        const workItemType = result.fields['System.WorkItemType'];
+      const defaultFieldKeys = Object.keys(defaultResult.fields ?? {});
+      const defaultFieldKeySet = new Set(defaultFieldKeys);
 
-        assert.notStrictEqual(projectName, undefined);
-        assert.notStrictEqual(workItemType, undefined);
+      assert.strictEqual(
+        defaultResult.hiddenFieldCount,
+        defaultResult.hiddenFieldNames.length,
+      );
+      assert.ok(defaultResult.hiddenFieldCount >= 0);
 
-        if (projectName && workItemType) {
-          // Get all possible field references for this work item type
-          const allFields = await witApi.getWorkItemTypeFieldsWithReferences(
-            projectName.toString(),
-            workItemType.toString(),
-          );
-
-          // Check that all fields from the reference are present in the result
-          // Some might be null, but they should exist in the fields object
-          const fieldKeys = new Set(Object.keys(result.fields));
-          for (const field of allFields) {
-            if (field.referenceName) {
-              assert.ok(fieldKeys.has(field.referenceName));
-            }
-          }
-
-          // There should be at least one field with a null value
-          // (This is a probabilistic test but very likely to pass since work items
-          // typically have many optional fields that aren't filled in)
-          const hasNullField = Object.values(result.fields).some(
-            (value) => value === null,
-          );
-          assert.strictEqual(hasNullField, true);
-        }
+      for (const hiddenName of defaultResult.hiddenFieldNames) {
+        assert.strictEqual(
+          defaultFieldKeySet.has(hiddenName),
+          false,
+          `Hidden field '${hiddenName}' must not appear in projected fields`,
+        );
       }
+
+      for (const visibleKey of defaultFieldKeys) {
+        const lower = visibleKey.toLowerCase();
+        assert.strictEqual(
+          lower.startsWith('wef_'),
+          false,
+          `Internal WEF field '${visibleKey}' must not appear in default projected fields`,
+        );
+        assert.notStrictEqual(
+          lower,
+          'system.watermark',
+          'System.Watermark must not appear in default projected fields',
+        );
+      }
+
+      const fullResult = await getWorkItem(connection, testWorkItemId, 'all', {
+        includeHiddenFields: true,
+      });
+      assert.strictEqual(fullResult.hiddenFieldCount, 0);
+      assert.deepStrictEqual(fullResult.hiddenFieldNames, []);
+
+      const fullFieldKeySet = new Set(Object.keys(fullResult.fields ?? {}));
+      for (const hiddenName of defaultResult.hiddenFieldNames) {
+        assert.strictEqual(
+          fullFieldKeySet.has(hiddenName),
+          true,
+          `Previously hidden field '${hiddenName}' must appear when includeHiddenFields is true`,
+        );
+      }
+
+      const allowlisted = await getWorkItem(connection, testWorkItemId, 'all', {
+        fields: ['System.Title', 'System.State'],
+      });
+      assert.deepStrictEqual(Object.keys(allowlisted.fields ?? {}).sort(), [
+        'System.State',
+        'System.Title',
+      ]);
     });
   },
 );
