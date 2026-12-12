@@ -44,7 +44,7 @@ Differential suites compare production modules against independent reference ora
 - `azure-devops-url.spec.diff.ts`: Independent RFC-3986 Azure DevOps URL grammar oracle.
 - `test-plans/helpers.spec.diff.ts`: Independent XML parser round-trip oracle and Gregorian Coordinated Universal Time (UTC) date oracle.
 - `create-commit.spec.diff.ts`: Literal search-replace fast path versus `diff` unified-patch path equivalence.
-- `tool-registry.spec.diff.ts`: All 83 registered Zod schemas versus emitted MCP `ListToolsResultSchema` Draft-07 JSON Schemas, `outputSchema`, and `ToolAnnotations`.
+- `tool-registry.spec.diff.ts`: All 92 registered Zod schemas versus emitted MCP `ListToolsResultSchema` Draft-07 JSON Schemas, `outputSchema`, and `ToolAnnotations`.
 - `form-layout.spec.diff.ts`: Independent XML tokenizer oracle for `xmlForm` parsing plus AJV validation of every `work-items` tool `structuredContent` against its emitted JSON `outputSchema`.
 - `api-version.spec.diff.ts`: Direct-HTTP `api-version` negotiators versus Microsoft `VsoClient.autoNegotiateApiVersion`.
 - `openapi-contract.spec.diff.ts`: Offline M279 OpenAPI contract snapshot (`tests/fixtures/openapi-contracts/azure-devops-m279-contracts.json`) versus checked-in server profiles and live wire-level feature requests and responses.

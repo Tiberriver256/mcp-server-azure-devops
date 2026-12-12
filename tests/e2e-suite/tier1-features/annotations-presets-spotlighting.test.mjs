@@ -457,10 +457,19 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
     addCleanup(() => mockAdo.close());
 
     const expectedWorkTools = [
+      'assign_iteration',
+      'create_iteration',
+      'get_backlog_work_items',
+      'get_iteration_capacities',
       'get_iteration_work_items',
+      'get_my_capacity',
+      'get_team_capacity',
       'get_team_settings',
+      'list_backlogs',
       'list_iterations',
       'list_team_iterations',
+      'reorder_backlog_work_items',
+      'update_team_capacity',
     ];
     const expectedAnalyticsTools = [
       'get_analytics_metrics',
@@ -509,7 +518,7 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
     assert.deepEqual(
       workTools.map((tool) => tool.name).sort(),
       expectedWorkTools,
-      'Expected --toolsets work to resolve exact 4 work tools',
+      'Expected --toolsets work to resolve exact 13 work tools',
     );
   });
 

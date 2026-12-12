@@ -100,6 +100,11 @@ void describe('PAT scope resolver (pure core)', () => {
     const workOnly = resolveRequiredPatScopes(['work'], false);
     assert.deepEqual(
       workOnly.map((s) => s.scope),
+      ['Work Items (Read & Write)', 'Identity (Read)'],
+    );
+    const workReadOnly = resolveRequiredPatScopes(['work'], true);
+    assert.deepEqual(
+      workReadOnly.map((s) => s.scope),
       ['Work Items (Read)'],
     );
   });
@@ -112,6 +117,7 @@ void describe('PAT scope resolver (pure core)', () => {
         'Code (Read)',
         'Work Items (Read & Write)',
         'Project and Team (Read)',
+        'Identity (Read)',
         'User Profile (Read)',
         'Wiki (Read)',
       ],

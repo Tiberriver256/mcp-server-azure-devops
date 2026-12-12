@@ -54,6 +54,11 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/features/work-items/list-work-items/query-result.ts',
   'src/features/work-items/output-schemas.ts',
   'src/features/work/errors.ts',
+  'src/features/work/planning-primitives.ts',
+  'src/features/work/backlog-core.ts',
+  'src/features/work/capacity-core.ts',
+  'src/features/work/iteration-core.ts',
+  'src/features/work/output-schemas.ts',
 ];
 
 export const PURE_CORE_FORBIDDEN_GLOBALS: readonly string[] = [

@@ -2,9 +2,9 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **83 tools** across **13 toolsets** (**57 read-only** and **26 write**), plus `ado://` resources and events.
+The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **92 tools** across **13 toolsets** (**62 read-only** and **30 write**), plus `ado://` resources and events.
 
-Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 57 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
+Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 62 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
 
 Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) and wraps every `tools/call` text response in per-call 128-bit hexadecimal nonce delimiters. Tools that declare an MCP 2025-06-18 `outputSchema` also return a raw JSON object in `structuredContent` alongside the spotlighted text block. See [Prompt-Injection Spotlighting Format](../configuration.md#prompt-injection-spotlighting-format) for the exact wrapper format, `structuredContent` boundary, and opt-out flag.
 
@@ -22,7 +22,7 @@ Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTI
 | `pipelines` | [Pipelines](./pipelines.md) | 12 | 10 read-only, 2 write | Pipelines, runs, approvals, artifacts, timelines, logs, tests, and retries |
 | `wikis` | [Wikis](./wiki.md) | 6 | 3 read-only, 3 write | Project wikis, code wikis, and wiki pages |
 | `test-plans` | [Test Plans](./test-plans.md) | 10 | 5 read-only, 5 write | Test plans, suites, and test cases |
-| `work` | [Work and Sprints](./work.md) | 4 | 4 read-only | Project iterations, team sprints, settings, and sprint items |
+| `work` | [Work and Sprints](./work.md) | 13 | 9 read-only, 4 write | Iterations, team sprints, backlogs, capacity, and sprint planning |
 | `analytics` | [Analytics](./analytics.md) | 3 | 3 read-only | Open Data Protocol (OData) v4 schema, queries, and metrics |
 | `events` | [Events](./events.md) | 2 | 2 read-only | Event type catalog and bounded cursor polling |
 
@@ -143,6 +143,15 @@ Additional reference guides in this directory:
 - [`list_team_iterations`](./work.md#list_team_iterations) (`read-only`): List sprint iterations configured for a team (`past`, `current`, or `future`).
 - [`get_team_settings`](./work.md#get_team_settings) (`read-only`): Get team sprint, board, working days, and optional area path settings.
 - [`get_iteration_work_items`](./work.md#get_iteration_work_items) (`read-only`): Get work item relations for a team iteration with optional batched detail hydration.
+- [`list_backlogs`](./work.md#list_backlogs) (`read-only`): List the backlog levels configured for a team, with IDs, ranks, and allowed work item types.
+- [`get_backlog_work_items`](./work.md#get_backlog_work_items) (`read-only`): Get one page of ordered work item references for a team backlog level with optional detail hydration.
+- [`get_my_capacity`](./work.md#get_my_capacity) (`read-only`): Get the authenticated caller capacity for a team iteration, defaulting to the current iteration.
+- [`get_team_capacity`](./work.md#get_team_capacity) (`read-only`): Get every team member capacity, capacity per activity, and team days off for an iteration.
+- [`get_iteration_capacities`](./work.md#get_iteration_capacities) (`read-only`): Get capacity totals across all teams in a project for one iteration.
+- [`reorder_backlog_work_items`](./work.md#reorder_backlog_work_items) (`write`): Move work items within a team backlog or a sprint backlog.
+- [`update_team_capacity`](./work.md#update_team_capacity) (`write`): Replace activities and days off for a team member in a team iteration.
+- [`create_iteration`](./work.md#create_iteration) (`write`): Create a project iteration with an optional parent path and optional dates.
+- [`assign_iteration`](./work.md#assign_iteration) (`write`): Assign an existing project iteration to a team.
 
 ### Analytics Tools (`analytics`)
 
