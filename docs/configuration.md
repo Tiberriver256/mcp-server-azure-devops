@@ -52,7 +52,7 @@ Boolean options accept `true`, `1`, `yes`, or `on` for enabled, and `false`, `0`
 
 ### Logging
 
-All logs write to `stderr` so `stdio` JSON-RPC output on `stdout` stays clean.
+All process diagnostics write to `stderr` so `stdio` JSON-RPC output on `stdout` stays clean. The server also advertises MCP `capabilities.logging` and handles `logging/setLevel` with per-session Request for Comments (RFC) 5424 severity filtering. Supported levels range from `debug` through `emergency` and default to `warning`. Protocol `notifications/message` payloads redact credentials automatically.
 
 | Variable | Type | Default | Valid Range or Format | Required Condition |
 | --- | --- | --- | --- | --- |

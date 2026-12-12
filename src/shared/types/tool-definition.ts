@@ -14,6 +14,7 @@ export interface ToolAnnotations {
  */
 export interface ToolDefinition {
   name: string;
+  title: string;
   description: string;
   inputSchema: Record<string, unknown>;
   /**

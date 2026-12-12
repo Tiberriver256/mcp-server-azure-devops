@@ -136,6 +136,18 @@ When a client calls `resources/read` on a repository URI:
 
 Common file extensions map to `application/typescript`, `application/javascript`, `application/json`, `text/markdown`, `text/yaml`, image types, or `text/plain` by default. Directories always return a JSON array with MIME type `application/json`.
 
+## Tool `resource_link` Content Blocks
+
+Successful calls to five resource-backed tools append canonical `ado://` `type: "resource_link"` blocks after the primary text block (`content[0]`):
+
+- `get_file_content` appends the matching repository, branch, commit, or tag `contents` URI.
+- `get_wiki_page` appends the wiki repository `contents` URI with MIME type `text/markdown`.
+- `get_pull_request` appends the pull request `contents` URI when repository metadata is present, plus the pull request event feed URI when the `events` toolset is enabled.
+- `get_work_item` appends the work item event feed URI when the `events` toolset is enabled.
+- `get_pipeline_run` appends the pipeline run event feed URI when the `events` toolset is enabled.
+
+The server keeps `content[0].text` and Spotlighting delimiters unchanged. If a required identifier is missing or invalid, the server omits the `resource_link` block instead of emitting a broken URI.
+
 ## Error Handling
 
 - `AzureDevOpsResourceNotFoundError`: Invalid URI format, unsupported protocol, or missing project, repository, path, or ref.

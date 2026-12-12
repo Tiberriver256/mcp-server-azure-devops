@@ -155,7 +155,9 @@ The request flow runs in three stages:
 2. The server validates the signature against tenant JSON Web Key Set (JWKS) keys, issuer, audience, expiry, and `Mcp.Invoke`.
 3. The server exchanges the token on behalf of the user for an Azure DevOps token before any MCP tool runs.
 
-Missing or invalid tokens return HTTP `401` with a `WWW-Authenticate` challenge. Missing admin consent returns HTTP `403`. Conditional Access or Multi-Factor Authentication (MFA) step-up returns HTTP `401` with an `insufficient_claims` challenge. Upstream JWKS or OBO outages return HTTP `502` without incrementing the auth-failure lockout counter.
+Missing or invalid tokens return HTTP `401` with a `WWW-Authenticate` Bearer challenge that includes `resource_metadata="<origin>/.well-known/oauth-protected-resource"`. Missing admin consent returns HTTP `403`. Conditional Access or Multi-Factor Authentication (MFA) step-up returns HTTP `401` with an `insufficient_claims` challenge. Upstream JWKS or OBO outages return HTTP `502` without incrementing the auth-failure lockout counter.
+
+When `entra-obo` is active, the HTTP transport serves Request for Comments (RFC) 9728 OAuth Protected Resource Metadata on `GET /.well-known/oauth-protected-resource` and `GET /.well-known/oauth-protected-resource<httpPath>`. Each endpoint returns JSON with `resource`, `authorization_servers`, `scopes_supported`, and `bearer_methods_supported: ["header"]`. Both routes enforce `Host` and `Origin` checks plus rate limiting, and they return HTTP `404` when `entra-obo` is disabled.
 
 Startup enforces these constraints automatically:
 

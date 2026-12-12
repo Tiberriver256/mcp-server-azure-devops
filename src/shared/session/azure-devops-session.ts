@@ -21,7 +21,10 @@ import type {
   HttpRequestOptions,
   HttpResponse,
 } from '../http/http-client.ts';
-import { AzureDevOpsValidationError } from '../errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsValidationError,
+} from '../errors/index.ts';
 import type { EventEngine } from '../events/event-engine.ts';
 import { logInfo } from '../logging.ts';
 
@@ -46,6 +49,26 @@ export interface ResolvedAzureDevOpsConfig {
   readonly eventBufferSize?: number;
 }
 
+export type ReportProgressFn = (
+  progress: number,
+  total?: number,
+  message?: string,
+) => Promise<void>;
+
+export interface ToolExecutionOptions {
+  readonly signal?: AbortSignal;
+  readonly reportProgress?: ReportProgressFn;
+}
+
+/**
+ * Throw a cancellation error when the caller's AbortSignal has aborted.
+ */
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new AzureDevOpsError('Operation cancelled by client');
+  }
+}
+
 /**
  * Deep session seam passed to all tool handlers and resource handlers.
  *
@@ -60,6 +83,8 @@ export interface ToolContext {
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly http: HttpClient;
   readonly eventEngine?: EventEngine;
+  readonly signal?: AbortSignal;
+  readonly reportProgress?: ReportProgressFn;
 
   /**
    * Return a cached, authenticated `WebApi` instance for the configured org
@@ -324,6 +349,33 @@ export function createAzureDevOpsSession(
     resolveBaseUrls,
     resolveProjectId,
     resolveOptionalProjectId,
+  };
+}
+
+/**
+ * Bind per-request cancellation and progress callbacks onto a shared session
+ * `ToolContext` without mutating the base session.
+ */
+export function withToolExecutionContext(
+  base: ToolContext,
+  execution: ToolExecutionOptions,
+): ToolContext {
+  if (!execution.signal && !execution.reportProgress) {
+    return base;
+  }
+  const signal = execution.signal;
+  return {
+    ...base,
+    ...(signal ? { signal } : {}),
+    ...(execution.reportProgress
+      ? { reportProgress: execution.reportProgress }
+      : {}),
+    requestAzureDevOps: <T = unknown>(
+      options: HttpRequestOptions & { context: string },
+    ) =>
+      base.requestAzureDevOps<T>(
+        signal ? { ...options, signal: options.signal ?? signal } : options,
+      ),
   };
 }
 

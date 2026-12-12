@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import type { McpToolResult } from '../registry/tool-registry.ts';
+import type {
+  McpCallToolResult,
+  McpToolResult,
+} from '../registry/tool-registry.ts';
 
 const DEFAULT_SOURCE = 'AZURE DEVOPS';
 const TOOL_SOURCE_PREFIX = 'AZURE DEVOPS TOOL';
 const NONCE_BYTES = 16;
 const SPOTLIGHTED_SYMBOL = Symbol('ado.spotlighted');
 
-type SpotlightedToolResult = McpToolResult & {
+type SpotlightedToolResult = McpCallToolResult & {
   readonly [SPOTLIGHTED_SYMBOL]?: true;
 };
 
@@ -64,7 +67,7 @@ function isTextContentBlock(
   );
 }
 
-function isAlreadySpotlighted(result: McpToolResult): boolean {
+function isAlreadySpotlighted(result: McpCallToolResult): boolean {
   const candidate: SpotlightedToolResult = result;
   return candidate[SPOTLIGHTED_SYMBOL] === true;
 }
@@ -105,7 +108,15 @@ export function spotlightContent(content: string, source: string): string {
 export function wrapToolResultWithSpotlighting(
   result: McpToolResult,
   source: string,
-): McpToolResult {
+): McpToolResult;
+export function wrapToolResultWithSpotlighting(
+  result: McpCallToolResult,
+  source: string,
+): McpCallToolResult;
+export function wrapToolResultWithSpotlighting(
+  result: McpCallToolResult,
+  source: string,
+): McpCallToolResult {
   if (isAlreadySpotlighted(result)) {
     return result;
   }
@@ -116,7 +127,7 @@ export function wrapToolResultWithSpotlighting(
       : block,
   );
 
-  const wrapped: McpToolResult = {
+  const wrapped: McpCallToolResult = {
     ...result,
     content: wrappedContent,
   };

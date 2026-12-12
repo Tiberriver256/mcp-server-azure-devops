@@ -129,6 +129,22 @@ export function resolveEntraOboOptions(
   };
 }
 
+/**
+ * Derive RFC 9728 OAuth Protected Resource Metadata configuration from
+ * validated Entra ID OBO options so discovery stays in lockstep with JWT validation.
+ */
+export function buildEntraOboProtectedResourceConfig(
+  options: EntraOboOptions,
+): {
+  readonly authorizationServers: readonly string[];
+  readonly scopesSupported: readonly string[];
+} {
+  return {
+    authorizationServers: [`${ENTRA_AUTHORITY}/${options.tenantId}/v2.0`],
+    scopesSupported: [`${options.audiences[0]}/${options.requiredScope}`],
+  };
+}
+
 /** Extract the token from `Authorization: Bearer <token>`; undefined when absent or malformed. */
 export function extractBearerToken(req: IncomingMessage): string | undefined {
   const header = req.headers.authorization;
