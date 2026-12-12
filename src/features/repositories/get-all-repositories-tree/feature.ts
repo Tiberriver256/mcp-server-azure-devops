@@ -7,6 +7,8 @@ import {
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import { logError } from '../../../shared/logging.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
+import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import { compileGlobMatcher } from '../../../shared/utils/glob.ts';
 import type {
@@ -32,11 +34,15 @@ const FOLDER_TRAVERSAL_CONCURRENCY = 6;
 export async function getAllRepositoriesTree(
   connection: WebApi,
   options: GetAllRepositoriesTreeOptions,
+  execution?: ToolExecutionOptions,
 ): Promise<AllRepositoriesTreeResponse> {
   try {
+    throwIfAborted(execution?.signal);
     const gitApi = await connection.getGitApi();
     let repositories: GitRepository[] =
       (await gitApi.getRepositories(options.projectId)) ?? [];
+
+    throwIfAborted(execution?.signal);
 
     if (options.repositoryPattern) {
       const repoMatcher = compileGlobMatcher(options.repositoryPattern);
@@ -51,7 +57,9 @@ export async function getAllRepositoriesTree(
 
     const results: RepositoryTreeResponse[] = [];
 
-    for (const repo of repositories) {
+    for (let i = 0; i < repositories.length; i += 1) {
+      throwIfAborted(execution?.signal);
+      const repo = repositories[i];
       try {
         const defaultBranch = repo.defaultBranch;
         if (!defaultBranch) {
@@ -61,6 +69,11 @@ export async function getAllRepositoriesTree(
             stats: { directories: 0, files: 0 },
             error: 'No default branch found',
           });
+          await execution?.reportProgress?.(
+            i + 1,
+            repositories.length,
+            `Processed repository ${i + 1} of ${repositories.length}: ${repo.name || 'Unknown'}`,
+          );
           continue;
         }
 
@@ -120,6 +133,7 @@ export async function getAllRepositoriesTree(
             depth,
             fileMatcher,
             '/',
+            execution?.signal,
           );
 
           results.push({
@@ -129,6 +143,9 @@ export async function getAllRepositoriesTree(
           });
         }
       } catch (repoError) {
+        if (execution?.signal?.aborted) {
+          throwIfAborted(execution.signal);
+        }
         results.push({
           name: repo.name || 'Unknown',
           tree: [],
@@ -136,6 +153,11 @@ export async function getAllRepositoriesTree(
           error: `Error processing repository: ${repoError instanceof Error ? repoError.message : String(repoError)}`,
         });
       }
+      await execution?.reportProgress?.(
+        i + 1,
+        repositories.length,
+        `Processed repository ${i + 1} of ${repositories.length}: ${repo.name || 'Unknown'}`,
+      );
     }
 
     return { repositories: results };
@@ -164,7 +186,9 @@ async function processItems(
   maxDepth: number,
   fileMatcher?: (name: string) => boolean,
   excludedPath?: string,
+  signal?: AbortSignal,
 ): Promise<void> {
+  throwIfAborted(signal);
   const level = processTreeLevel(
     items,
     currentDepth,
@@ -192,6 +216,7 @@ async function processItems(
     foldersToExpand,
     FOLDER_TRAVERSAL_CONCURRENCY,
     async (folder) => {
+      throwIfAborted(signal);
       try {
         const childItems = await gitApi.getItems(
           repoId,
@@ -220,8 +245,12 @@ async function processItems(
           maxDepth,
           fileMatcher,
           folder.path,
+          signal,
         );
       } catch (error) {
+        if (signal?.aborted) {
+          throwIfAborted(signal);
+        }
         logError(
           `Error processing folder ${folder.path}: ${error instanceof Error ? error.message : String(error)}`,
         );

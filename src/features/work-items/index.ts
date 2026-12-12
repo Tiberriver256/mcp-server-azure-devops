@@ -50,15 +50,21 @@ export const workItemsFeature: FeatureModule = {
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
-        return await listWorkItems(connection, {
-          projectId: ctx.resolveProjectId(args.projectId),
-          teamId: args.teamId,
-          queryId: args.queryId,
-          wiql: args.wiql,
-          top: args.top,
-          skip: args.skip,
-          fields: args.fields,
-        });
+        return await listWorkItems(
+          connection,
+          {
+            projectId: ctx.resolveProjectId(args.projectId),
+            teamId: args.teamId,
+            queryId: args.queryId,
+            wiql: args.wiql,
+            top: args.top,
+            skip: args.skip,
+            fields: args.fields,
+          },
+          ctx.signal || ctx.reportProgress
+            ? { signal: ctx.signal, reportProgress: ctx.reportProgress }
+            : undefined,
+        );
       },
     }),
     defineTool({

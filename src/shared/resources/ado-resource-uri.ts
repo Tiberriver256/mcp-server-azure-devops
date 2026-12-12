@@ -353,6 +353,27 @@ function parsePositiveIntSegment(
 }
 
 /**
+ * Construct a canonical `ado://{organization}/{project}/events/...` MCP resource URI
+ * preserving exact organization and project casing.
+ */
+export function buildAdoEventResourceUri(
+  parsed: ParsedAdoEventResourceUri,
+): string {
+  const org = encodePathSegment(parsed.organization);
+  const project = encodePathSegment(parsed.project);
+  switch (parsed.target.kind) {
+    case 'feed':
+      return `ado://${org}/${project}/events/feed`;
+    case 'pull-request':
+      return `ado://${org}/${project}/events/pull-requests/${parsed.target.pullRequestId}`;
+    case 'pipeline':
+      return `ado://${org}/${project}/events/pipelines/${parsed.target.runId}`;
+    case 'work-item':
+      return `ado://${org}/${project}/events/work-items/${parsed.target.workItemId}`;
+  }
+}
+
+/**
  * Return true iff the URI is a valid `ado://` event resource URI (`/{org}/{project}/events/...`).
  */
 export function isAdoEventResourceUri(uriString: string): boolean {

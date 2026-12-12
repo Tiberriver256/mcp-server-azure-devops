@@ -131,15 +131,21 @@ export const repositoriesFeature: FeatureModule = {
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
-        const result = await getAllRepositoriesTree(connection, {
-          ...args,
-          projectId: ctx.resolveProjectId(args.projectId),
-          organizationId:
-            args.organizationId ??
-            ctx.baseUrls.organization ??
-            ctx.baseUrls.collection ??
-            '',
-        });
+        const result = await getAllRepositoriesTree(
+          connection,
+          {
+            ...args,
+            projectId: ctx.resolveProjectId(args.projectId),
+            organizationId:
+              args.organizationId ??
+              ctx.baseUrls.organization ??
+              ctx.baseUrls.collection ??
+              '',
+          },
+          ctx.signal || ctx.reportProgress
+            ? { signal: ctx.signal, reportProgress: ctx.reportProgress }
+            : undefined,
+        );
 
         const sections = result.repositories.map((repo) =>
           formatRepositoryTree(repo.name, repo.tree, repo.stats, repo.error),

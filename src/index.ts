@@ -284,6 +284,11 @@ async function main() {
           : Promise.resolve(null),
       ]);
 
+      const entraOboOptions =
+        entraObo && entraOboModule
+          ? entraOboModule.resolveEntraOboOptions()
+          : undefined;
+
       const started = await startStreamableHttpServer({
         host: runtime.host,
         port: runtime.port,
@@ -311,12 +316,16 @@ async function main() {
           eventEngine,
           createServer,
         ),
-        ...(entraObo && entraOboModule
+        ...(entraObo && entraOboModule && entraOboOptions
           ? {
               authenticateRequest:
                 entraOboModule.createEntraRequestAuthenticator(
-                  entraOboModule.resolveEntraOboOptions(),
+                  entraOboOptions,
                   config.organizationUrl,
+                ),
+              oauthProtectedResource:
+                entraOboModule.buildEntraOboProtectedResourceConfig(
+                  entraOboOptions,
                 ),
             }
           : {}),

@@ -637,6 +637,20 @@ export function normalizeTrustedProxies(
 }
 
 /**
+ * Return true iff the immediate socket peer belongs to the operator-declared
+ * trusted proxy allowlist.
+ */
+export function isTrustedProxyPeer(
+  rawRemoteAddress: string | undefined,
+  trustedProxies?: TrustedProxyMatcher,
+): boolean {
+  if (!rawRemoteAddress || !trustedProxies || trustedProxies.size === 0) {
+    return false;
+  }
+  return trustedProxies.has(normalizeClientIp(rawRemoteAddress));
+}
+
+/**
  * Pure per-client rate-limit key resolver given raw peer IP and `X-Forwarded-For` header.
  */
 export function resolveClientRateLimitKeyFromParts(

@@ -9,6 +9,8 @@ import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsResourceNotFoundError,
 } from '../../../shared/errors/index.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
+import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import type {
   ListWorkItemsOptions,
   WorkItem as WorkItemType,
@@ -31,8 +33,10 @@ import {
 export async function listWorkItems(
   connection: WebApi,
   options: ListWorkItemsOptions,
+  execution?: ToolExecutionOptions,
 ): Promise<WorkItemType[]> {
   try {
+    throwIfAborted(execution?.signal);
     const witApi = await connection.getWorkItemTrackingApi();
     const { projectId, teamId, queryId, wiql } = options;
 
@@ -55,6 +59,8 @@ export async function listWorkItems(
       workItemRefs = getQueryWorkItemRefs(queryResult);
     }
 
+    throwIfAborted(execution?.signal);
+
     const workItemIds = paginateWorkItemIds(workItemRefs, {
       skip: options.skip,
       top: options.top,
@@ -67,7 +73,9 @@ export async function listWorkItems(
     const fields = mergeWorkItemFields(options.fields);
     const batches = chunkWorkItemIds(workItemIds);
     const allWorkItems: WorkItem[] = [];
-    for (const batch of batches) {
+    for (let i = 0; i < batches.length; i += 1) {
+      throwIfAborted(execution?.signal);
+      const batch = batches[i];
       const workItems = await witApi.getWorkItems(
         batch,
         fields,
@@ -81,6 +89,11 @@ export async function listWorkItems(
           }
         }
       }
+      await execution?.reportProgress?.(
+        i + 1,
+        batches.length,
+        `Fetched work item batch ${i + 1} of ${batches.length}`,
+      );
     }
 
     return allWorkItems;

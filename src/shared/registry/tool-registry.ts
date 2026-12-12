@@ -4,11 +4,24 @@ import type {
   ToolAnnotations,
   ToolDefinition,
 } from '../types/tool-definition.ts';
+import type { ToolResourceLink } from '../resources/tool-resource-links.ts';
 import type { ToolContext } from '../session/azure-devops-session.ts';
 import { toJsonSchema } from '../utils/to-json-schema.ts';
 
+export type McpTextContentBlock = {
+  type: 'text';
+  text: string;
+};
+
+export type McpContentBlock = McpTextContentBlock | ToolResourceLink;
+
 export type McpToolResult = {
-  content: Array<{ type: 'text'; text: string }>;
+  content: McpTextContentBlock[];
+  isError?: boolean;
+};
+
+export type McpCallToolResult = {
+  content: McpContentBlock[];
   isError?: boolean;
 };
 
@@ -87,9 +100,7 @@ export function formatToolTitle(name: string): string {
   return formatted || name;
 }
 
-function isTextContentBlock(
-  item: unknown,
-): item is { type: 'text'; text: string } {
+function isTextContentBlock(item: unknown): item is McpTextContentBlock {
   return (
     typeof item === 'object' &&
     item !== null &&
@@ -183,6 +194,7 @@ export function defineTool<TSchema extends z.ZodType>(
       if (!cachedDefinition) {
         cachedDefinition = {
           name: spec.name,
+          title: annotations.title,
           description: spec.description,
           inputSchema: toJsonSchema(spec.schema),
           readOnly: spec.readOnly,

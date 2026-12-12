@@ -16,6 +16,7 @@ export type {
   TokenCredentialLike,
 } from './auth-factory.ts';
 export {
+  buildEntraOboProtectedResourceConfig,
   createEntraRequestAuthenticator,
   createEntraUserTokenVerifier,
   createOboCredentialFactory,

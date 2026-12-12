@@ -1,0 +1,452 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import fc from 'fast-check';
+import {
+  buildAdoEventResourceUri,
+  parseAdoEventResourceUri,
+  parseAdoResourceUri,
+} from './ado-resource-uri.ts';
+import { deriveToolResourceLinks } from './tool-resource-links.ts';
+
+const safeOrgArb = fc.stringMatching(/^[a-z0-9][a-z0-9-]{0,16}$/);
+const safeSegmentArb = fc
+  .stringMatching(/^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,16}$/)
+  .filter(
+    (s) =>
+      s !== 'contents' &&
+      s !== '.' &&
+      s !== '..' &&
+      s.trim().length > 0 &&
+      s.trim() === s,
+  );
+const pathArb = fc
+  .array(safeSegmentArb, { minLength: 1, maxLength: 3 })
+  .map((parts) => `/${parts.join('/')}`);
+const positiveIdArb = fc.integer({ min: 1, max: 1_000_000 });
+
+void describe('tool-resource-links properties and unit coverage', () => {
+  void it('get_file_content generates canonical ado:// URIs across default, branch, commit, and tag refs and detects directory mimeType', () => {
+    fc.assert(
+      fc.property(
+        safeOrgArb,
+        safeSegmentArb,
+        safeSegmentArb,
+        pathArb,
+        fc.constantFrom('default', 'branch', 'commit', 'tag', 'unknown'),
+        safeSegmentArb,
+        fc.boolean(),
+        (org, project, repo, path, versionType, version, isDirectory) => {
+          const rawArgs =
+            versionType === 'default'
+              ? {
+                  organizationId: org,
+                  projectId: project,
+                  repositoryId: repo,
+                  path,
+                }
+              : {
+                  organizationId: org,
+                  projectId: project,
+                  repositoryId: repo,
+                  path,
+                  versionType,
+                  version,
+                };
+          const links = deriveToolResourceLinks({
+            toolName: 'get_file_content',
+            rawArgs,
+            resultText: JSON.stringify({ content: 'hello', isDirectory }),
+            organization: 'fallback-org',
+            defaultProject: 'fallback-proj',
+          });
+          assert.strictEqual(links.length, 1);
+          const link = links[0];
+          assert.strictEqual(link.type, 'resource_link');
+          const parsed = parseAdoResourceUri(link.uri);
+          assert.strictEqual(parsed.organization, org);
+          assert.strictEqual(parsed.project, project);
+          assert.strictEqual(parsed.repository, repo);
+          assert.strictEqual(parsed.path, path);
+          if (versionType === 'branch') {
+            assert.deepStrictEqual(parsed.ref, {
+              kind: 'branch',
+              branch: version,
+            });
+          } else if (versionType === 'commit') {
+            assert.deepStrictEqual(parsed.ref, {
+              kind: 'commit',
+              commit: version,
+            });
+          } else if (versionType === 'tag') {
+            assert.deepStrictEqual(parsed.ref, { kind: 'tag', tag: version });
+          } else {
+            assert.deepStrictEqual(parsed.ref, { kind: 'default' });
+          }
+          if (isDirectory) {
+            assert.strictEqual(link.mimeType, 'application/json');
+          }
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  void it('get_wiki_page generates canonical ado:// URIs with text/markdown mimeType', () => {
+    fc.assert(
+      fc.property(
+        safeOrgArb,
+        safeSegmentArb,
+        safeSegmentArb,
+        pathArb,
+        (org, project, wikiId, pagePath) => {
+          const links = deriveToolResourceLinks({
+            toolName: 'get_wiki_page',
+            rawArgs: { projectId: project, wikiId, pagePath },
+            resultText: '# Wiki content',
+            organization: org,
+          });
+          assert.strictEqual(links.length, 1);
+          const link = links[0];
+          assert.strictEqual(link.mimeType, 'text/markdown');
+          const parsed = parseAdoResourceUri(link.uri);
+          assert.strictEqual(parsed.organization, org);
+          assert.strictEqual(parsed.project, project);
+          assert.strictEqual(parsed.repository, wikiId);
+          assert.strictEqual(parsed.path, pagePath);
+          assert.deepStrictEqual(parsed.ref, { kind: 'default' });
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  void it('get_pull_request, get_work_item, and get_pipeline_run emit canonical URIs respecting eventsEnabled', () => {
+    fc.assert(
+      fc.property(
+        safeOrgArb,
+        safeSegmentArb,
+        safeSegmentArb,
+        positiveIdArb,
+        fc.boolean(),
+        (org, project, repo, id, eventsEnabled) => {
+          const prLinks = deriveToolResourceLinks({
+            toolName: 'get_pull_request',
+            rawArgs: { pullRequestId: id },
+            resultText: JSON.stringify({
+              pullRequestId: id,
+              url: `https://dev.azure.com/${org}/${encodeURIComponent(project)}/_apis/git/repositories/${encodeURIComponent(repo)}/pullRequests/${id}`,
+              repository: { name: repo, project: { name: project } },
+            }),
+            eventsEnabled,
+          });
+          assert.strictEqual(prLinks.length, eventsEnabled ? 2 : 1);
+          const parsedPrRepo = parseAdoResourceUri(prLinks[0].uri);
+          assert.strictEqual(parsedPrRepo.organization, org);
+          assert.strictEqual(parsedPrRepo.project, project);
+          assert.strictEqual(parsedPrRepo.repository, repo);
+          assert.deepStrictEqual(parsedPrRepo.ref, {
+            kind: 'pullrequest',
+            pullRequestId: id,
+          });
+          if (eventsEnabled) {
+            const parsedPrEv = parseAdoEventResourceUri(prLinks[1].uri);
+            assert.deepStrictEqual(parsedPrEv, {
+              organization: org,
+              project,
+              target: { kind: 'pull-request', pullRequestId: id },
+            });
+          }
+
+          const wiLinks = deriveToolResourceLinks({
+            toolName: 'get_work_item',
+            rawArgs: { workItemId: id },
+            resultText: JSON.stringify({
+              id,
+              fields: { 'System.TeamProject': project },
+            }),
+            organization: org,
+            eventsEnabled,
+          });
+          assert.strictEqual(wiLinks.length, eventsEnabled ? 1 : 0);
+          if (eventsEnabled) {
+            assert.deepStrictEqual(parseAdoEventResourceUri(wiLinks[0].uri), {
+              organization: org,
+              project,
+              target: { kind: 'work-item', workItemId: id },
+            });
+          }
+
+          const runLinks = deriveToolResourceLinks({
+            toolName: 'get_pipeline_run',
+            rawArgs: { projectId: project },
+            resultText: JSON.stringify({ id }),
+            organization: org,
+            eventsEnabled,
+          });
+          assert.strictEqual(runLinks.length, eventsEnabled ? 1 : 0);
+          if (eventsEnabled) {
+            assert.deepStrictEqual(parseAdoEventResourceUri(runLinks[0].uri), {
+              organization: org,
+              project,
+              target: { kind: 'pipeline', runId: id },
+            });
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  void it('covers edge cases: missing identifiers, secret sanitization, sentinel project, numeric string IDs, root path, and unknown tools', () => {
+    // Unknown tool and non-object rawArgs
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'list_projects',
+        rawArgs: null,
+        resultText: '[]',
+        organization: 'org',
+      }),
+      [],
+    );
+
+    // Missing required identifiers omit links gracefully across all 5 tools
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_file_content',
+        rawArgs: { repositoryId: 'repo' },
+        resultText: '{}',
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_wiki_page',
+        rawArgs: { wikiId: 'w' },
+        resultText: 'body',
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_pull_request',
+        rawArgs: {},
+        resultText: 'not-json',
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_work_item',
+        rawArgs: { workItemId: -5 },
+        resultText: '[]',
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_pipeline_run',
+        rawArgs: { runId: 'abc' },
+        resultText: 'not-json',
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+
+    // Control characters, whitespace-only org, and URL-embedded credential markers are rejected in identifiers
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_file_content',
+        rawArgs: { repositoryId: 'repo', path: '/a.ts' },
+        resultText: '{}',
+        organization: '   ',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_file_content',
+        rawArgs: { repositoryId: 'user:pass@host', path: '/a.ts' },
+        resultText: '{}',
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_file_content',
+        rawArgs: { repositoryId: 'https://evil.example', path: '/a.ts' },
+        resultText: '{}',
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_file_content',
+        rawArgs: { repositoryId: 'repo\u0007name', path: '/a.ts' },
+        resultText: '{}',
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_file_content',
+        rawArgs: { repositoryId: 'repo\u0080name', path: '/a.ts' },
+        resultText: '{}',
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_file_content',
+        rawArgs: { repositoryId: '   ', path: '/a.ts' },
+        resultText: '{}',
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+
+    // Zero string ID is rejected as non-positive; omitted path normalizes to '/'
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_work_item',
+        rawArgs: { workItemId: '0' },
+        resultText: JSON.stringify({}),
+        organization: 'org',
+        defaultProject: 'proj',
+      }),
+      [],
+    );
+    const omittedPathLink = deriveToolResourceLinks({
+      toolName: 'get_file_content',
+      rawArgs: { repositoryId: 'repo' },
+      resultText: '{}',
+      organization: 'org',
+      defaultProject: 'proj',
+    });
+    assert.strictEqual(omittedPathLink[0].uri, 'ado://org/proj/repo/contents');
+
+    // Sentinel 'no default project' is ignored
+    assert.deepStrictEqual(
+      deriveToolResourceLinks({
+        toolName: 'get_file_content',
+        rawArgs: {
+          projectId: 'no default project',
+          repositoryId: 'repo',
+          path: '/',
+        },
+        resultText: '{}',
+        organization: 'org',
+        defaultProject: 'no default project',
+      }),
+      [],
+    );
+
+    // Path normalization: empty / slash-only path normalizes to '/', and tab/newline/control chars in path are sanitized in name
+    const rootLink = deriveToolResourceLinks({
+      toolName: 'get_file_content',
+      rawArgs: { repositoryId: 'repo', path: '///' },
+      resultText: 'not-json',
+      organization: 'org',
+      defaultProject: 'proj',
+    });
+    assert.strictEqual(rootLink.length, 1);
+    assert.strictEqual(rootLink[0].uri, 'ado://org/proj/repo/contents');
+
+    const sanitizedNameLinks = deriveToolResourceLinks({
+      toolName: 'get_file_content',
+      rawArgs: {
+        repositoryId: 'repo',
+        path: '/Bearer superSecretToken1234567890\t\n\r\u0007\u0080.txt',
+      },
+      resultText: '{}',
+      organization: 'org',
+      defaultProject: 'proj',
+    });
+    assert.strictEqual(sanitizedNameLinks.length, 1);
+    assert.ok(
+      !sanitizedNameLinks[0].name.includes('superSecretToken1234567890'),
+    );
+    assert.ok(sanitizedNameLinks[0].name.includes('[REDACTED]'));
+
+    // Pull request with repository.id fallback and project.id fallback (and no repository -> event link only)
+    const prIdFallback = deriveToolResourceLinks({
+      toolName: 'get_pull_request',
+      rawArgs: { pullRequestId: '77' },
+      resultText: JSON.stringify({
+        repository: { id: 'repo-guid', project: { id: 'proj-guid' } },
+      }),
+      organization: 'org',
+      eventsEnabled: false,
+    });
+    assert.strictEqual(prIdFallback.length, 1);
+    assert.strictEqual(
+      prIdFallback[0].uri,
+      'ado://org/proj-guid/repo-guid/pullrequests/77/contents',
+    );
+
+    const prEventOnly = deriveToolResourceLinks({
+      toolName: 'get_pull_request',
+      rawArgs: { projectId: 'proj', pullRequestId: 88 },
+      resultText: JSON.stringify({ pullRequestId: 88 }),
+      organization: 'org',
+      eventsEnabled: true,
+    });
+    assert.strictEqual(prEventOnly.length, 1);
+    assert.strictEqual(
+      prEventOnly[0].uri,
+      'ado://org/proj/events/pull-requests/88',
+    );
+
+    // Work item and pipeline run string-ID fallback and explicit args.projectId fallback
+    const wiFromArgs = deriveToolResourceLinks({
+      toolName: 'get_work_item',
+      rawArgs: { projectId: 'proj', workItemId: '42' },
+      resultText: JSON.stringify({}),
+      organization: 'org',
+    });
+    assert.strictEqual(
+      wiFromArgs[0].uri,
+      'ado://org/proj/events/work-items/42',
+    );
+
+    const runFromArgs = deriveToolResourceLinks({
+      toolName: 'get_pipeline_run',
+      rawArgs: { runId: '99' },
+      resultText: JSON.stringify({}),
+      organization: 'org',
+      defaultProject: 'proj',
+    });
+    assert.strictEqual(
+      runFromArgs[0].uri,
+      'ado://org/proj/events/pipelines/99',
+    );
+
+    // Feed URI round-trip via buildAdoEventResourceUri
+    const feedUri = buildAdoEventResourceUri({
+      organization: 'MyOrg',
+      project: 'My Project',
+      target: { kind: 'feed' },
+    });
+    assert.deepStrictEqual(parseAdoEventResourceUri(feedUri), {
+      organization: 'MyOrg',
+      project: 'My Project',
+      target: { kind: 'feed' },
+    });
+  });
+});

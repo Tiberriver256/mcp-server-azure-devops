@@ -16,6 +16,26 @@ export interface HttpJsonRpcErrorSpec {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
+export interface OAuthProtectedResourceConfig {
+  readonly authorizationServers: readonly string[];
+  readonly scopesSupported: readonly string[];
+}
+
+export interface OAuthProtectedResourceMetadata {
+  readonly resource: string;
+  readonly authorization_servers: readonly string[];
+  readonly scopes_supported: readonly string[];
+  readonly bearer_methods_supported: readonly ['header'];
+}
+
+export interface ResolveRequestOriginInput {
+  readonly hostHeader: string | readonly string[] | undefined;
+  readonly forwardedProtoHeader?: string | readonly string[] | undefined;
+  readonly isFromTrustedProxy: boolean;
+  readonly fallbackHost: string;
+  readonly fallbackPort: number;
+}
+
 export interface HttpTransportConfigInput {
   readonly host?: string;
   readonly port?: number;
@@ -26,6 +46,7 @@ export interface HttpTransportConfigInput {
   readonly allowPerRequestPat?: boolean;
   readonly requirePerRequestPat?: boolean;
   readonly authenticateRequest?: unknown;
+  readonly oauthProtectedResource?: OAuthProtectedResourceConfig;
   readonly allowUnauthenticated?: boolean;
   readonly maxSessions?: number;
   readonly maxConcurrentStatelessRequests?: number;
@@ -53,6 +74,7 @@ export interface ResolvedHttpTransportConfig {
   readonly allowPerRequestPat: boolean;
   readonly requirePerRequestPat: boolean;
   readonly hasAuthenticateRequest: boolean;
+  readonly oauthProtectedResource: OAuthProtectedResourceConfig | undefined;
   readonly allowUnauthenticated: boolean;
   readonly maxSessions: number;
   readonly maxConcurrentStatelessRequests: number;
@@ -75,6 +97,7 @@ export type HttpRouteKind =
   | 'healthz'
   | 'readyz'
   | 'webhook'
+  | 'oauth-protected-resource'
   | 'mcp'
   | 'not-found';
 
@@ -153,6 +176,8 @@ export const DEFAULT_MAX_TRACKED_RATE_LIMIT_KEYS = 1_024;
 export const WEBHOOK_PATH = '/webhooks/ado';
 export const HEALTHZ_PATH = '/healthz';
 export const READYZ_PATH = '/readyz';
+export const OAUTH_PROTECTED_RESOURCE_WELL_KNOWN_PATH =
+  '/.well-known/oauth-protected-resource';
 
 export function normalizeHttpPath(rawPath: string): string {
   const trimmed = rawPath.trim();
@@ -328,6 +353,74 @@ function validateNumericOptions(opts: NumericTransportOptions): void {
   }
 }
 
+function hasControlCharsOrWhitespace(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function validateOAuthProtectedResourceConfig(
+  input: OAuthProtectedResourceConfig,
+): OAuthProtectedResourceConfig {
+  const authorizationServers: string[] = [];
+  for (const rawServer of input.authorizationServers) {
+    const trimmed = rawServer.trim();
+    if (!trimmed || hasControlCharsOrWhitespace(trimmed)) {
+      throw new AzureDevOpsValidationError(
+        `Invalid OAuth authorization server URL "${rawServer}".`,
+      );
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new AzureDevOpsValidationError(
+        `Invalid OAuth authorization server URL "${rawServer}".`,
+      );
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new AzureDevOpsValidationError(
+        `Invalid OAuth authorization server URL "${rawServer}". Must use https or http.`,
+      );
+    }
+    if (!authorizationServers.includes(trimmed)) {
+      authorizationServers.push(trimmed);
+    }
+  }
+  if (authorizationServers.length === 0) {
+    throw new AzureDevOpsValidationError(
+      'OAuth protected resource metadata requires at least one authorization server URL.',
+    );
+  }
+
+  const scopesSupported: string[] = [];
+  for (const rawScope of input.scopesSupported) {
+    const trimmed = rawScope.trim();
+    if (!trimmed || hasControlCharsOrWhitespace(trimmed)) {
+      throw new AzureDevOpsValidationError(
+        `Invalid OAuth scope "${rawScope}".`,
+      );
+    }
+    if (!scopesSupported.includes(trimmed)) {
+      scopesSupported.push(trimmed);
+    }
+  }
+  if (scopesSupported.length === 0) {
+    throw new AzureDevOpsValidationError(
+      'OAuth protected resource metadata requires at least one supported scope.',
+    );
+  }
+
+  return {
+    authorizationServers,
+    scopesSupported,
+  };
+}
+
 export function resolveHttpTransportConfig(
   options: HttpTransportConfigInput,
 ): ResolvedHttpTransportConfig {
@@ -397,6 +490,18 @@ export function resolveHttpTransportConfig(
     }
   }
 
+  let oauthProtectedResource: OAuthProtectedResourceConfig | undefined;
+  if (options.oauthProtectedResource !== undefined) {
+    if (!hasAuthenticateRequest) {
+      throw new AzureDevOpsValidationError(
+        'OAuth protected resource metadata requires per-user (entra-obo) authentication.',
+      );
+    }
+    oauthProtectedResource = validateOAuthProtectedResourceConfig(
+      options.oauthProtectedResource,
+    );
+  }
+
   const reaperIntervalMs = Math.min(
     Math.max(Math.floor(sessionIdleTimeoutMs / 4), 1000),
     60_000,
@@ -412,6 +517,7 @@ export function resolveHttpTransportConfig(
     allowPerRequestPat,
     requirePerRequestPat,
     hasAuthenticateRequest,
+    oauthProtectedResource,
     allowUnauthenticated,
     maxSessions,
     maxConcurrentStatelessRequests,
@@ -448,10 +554,148 @@ export function classifyHttpRoute(
   if (pathname === WEBHOOK_PATH) {
     return { kind: 'webhook', pathname, method };
   }
+  const normalizedMcpPath = normalizeHttpPath(mcpPath);
+  if (
+    pathname === OAUTH_PROTECTED_RESOURCE_WELL_KNOWN_PATH ||
+    (normalizedMcpPath !== '/' &&
+      pathname ===
+        `${OAUTH_PROTECTED_RESOURCE_WELL_KNOWN_PATH}${normalizedMcpPath}`)
+  ) {
+    return { kind: 'oauth-protected-resource', pathname, method };
+  }
   if (pathname === mcpPath) {
     return { kind: 'mcp', pathname, method };
   }
   return { kind: 'not-found', pathname, method };
+}
+
+/**
+ * Resolve the canonical public `scheme://host[:port]` origin for an incoming
+ * HTTP request. Only honors `X-Forwarded-Proto` when the immediate peer is an
+ * operator-declared trusted reverse proxy.
+ */
+export function resolveRequestOrigin(input: ResolveRequestOriginInput): string {
+  let scheme: 'http' | 'https' = 'http';
+  if (input.isFromTrustedProxy && input.forwardedProtoHeader !== undefined) {
+    const rawProto: unknown = Array.isArray(input.forwardedProtoHeader)
+      ? input.forwardedProtoHeader[0]
+      : input.forwardedProtoHeader;
+    if (typeof rawProto === 'string') {
+      const firstProto = rawProto.split(',', 1)[0].trim().toLowerCase();
+      if (firstProto === 'https' || firstProto === 'http') {
+        scheme = firstProto;
+      }
+    }
+  }
+
+  if (typeof input.hostHeader === 'string') {
+    const trimmedHost = input.hostHeader.trim();
+    if (trimmedHost.length > 0 && !/[\s/@?#\\]/.test(trimmedHost)) {
+      const colonCount = (trimmedHost.match(/:/g) ?? []).length;
+      const candidate =
+        !trimmedHost.startsWith('[') && colonCount > 1
+          ? `[${trimmedHost}]`
+          : trimmedHost;
+      try {
+        return new URL(`${scheme}://${candidate}`).origin;
+      } catch {
+        // Fall through to configured listen host and port.
+      }
+    }
+  }
+
+  const fallbackAuthority = `${formatHostForUrl(input.fallbackHost)}:${input.fallbackPort}`;
+  return new URL(`${scheme}://${fallbackAuthority}`).origin;
+}
+
+export function buildOAuthResourceMetadataUrl(origin: string): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  return `${cleanOrigin}${OAUTH_PROTECTED_RESOURCE_WELL_KNOWN_PATH}`;
+}
+
+export function buildOAuthProtectedResourceMetadata(
+  origin: string,
+  httpPath: string,
+  config: OAuthProtectedResourceConfig,
+): OAuthProtectedResourceMetadata {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const normalizedPath = normalizeHttpPath(httpPath);
+  const resource =
+    normalizedPath === '/' ? cleanOrigin : `${cleanOrigin}${normalizedPath}`;
+  return {
+    resource,
+    authorization_servers: [...config.authorizationServers],
+    scopes_supported: [...config.scopesSupported],
+    bearer_methods_supported: ['header'],
+  };
+}
+
+export function evaluateOAuthProtectedResourceResponse(
+  method: string,
+  origin: string,
+  httpPath: string,
+  config: OAuthProtectedResourceConfig | undefined,
+): HttpJsonResponseSpec {
+  if (!config) {
+    return {
+      status: 404,
+      body: { error: 'Not Found' },
+    };
+  }
+  if (method.toUpperCase() !== 'GET') {
+    return {
+      status: 405,
+      body: { error: 'Method Not Allowed' },
+      headers: { Allow: 'GET' },
+    };
+  }
+  return {
+    status: 200,
+    body: buildOAuthProtectedResourceMetadata(origin, httpPath, config),
+    headers: { 'Cache-Control': 'no-store' },
+  };
+}
+
+function escapeQuotedStringValue(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      continue;
+    }
+    const ch = value[i];
+    if (ch === '\\' || ch === '"') {
+      out += `\\${ch}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/**
+ * Append RFC 9728 `resource_metadata="<url>"` to an HTTP `WWW-Authenticate`
+ * Bearer challenge without duplicating it or corrupting non-Bearer schemes.
+ */
+export function formatBearerChallengeWithResourceMetadata(
+  existingChallenge: string | undefined,
+  resourceMetadataUrl: string,
+): string {
+  const metadataParam = `resource_metadata="${escapeQuotedStringValue(resourceMetadataUrl)}"`;
+  const trimmed = existingChallenge?.trim() ?? '';
+  if (trimmed.length === 0) {
+    return `Bearer ${metadataParam}`;
+  }
+  if (!/^Bearer(?:\s|$)/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/(?:^|[\s,])resource_metadata=/i.test(trimmed)) {
+    return trimmed;
+  }
+  const rest = trimmed.slice(6).trim();
+  return rest.length === 0
+    ? `Bearer ${metadataParam}`
+    : `Bearer ${rest}, ${metadataParam}`;
 }
 
 export function evaluateHealthEndpointResponse(
