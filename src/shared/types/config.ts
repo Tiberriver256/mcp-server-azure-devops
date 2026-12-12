@@ -68,4 +68,11 @@ export interface AzureDevOpsConfig {
    * @default 1000
    */
   eventBufferSize?: number;
+
+  /**
+   * Active MCP transport mode. Used to restrict local-only capabilities such as
+   * `roots/list` workspace inference strictly to stdio sessions.
+   * @default 'stdio'
+   */
+  transport?: 'stdio' | 'http';
 }

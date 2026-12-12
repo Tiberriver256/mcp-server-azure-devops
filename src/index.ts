@@ -118,6 +118,7 @@ export function getRuntimeConfig(
       spotlighting,
       eventPollIntervalMs: runtime.eventPollIntervalMs,
       eventBufferSize: runtime.eventBufferSize,
+      transport: runtime.transport,
     },
     runtime,
   };

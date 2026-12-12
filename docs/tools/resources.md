@@ -161,6 +161,29 @@ Successful calls to five resource-backed tools append canonical `ado://` `type: 
 
 The server keeps `content[0].text` and Spotlighting delimiters unchanged. If a required identifier is missing or invalid, the server omits the `resource_link` block instead of emitting a broken URI.
 
+## Workflow Prompts (`prompts/list`, `prompts/get`)
+
+The server advertises `capabilities.prompts = { listChanged: false }` and exposes five workflow prompts through `prompts/list` and `prompts/get`.
+
+| Prompt Name | Title | Arguments | Workflow |
+| --- | --- | --- | --- |
+| `pr-review` | Pull Request Code Review | `projectId?`, `repositoryId` (required), `pullRequestId` (required) | Inspect pull request metadata, diffs, policy checks, and comment threads |
+| `triage-ci-failure` | Triage CI Pipeline Failure | `projectId?`, `pipelineId?`, `runId` (required) | Diagnose a failed pipeline run across its timeline, task logs, and test results |
+| `sprint-standup` | Sprint Standup Summary | `projectId?`, `teamId?` | Summarize current iteration work items, active progress, and blockers |
+| `draft-bug-report` | Draft Bug Report | `projectId?`, `title` (required), `symptom?` | Draft a Bug work item grounded in visible and required fields from `get_work_item_type` |
+| `release-readiness` | Release Readiness Check | `projectId?`, `repositoryId?`, `branch?` | Evaluate open pull requests, recent pipeline runs, and work items for a target branch |
+
+Every prompt redacts credential patterns from interpolated arguments and rejects unknown prompt names or missing required arguments with MCP `InvalidParams` (`-32602`).
+
+## Argument Completions (`completion/complete`)
+
+The server advertises `capabilities.completions = {}` and handles `completion/complete` for prompt arguments and `ado://` resource template variables.
+
+- **Prompt arguments (`ref/prompt`):** `projectId` (projects plus `defaultProject`), `repositoryId` (project repositories), `teamId` (project or organization teams), and `branch` (repository branches).
+- **Resource template variables (`ref/resource`):** `{organization}`, `{project}`, `{repo}`, `{branch}`, and `{type}` for `ado://{organization}/{project}/work-item-types/{type}`.
+- **Contextual scoping:** Passing `context.arguments` (for example `projectId` or `project` when completing `repositoryId` or `{repo}`) narrows live candidate lookups automatically.
+- **Bounds and fallback:** Responses filter by case-insensitive prefix, deduplicate values, sort deterministically, and cap output at 100 values with exact `total` and `hasMore` counts. Candidates cache per session for 60 seconds and degrade to empty or configured fallback values when Azure DevOps is unreachable.
+
 ## Error Handling
 
 - `AzureDevOpsResourceNotFoundError`: Invalid URI format, unsupported protocol, or missing project, repository, path, or ref.

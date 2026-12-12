@@ -8,7 +8,7 @@
 
 <!-- doc-meta: mode=tutorial, audience=USER, OPS, CONTRIB, AGENT-REPO, AGENT-MCP -->
 
-Connect AI assistants to Azure DevOps Server (on-premises) and Azure DevOps Services over stdio or Streamable HTTP. The server exposes 78 tools across 13 toolsets, `ado://` resources, and Model Context Protocol (MCP) events.
+Connect AI assistants to Azure DevOps Server (on-premises) and Azure DevOps Services over stdio or Streamable HTTP. The server exposes 78 tools across 13 toolsets, workflow prompts, argument completions, `ado://` resources, and Model Context Protocol (MCP) events.
 
 > **Official server versus community server:** Microsoft maintains the official cloud-focused server at [microsoft/azure-devops-mcp](https://github.com/microsoft/azure-devops-mcp). Choose this community server when you need Azure DevOps Server 2019, 2020, or 2022 support, self-hosted Streamable HTTP with `entra-obo`, or `--read-only` tool scoping.
 
@@ -38,5 +38,5 @@ Verify your configuration at any time with `npx -y @tiberriver256/mcp-server-azu
 - **Configuration, environment variables, and CLI flags:** [docs/configuration.md](./docs/configuration.md)
 - **Authentication (`pat`, `azure-identity`, `azure-cli`, `entra-obo`):** [docs/authentication.md](./docs/authentication.md)
 - **Self-hosted HTTP and Docker runbook:** [docs/deployment/http-and-docker.md](./docs/deployment/http-and-docker.md)
-- **Resources and `ado://` URI templates:** [docs/tools/resources.md](./docs/tools/resources.md)
+- **Resources, prompts, and completions:** [docs/tools/resources.md](./docs/tools/resources.md)
 - **Contributing:** [CONTRIBUTING.md](./CONTRIBUTING.md) and [docs/testing/README.md](./docs/testing/README.md)

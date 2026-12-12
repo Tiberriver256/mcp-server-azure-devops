@@ -4,12 +4,16 @@ import type { ServerOptions } from '@modelcontextprotocol/sdk/server/index.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import {
   CallToolRequestSchema,
+  CompleteRequestSchema,
   ErrorCode,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema,
   McpError,
   ReadResourceRequestSchema,
+  RootsListChangedNotificationSchema,
   SetLevelRequestSchema,
   SubscribeRequestSchema,
   UnsubscribeRequestSchema,
@@ -52,6 +56,7 @@ import {
 } from './shared/session/azure-devops-session.ts';
 import type {
   CreateSessionOptions,
+  DetectedGitRemoteInfo,
   ReportProgressFn,
   ToolContext,
 } from './shared/session/azure-devops-session.ts';
@@ -72,6 +77,29 @@ import { deriveToolResourceLinks } from './shared/resources/tool-resource-links.
 import { ADO_EVENT_RESOURCE_TEMPLATES } from './shared/events/event-uri.ts';
 import { EventEngine } from './shared/events/event-engine.ts';
 import { isEventsProtocolError } from './shared/events/errors.ts';
+import {
+  listPromptDefinitions,
+  renderPrompt,
+} from './shared/prompts/prompt-catalog.ts';
+import {
+  COMPLETION_CACHE_TTL_MS,
+  buildCompletionCacheKey,
+  filterAndBoundCompletions,
+  isCompletionCacheFresh,
+  resolveCompletionTarget,
+} from './shared/completions/completion-core.ts';
+import type {
+  CompletionCacheEntry,
+  CompletionTarget,
+} from './shared/completions/completion-core.ts';
+import {
+  parseFileRootUris,
+  selectMatchingWorkspaceHint,
+} from './shared/roots/workspace-roots.ts';
+import type {
+  DetectedWorkspaceRemote,
+  WorkspaceHint,
+} from './shared/roots/workspace-roots.ts';
 
 export type AzureDevOpsServer = Server;
 
@@ -276,6 +304,10 @@ export function createAzureDevOpsServerFromModules(
       capabilities: eventsEnabled
         ? {
             tools: {},
+            prompts: {
+              listChanged: false,
+            },
+            completions: {},
             logging: {},
             resources: {
               subscribe: true,
@@ -289,6 +321,10 @@ export function createAzureDevOpsServerFromModules(
           }
         : {
             tools: {},
+            prompts: {
+              listChanged: false,
+            },
+            completions: {},
             logging: {},
             resources: {
               listChanged: false,
@@ -319,13 +355,354 @@ export function createAzureDevOpsServerFromModules(
     }
   };
 
+  const WORKSPACE_HINT_CACHE_KEY = 'workspace:roots-hint';
+  interface WorkspaceHintCacheEntry {
+    readonly resolved: true;
+    readonly hint: WorkspaceHint | undefined;
+  }
+
+  const isWorkspaceHintCacheEntry = (
+    value: unknown,
+  ): value is WorkspaceHintCacheEntry =>
+    typeof value === 'object' &&
+    value !== null &&
+    'resolved' in value &&
+    value.resolved === true;
+
+  const isCompletionCacheEntry = (
+    value: unknown,
+  ): value is CompletionCacheEntry =>
+    typeof value === 'object' &&
+    value !== null &&
+    'candidates' in value &&
+    Array.isArray(value.candidates) &&
+    'expiresAtMs' in value &&
+    typeof value.expiresAtMs === 'number';
+
+  const resolveWorkspaceHint = async (): Promise<WorkspaceHint | undefined> => {
+    if (
+      session.config.defaultProject ||
+      session.config.transport === 'http' ||
+      !server.getClientCapabilities()?.roots
+    ) {
+      return undefined;
+    }
+
+    const rawCached = session.sessionCache?.get(WORKSPACE_HINT_CACHE_KEY);
+    if (isWorkspaceHintCacheEntry(rawCached)) {
+      return rawCached.hint;
+    }
+
+    let hint: WorkspaceHint | undefined;
+    try {
+      const rootsResult = await server.listRoots();
+      const localPaths = parseFileRootUris(rootsResult.roots ?? []);
+      if (localPaths.length > 0) {
+        const detectGitRemote: (
+          cwd: string,
+        ) => DetectedGitRemoteInfo | undefined =
+          sessionDeps?.detectGitRemote ??
+          (await loadLazy('./cli/probe.js', () => import('./cli/probe.ts')))
+            .detectAzureDevOpsFromGitCwd;
+        const detected: DetectedWorkspaceRemote[] = [];
+        for (const localPath of localPaths) {
+          try {
+            const remote = detectGitRemote(localPath);
+            if (remote) {
+              detected.push({
+                path: localPath,
+                orgUrl: remote.orgUrl,
+                project: remote.project,
+                repository: remote.repository,
+                isCloud: remote.isCloud,
+              });
+            }
+          } catch {
+            // Skip unreadable or non-Git roots without failing the request.
+          }
+        }
+        hint = selectMatchingWorkspaceHint(
+          session.config.organizationUrl,
+          detected,
+        );
+      }
+    } catch {
+      hint = undefined;
+    }
+
+    session.sessionCache?.set(WORKSPACE_HINT_CACHE_KEY, {
+      resolved: true,
+      hint,
+    } satisfies WorkspaceHintCacheEntry);
+    return hint;
+  };
+
+  const getCachedCompletionCandidates = async (
+    cacheKey: string,
+    fetcher: () => Promise<readonly string[]>,
+    fallback: readonly string[] = [],
+  ): Promise<readonly string[]> => {
+    const now = Date.now();
+    const rawCached = session.sessionCache?.get(cacheKey);
+    if (
+      isCompletionCacheEntry(rawCached) &&
+      isCompletionCacheFresh(rawCached, now)
+    ) {
+      return rawCached.candidates;
+    }
+    try {
+      const live = await fetcher();
+      const merged = [...live, ...fallback];
+      session.sessionCache?.set(cacheKey, {
+        candidates: merged,
+        expiresAtMs: now + COMPLETION_CACHE_TTL_MS,
+      } satisfies CompletionCacheEntry);
+      return merged;
+    } catch {
+      return fallback;
+    }
+  };
+
+  const lookupCompletionCandidates = async (
+    target: CompletionTarget,
+    workspaceHint: WorkspaceHint | undefined,
+  ): Promise<readonly string[]> => {
+    switch (target.kind) {
+      case 'none':
+        return [];
+      case 'organizations': {
+        const configuredOrg =
+          session.baseUrls.organization ?? session.baseUrls.collection;
+        return configuredOrg ? [configuredOrg] : [];
+      }
+      case 'projects': {
+        const fallback = [
+          session.config.defaultProject,
+          workspaceHint?.project,
+        ].filter(
+          (value): value is string =>
+            typeof value === 'string' && value.trim().length > 0,
+        );
+        const cacheKey = buildCompletionCacheKey('projects', {
+          organizationId: target.organizationId,
+        });
+        return await getCachedCompletionCandidates(
+          cacheKey,
+          async () => {
+            const connection = await session.getWebApi(target.organizationId);
+            const { listProjects } = await loadLazy(
+              './features/projects/list-projects/feature.js',
+              () => import('./features/projects/list-projects/feature.ts'),
+            );
+            const projects = await listProjects(connection, { top: 200 });
+            return projects
+              .map((project) => project.name)
+              .filter((name): name is string => typeof name === 'string');
+          },
+          fallback,
+        );
+      }
+      case 'repositories': {
+        const projectId =
+          target.projectId ??
+          session.config.defaultProject ??
+          workspaceHint?.project;
+        if (!projectId) {
+          return [];
+        }
+        const fallback =
+          workspaceHint?.repository &&
+          workspaceHint.project.toLowerCase() === projectId.toLowerCase()
+            ? [workspaceHint.repository]
+            : [];
+        const cacheKey = buildCompletionCacheKey('repositories', {
+          organizationId: target.organizationId,
+          projectId,
+        });
+        return await getCachedCompletionCandidates(
+          cacheKey,
+          async () => {
+            const connection = await session.getWebApi(target.organizationId);
+            const { listRepositories } = await loadLazy(
+              './features/repositories/list-repositories/feature.js',
+              () =>
+                import('./features/repositories/list-repositories/feature.ts'),
+            );
+            const repos = await listRepositories(connection, { projectId });
+            return repos
+              .map((repo) => repo.name)
+              .filter((name): name is string => typeof name === 'string');
+          },
+          fallback,
+        );
+      }
+      case 'teams': {
+        const projectId =
+          target.projectId ??
+          session.config.defaultProject ??
+          workspaceHint?.project;
+        const cacheKey = buildCompletionCacheKey('teams', {
+          organizationId: target.organizationId,
+          projectId,
+        });
+        return await getCachedCompletionCandidates(cacheKey, async () => {
+          const connection = await session.getWebApi(target.organizationId);
+          const { listTeams } = await loadLazy(
+            './features/projects/list-teams/feature.js',
+            () => import('./features/projects/list-teams/feature.ts'),
+          );
+          const teams = await listTeams(connection, {
+            ...(projectId ? { projectId } : { allProjects: true }),
+            top: 100,
+          });
+          return teams
+            .map((team) => team.name)
+            .filter((name): name is string => typeof name === 'string');
+        });
+      }
+      case 'branches': {
+        const projectId =
+          target.projectId ??
+          session.config.defaultProject ??
+          workspaceHint?.project;
+        const repositoryId = target.repositoryId ?? workspaceHint?.repository;
+        if (!projectId || !repositoryId) {
+          return [];
+        }
+        const cacheKey = buildCompletionCacheKey('branches', {
+          organizationId: target.organizationId,
+          projectId,
+          repositoryId,
+        });
+        return await getCachedCompletionCandidates(cacheKey, async () => {
+          const connection = await session.getWebApi(target.organizationId);
+          const { listBranches } = await loadLazy(
+            './features/repositories/list-branches/feature.js',
+            () => import('./features/repositories/list-branches/feature.ts'),
+          );
+          const result = await listBranches(connection, {
+            projectId,
+            repositoryId,
+            top: 200,
+          });
+          return result.branches.map((branch) => branch.name);
+        });
+      }
+      case 'work-item-types': {
+        const projectId =
+          target.projectId ??
+          session.config.defaultProject ??
+          workspaceHint?.project;
+        if (!projectId) {
+          return [];
+        }
+        const cacheKey = buildCompletionCacheKey('work-item-types', {
+          organizationId: target.organizationId,
+          projectId,
+        });
+        return await getCachedCompletionCandidates(cacheKey, async () => {
+          const connection = await session.getWebApi(target.organizationId);
+          const witApi = await connection.getWorkItemTrackingApi();
+          const types = (await witApi.getWorkItemTypes(projectId)) ?? [];
+          return types
+            .map((itemType) => itemType.name)
+            .filter((name): name is string => typeof name === 'string');
+        });
+      }
+      default: {
+        const _exhaustive: never = target;
+        return _exhaustive;
+      }
+    }
+  };
+
   server.onclose = () => {
     sessionLogLevels.clear();
+    session.sessionCache?.clear();
     eventEngine.cleanupSession(sessionId);
     if (ownsEventEngine) {
       eventEngine.close();
     }
   };
+
+  server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
+    session.sessionCache?.delete(WORKSPACE_HINT_CACHE_KEY);
+  });
+
+  server.setRequestHandler(ListPromptsRequestSchema, () => {
+    return {
+      prompts: listPromptDefinitions().map((prompt) => ({
+        name: prompt.name,
+        title: prompt.title,
+        description: prompt.description,
+        arguments: prompt.arguments.map((arg) => ({ ...arg })),
+      })),
+    };
+  });
+
+  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+    try {
+      const workspaceHint = await resolveWorkspaceHint();
+      const rendered = renderPrompt(
+        request.params.name,
+        request.params.arguments,
+        {
+          defaultProject:
+            session.config.defaultProject ?? workspaceHint?.project,
+          defaultRepository: workspaceHint?.repository,
+        },
+      );
+      return {
+        description: rendered.description,
+        messages: rendered.messages.map((message) => ({
+          role: message.role,
+          content: {
+            type: message.content.type,
+            text: message.content.text,
+          },
+        })),
+      };
+    } catch (error) {
+      if (error instanceof AzureDevOpsValidationError) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          redactSecrets(error.message),
+        );
+      }
+      toMcpProtocolError(error);
+    }
+  });
+
+  server.setRequestHandler(CompleteRequestSchema, async (request) => {
+    try {
+      const target = resolveCompletionTarget(request.params);
+      const workspaceHint =
+        target.kind === 'none' ? undefined : await resolveWorkspaceHint();
+      const candidates = await lookupCompletionCandidates(
+        target,
+        workspaceHint,
+      );
+      const completion = filterAndBoundCompletions(
+        candidates,
+        request.params.argument.value,
+      );
+      return {
+        completion: {
+          values: [...completion.values],
+          total: completion.total,
+          hasMore: completion.hasMore,
+        },
+      };
+    } catch {
+      return {
+        completion: {
+          values: [],
+          total: 0,
+          hasMore: false,
+        },
+      };
+    }
+  });
 
   server.setRequestHandler(LoggingSetLevelRequestSchema, (request, extra) => {
     try {
@@ -675,9 +1052,13 @@ export function createAzureDevOpsServerFromModules(
             }
           : undefined;
 
+      const workspaceHint = await resolveWorkspaceHint();
       const executionCtx = withToolExecutionContext(session, {
         signal,
         reportProgress,
+        ...(workspaceHint?.project
+          ? { inferredProject: workspaceHint.project }
+          : {}),
       });
 
       void emitMcpLog('debug', 'tools', { tool: toolName }, requestSessionId);
@@ -698,7 +1079,8 @@ export function createAzureDevOpsServerFromModules(
           resultText,
           organization:
             session.baseUrls.organization ?? session.baseUrls.collection,
-          defaultProject: session.config.defaultProject,
+          defaultProject:
+            session.config.defaultProject ?? workspaceHint?.project,
           eventsEnabled,
         });
         if (resourceLinks.length > 0) {
