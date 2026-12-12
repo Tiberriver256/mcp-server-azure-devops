@@ -1,5 +1,6 @@
 export * from './types.ts';
 export * from './schemas.ts';
+export * from './output-schemas.ts';
 export { parseEdmxMetadata } from './edmx-parser.ts';
 export {
   buildODataBaseUrl,
@@ -39,6 +40,11 @@ import {
   GetAnalyticsSchemaSchema,
   QueryAnalyticsSchema,
 } from './schemas.ts';
+import {
+  GetAnalyticsMetricsOutputSchema,
+  GetAnalyticsSchemaOutputSchema,
+  QueryAnalyticsOutputSchema,
+} from './output-schemas.ts';
 import { getAnalyticsSchema } from './get-analytics-schema/feature.ts';
 import { queryAnalytics } from './query-analytics/feature.ts';
 import { getAnalyticsMetrics } from './get-analytics-metrics/feature.ts';
@@ -54,6 +60,7 @@ export const analyticsTools: readonly RegisteredTool[] = [
     description:
       'Inspect Azure DevOps Analytics OData $metadata schema to list available entity sets or inspect exact properties, Custom_* fields, and navigation properties of a chosen entity set (supports Azure DevOps Services and Azure DevOps Server).',
     schema: GetAnalyticsSchemaSchema,
+    outputSchema: GetAnalyticsSchemaOutputSchema,
     readOnly: true,
     handler: (ctx, args) => getAnalyticsSchema(ctx, args),
   }),
@@ -62,6 +69,7 @@ export const analyticsTools: readonly RegisteredTool[] = [
     description:
       'Execute guarded read-only Azure DevOps Analytics OData v4 queries and $apply aggregations across Work Tracking, Pipelines, and Test entities (supports Azure DevOps Services and Azure DevOps Server). IMPORTANT CAVEATS: (1) Analytics has no area-path-level security, so users with View analytics permission see work items across all area paths in the project. (2) Analytics data has eventual consistency lag (seconds to minutes behind real-time state). Use REST APIs for real-time checks and OData Analytics for historical trends and aggregations.',
     schema: QueryAnalyticsSchema,
+    outputSchema: QueryAnalyticsOutputSchema,
     readOnly: true,
     handler: (ctx, args) => queryAnalytics(ctx, args),
   }),
@@ -70,6 +78,7 @@ export const analyticsTools: readonly RegisteredTool[] = [
     description:
       'Run curated Azure DevOps Analytics OData $apply metric presets (pipeline_pass_rate, pipeline_duration_percentiles, flaky_tests, failed_tests, work_item_cycle_time, work_item_counts). Note: Analytics has no area-path-level security and exhibits eventual consistency lag behind real-time state.',
     schema: GetAnalyticsMetricsSchema,
+    outputSchema: GetAnalyticsMetricsOutputSchema,
     readOnly: true,
     handler: (ctx, args) => getAnalyticsMetrics(ctx, args),
   }),

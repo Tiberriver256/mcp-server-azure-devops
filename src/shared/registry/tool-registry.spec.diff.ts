@@ -5,6 +5,7 @@ import {
   ListToolsRequestSchema,
   ListToolsResultSchema,
 } from '@modelcontextprotocol/sdk/types.js';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import {
   createAzureDevOpsServer,
   getFeatureModules,
@@ -17,6 +18,7 @@ import {
   formatToolResult,
   formatToolTitle,
   jsonToolResult,
+  textToolResult,
 } from './tool-registry.ts';
 import { toJsonSchema, toOutputJsonSchema } from '../utils/to-json-schema.ts';
 
@@ -78,6 +80,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     );
 
     // 4. Differentially verify every single tool's emitted MCP schema and ToolAnnotations
+    const ajvValidator = new AjvJsonSchemaValidator();
     const SENTINEL_DEFAULTS = new Set([
       'no default project',
       'unknown-organization',
@@ -87,6 +90,22 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       const registered = registeredList[i];
       const rawTool = rawResult.tools[i];
       const def = registered.toDefinition();
+
+      // 100% outputSchema invariant across all 105 tools
+      assert.ok(
+        registered.outputSchema !== undefined,
+        `Tool '${registered.name}' must declare an outputSchema`,
+      );
+      assert.ok(
+        def.outputSchema !== undefined,
+        `Tool '${registered.name}' definition must emit outputSchema`,
+      );
+      assert.strictEqual(def.outputSchema.type, 'object');
+      assert.deepStrictEqual(rawTool.outputSchema, def.outputSchema);
+      const compiledOutputValidator = ajvValidator.getValidator(
+        def.outputSchema,
+      );
+      assert.strictEqual(typeof compiledOutputValidator, 'function');
 
       // No internal metadata leaked to wire payload
       assert.strictEqual(Object.hasOwn(rawTool, 'readOnly'), false);
@@ -494,6 +513,17 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     const nonJsonObjText = jsonToolResult({ ok: true }, () => 'ignored');
     assert.strictEqual(nonJsonObjText.content[0].text, '');
 
+    const verbatimText = textToolResult(
+      { wikiId: 'w1', pagePath: '/Home', content: '# Hello\nWorld' },
+      '# Hello\nWorld',
+    );
+    assert.strictEqual(verbatimText.content[0].text, '# Hello\nWorld');
+    assert.deepStrictEqual(verbatimText.structuredContent, {
+      wikiId: 'w1',
+      pagePath: '/Home',
+      content: '# Hello\nWorld',
+    });
+
     // formatToolResult with includeStructuredContent handles non-object toJSON safely
     const arrayToJson = formatToolResult(
       { toJSON: () => [1, 2] },
@@ -543,6 +573,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       readOnly: true,
       handler: () => Promise.resolve('done'),
     });
+    assert.strictEqual(defaultArgsTool.toDefinition().outputSchema, undefined);
     const defaultArgsRes = await defaultArgsTool.execute(
       {} as Parameters<typeof defaultArgsTool.execute>[0],
       undefined,

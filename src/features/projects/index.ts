@@ -1,11 +1,15 @@
 export * from './schemas.ts';
+export * from './output-schemas.ts';
 export * from './types.ts';
 export { getProject } from './get-project/feature.ts';
 export { getProjectDetails } from './get-project-details/feature.ts';
 export { listProjects } from './list-projects/feature.ts';
 export { listTeams } from './list-teams/feature.ts';
 
-import { defineTool } from '../../shared/registry/tool-registry.ts';
+import {
+  defineTool,
+  jsonToolResult,
+} from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import {
   GetProjectSchema,
@@ -13,6 +17,12 @@ import {
   ListProjectsSchema,
   ListTeamsSchema,
 } from './schemas.ts';
+import {
+  GetProjectDetailsOutputSchema,
+  GetProjectOutputSchema,
+  ListProjectsOutputSchema,
+  ListTeamsOutputSchema,
+} from './output-schemas.ts';
 import { getProject } from './get-project/feature.ts';
 import { getProjectDetails } from './get-project-details/feature.ts';
 import { listProjects } from './list-projects/feature.ts';
@@ -25,15 +35,17 @@ export const projectsFeature: FeatureModule = {
       name: 'list_projects',
       description: 'List all projects in an organization',
       schema: ListProjectsSchema,
+      outputSchema: ListProjectsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
-        return await listProjects(connection, {
+        const result = await listProjects(connection, {
           stateFilter: args.stateFilter,
           top: args.top,
           skip: args.skip,
           continuationToken: args.continuationToken,
         });
+        return jsonToolResult({ items: result, count: result.length }, result);
       },
     }),
     defineTool({
@@ -41,6 +53,7 @@ export const projectsFeature: FeatureModule = {
       description:
         'Get core metadata for a specific project (use get_project_details for process templates, work item types, fields, and teams)',
       schema: GetProjectSchema,
+      outputSchema: GetProjectOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -55,6 +68,7 @@ export const projectsFeature: FeatureModule = {
       description:
         'Get comprehensive details of a project including process, work item types, and teams',
       schema: GetProjectDetailsSchema,
+      outputSchema: GetProjectDetailsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -73,13 +87,14 @@ export const projectsFeature: FeatureModule = {
       description:
         'List teams in a project or across all projects in the organization/collection',
       schema: ListTeamsSchema,
+      outputSchema: ListTeamsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
         const resolvedProjectId = args.allProjects
           ? undefined
           : ctx.resolveOptionalProjectId(args.projectId);
-        return await listTeams(connection, {
+        const result = await listTeams(connection, {
           projectId: resolvedProjectId,
           allProjects: args.allProjects,
           mine: args.mine,
@@ -87,6 +102,7 @@ export const projectsFeature: FeatureModule = {
           skip: args.skip,
           expandIdentity: args.expandIdentity,
         });
+        return jsonToolResult({ items: result, count: result.length }, result);
       },
     }),
   ],

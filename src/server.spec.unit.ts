@@ -821,7 +821,7 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
     const pollEventsDef = listed.tools.find((t) => t.name === 'poll_events');
     assert.strictEqual(getWiDef?.outputSchema?.type, 'object');
     assert.strictEqual(getTypeDef?.outputSchema?.type, 'object');
-    assert.strictEqual(pollEventsDef?.outputSchema, undefined);
+    assert.strictEqual(pollEventsDef?.outputSchema?.type, 'object');
 
     const readResource = getHandler(
       server,

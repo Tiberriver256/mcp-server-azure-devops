@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './output-schemas.ts';
 import {
   CANONICAL_EVENT_NAMES,
   EventEngine,
@@ -7,6 +8,10 @@ import {
 import { defineTool } from '../../shared/registry/tool-registry.ts';
 import type { RegisteredTool } from '../../shared/registry/tool-registry.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
+import {
+  ListEventTypesOutputSchema,
+  PollEventsOutputSchema,
+} from './output-schemas.ts';
 
 export interface ToolContextWithEvents extends ToolContext {
   readonly eventEngine?: EventEngine;
@@ -95,6 +100,7 @@ export function createEventsTools(
       description:
         'List all canonical Azure DevOps SEP-3415 event types with their supported delivery modes, filter schemas, and minimal payload schemas.',
       schema: ListEventTypesSchema,
+      outputSchema: ListEventTypesOutputSchema,
       readOnly: true,
       openWorld: false,
       handler: async (ctx) => {
@@ -107,6 +113,7 @@ export function createEventsTools(
       description:
         'Poll buffered Azure DevOps events using SEP-3415 cursor semantics. Pass cursor: null (or omit cursor) to bootstrap at the current head, then supply the returned cursor on subsequent calls.',
       schema: PollEventsSchema,
+      outputSchema: PollEventsOutputSchema,
       readOnly: true,
       openWorld: false,
       handler: async (ctx, args) => {

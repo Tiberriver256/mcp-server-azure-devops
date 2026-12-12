@@ -184,6 +184,16 @@ The server advertises `capabilities.completions = {}` and handles `completion/co
 - **Contextual scoping:** Passing `context.arguments` (for example `projectId` or `project` when completing `repositoryId` or `{repo}`) narrows live candidate lookups automatically.
 - **Bounds and fallback:** Responses filter by case-insensitive prefix, deduplicate values, sort deterministically, and cap output at 100 values with exact `total` and `hasMore` counts. Candidates cache per session for 60 seconds and degrade to empty or configured fallback values when Azure DevOps is unreachable.
 
+## Asynchronous Tasks (`tasks/get`, `tasks/result`, `tasks/list`, `tasks/cancel`)
+
+The server advertises `capabilities.tasks = { list: {}, cancel: {}, requests: { tools: { call: {} } } }` and marks all 105 tools with `execution: { taskSupport: "optional" }`. Clients can invoke any tool synchronously or pass a `task` object on `tools/call` to run it asynchronously inside the current session.
+
+- **Create (`tools/call` with `task`):** Returns a `CreateTaskResult` immediately (`status: "working"`) while executing the full tool pipeline (Spotlighting, `structuredContent`, `resource_link` blocks, and progress notifications) in the background.
+- **Inspect and list (`tasks/get`, `tasks/list`):** Return task status metadata (`working`, `completed`, `failed`, `cancelled`) with deterministic cursor pagination on `tasks/list`.
+- **Retrieve payload (`tasks/result`):** Awaits completion if the task is still `working`, then returns the stored `CallToolResult` with `_meta["io.modelcontextprotocol/related-task"]`.
+- **Cancel (`tasks/cancel`):** Aborts the task `AbortController` and marks the task `cancelled`. Cancelling a terminal task fails with MCP `InvalidParams` (`-32602`).
+- **Session isolation and bounds:** Tasks stay isolated to one session and abort when the session closes. TTL clamps to `[1,000 ms, 600,000 ms]` with a `60,000` ms default. Each session holds up to `100` tasks and evicts expired or oldest terminal entries first.
+
 ## Error Handling
 
 - `AzureDevOpsResourceNotFoundError`: Invalid URI format, unsupported protocol, or missing project, repository, path, or ref.

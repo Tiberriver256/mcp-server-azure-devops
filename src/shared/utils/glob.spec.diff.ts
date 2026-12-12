@@ -4,6 +4,9 @@ import fc from 'fast-check';
 import { compileGlobMatcher, matchesGlob } from './glob.ts';
 
 function matchSingleSegment(segment: string, patternSegment: string): boolean {
+  if ((segment === '.' || segment === '..') && /[?*]/.test(patternSegment)) {
+    return false;
+  }
   if (segment.startsWith('.') && !patternSegment.startsWith('.')) {
     return false;
   }
@@ -69,7 +72,10 @@ function referenceGlobMatch(value: string, rawPattern: string): boolean {
   }
 
   const normValue = value.replace(/\/+/g, '/');
-  const normPattern = pattern.replace(/\/+/g, '/');
+  let normPattern = pattern.replace(/\/+/g, '/');
+  if (normPattern === './') {
+    normPattern = '.';
+  }
 
   // POSIX absolute-path rule: leading '/' must match explicitly
   if (normValue.startsWith('/') !== normPattern.startsWith('/')) {
@@ -161,9 +167,30 @@ void describe('glob differential tests vs independent RegExp oracle', () => {
     );
   });
 
-  void it('handles empty pattern, multi-segment slash paths, and empty value edge cases identically to oracle', () => {
-    for (const pattern of ['', '!', '!!', '*', '!*', '*/*']) {
-      for (const value of ['', 'a', '.dot', 'a/b', 'src/app.ts', '/leading']) {
+  void it('handles empty pattern, multi-segment slash paths, dot segments, and empty value edge cases identically to oracle', () => {
+    for (const pattern of [
+      '',
+      '!',
+      '!!',
+      '*',
+      '!*',
+      '*/*',
+      '.*',
+      './',
+      'a/.*',
+    ]) {
+      for (const value of [
+        '',
+        'a',
+        '.',
+        '..',
+        '.dot',
+        'a/b',
+        'a/.',
+        'a/..',
+        'src/app.ts',
+        '/leading',
+      ]) {
         const expected = referenceGlobMatch(value, pattern);
         assert.strictEqual(matchesGlob(value, pattern), expected);
         assert.strictEqual(compileGlobMatcher(pattern)(value), expected);

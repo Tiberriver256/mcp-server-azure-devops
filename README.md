@@ -27,7 +27,7 @@ Verify your configuration at any time with `npx -y @tiberriver256/mcp-server-azu
 ## Highlights
 
 - **On-premises first:** Supports Azure DevOps Server 2019, 2020, and 2022 with `/tfs` and non-`/tfs` collection URLs.
-- **105 tools across 13 toolsets:** Scope exposure with `--toolsets` (`pr-review`, `ci-debug`, `boards`, `core`) and fail-closed `--read-only`.
+- **105 tools across 13 toolsets:** Every tool declares an object-rooted `outputSchema` with `structuredContent` and optional MCP Tasks (`tasks/*`). Scope exposure with `--toolsets` (`pr-review`, `ci-debug`, `boards`, `core`) and fail-closed `--read-only`.
 - **Four authentication methods:** Supports `pat`, `azure-identity`, `azure-cli`, and `entra-obo` for stateless multi-user HTTP.
 - **Streamable HTTP and MCP events:** Ships with Host and Origin checks, reverse-proxy rate limiting, Spotlighting nonces, and webhooks.
 

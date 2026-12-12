@@ -181,6 +181,22 @@ export function jsonToolResult(
 }
 
 /**
+ * Construct a spec-compliant MCP tool result carrying both an object-rooted
+ * `structuredContent` payload and an exact verbatim raw text `content[0].text`
+ * block (for example, file contents, wiki markdown, or pipeline logs).
+ */
+export function textToolResult(
+  data: Record<string, unknown>,
+  rawText: string,
+): McpToolResult {
+  const structuredContent = normalizeStructuredRecord(data);
+  return {
+    content: [{ type: 'text', text: rawText }],
+    structuredContent,
+  };
+}
+
+/**
  * Format any handler return value into a spec-compliant MCP tool result.
  * Strings are returned verbatim; undefined becomes ''; objects/arrays are pretty-printed JSON.
  * When `includeStructuredContent` is true and `value` is a plain object,
