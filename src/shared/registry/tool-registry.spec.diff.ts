@@ -29,7 +29,7 @@ const EXPECTED_ANNOTATION_KEYS = [
 ];
 
 void describe('tool-registry contract differential tests: Zod definitions vs MCP ListTools JSON Schema', () => {
-  void it('validates all 98 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
+  void it('validates all 105 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
     const server = createAzureDevOpsServer({
       organizationUrl: 'https://dev.azure.com/contract-org',
       authMethod: AuthenticationMethod.PersonalAccessToken,
@@ -54,7 +54,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
 
     // 1. Validate against official MCP SDK ListToolsResultSchema
     const mcpResult = ListToolsResultSchema.parse(rawResult);
-    assert.strictEqual(mcpResult.tools.length, 98);
+    assert.strictEqual(mcpResult.tools.length, 105);
 
     // 2. Build independent catalog from feature modules
     const modules = getFeatureModules();
@@ -67,11 +67,11 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     const registeredList = TOOLSET_NAMES.flatMap(
       (ts) => registeredRegistry[ts],
     );
-    assert.strictEqual(registeredList.length, 98);
+    assert.strictEqual(registeredList.length, 105);
 
     // 3. No duplicate tool names across all toolsets
     const names = registeredList.map((t) => t.name);
-    assert.strictEqual(new Set(names).size, 98);
+    assert.strictEqual(new Set(names).size, 105);
     assert.deepStrictEqual(
       mcpResult.tools.map((t) => t.name),
       names,
@@ -204,9 +204,25 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
         destructiveHint: false,
         idempotentHint: false,
       },
+      create_pipeline: {
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       // Idempotent non-destructive
       vote_pull_request: { destructiveHint: false, idempotentHint: true },
       update_pull_request_thread_status: {
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      update_pull_request_comment: {
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      rename_pipeline: {
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      update_test_case_steps: {
         destructiveHint: false,
         idempotentHint: true,
       },

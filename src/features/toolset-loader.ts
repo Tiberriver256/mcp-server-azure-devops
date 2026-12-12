@@ -75,6 +75,8 @@ export const KNOWN_TOOLS_BY_TOOLSET: Readonly<
     'merge_pull_request',
     'vote_pull_request',
     'manage_pull_request_reviewers',
+    'list_prs_by_commits',
+    'update_pull_request_comment',
   ],
   pipelines: [
     'list_pipelines',
@@ -89,6 +91,10 @@ export const KNOWN_TOOLS_BY_TOOLSET: Readonly<
     'trigger_pipeline',
     'get_build_test_results',
     'retry_pipeline_stage',
+    'get_build_changes',
+    'list_pipeline_revisions',
+    'create_pipeline',
+    'rename_pipeline',
   ],
   wikis: [
     'get_wikis',
@@ -109,6 +115,7 @@ export const KNOWN_TOOLS_BY_TOOLSET: Readonly<
     'add_test_cases_to_suite',
     'remove_test_cases_from_suite',
     'create_test_case',
+    'update_test_case_steps',
   ],
   work: [
     'list_iterations',

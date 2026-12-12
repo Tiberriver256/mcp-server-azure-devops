@@ -23,6 +23,19 @@ import {
   resolveProjectId,
   SUITE_TEST_CASES_LOCATION_ID,
 } from '../helpers.ts';
+import {
+  assertIsTestCaseWorkItem,
+  buildUpdateTestCaseStepsPatch,
+  mergeTestCaseSteps,
+  normalizeUpdateTestCaseStepsResult,
+  parseTestStepsXml,
+  resolveIncomingSteps,
+} from '../test-case-steps-core.ts';
+import type {
+  TestCaseStepData,
+  TestCaseStepMode,
+  UpdateTestCaseStepsResult,
+} from '../test-case-steps-core.ts';
 import type {
   AddTestCasesToSuiteOptions,
   CreateTestCaseOptions,
@@ -31,6 +44,7 @@ import type {
   ListSuiteTestCasesResponse,
   RemoveTestCasesFromSuiteOptions,
   RemoveTestCasesFromSuiteResponse,
+  UpdateTestCaseStepsOptions,
 } from '../types.ts';
 
 /**
@@ -439,6 +453,99 @@ export async function createTestCase(
     mapTestPlanError(
       error,
       `Failed to create test case '${options.title}'`,
+      'work-item-write',
+    );
+  }
+}
+
+/**
+ * Update `Microsoft.VSTS.TCM.Steps` XML (and optional title/priority/state) on an existing Test Case work item.
+ */
+export async function updateTestCaseSteps(
+  connection: WebApi,
+  options: UpdateTestCaseStepsOptions,
+): Promise<UpdateTestCaseStepsResult> {
+  try {
+    const project = resolveProjectId(options.projectId);
+    const mode: TestCaseStepMode = options.mode ?? 'replace';
+    const incomingSteps = resolveIncomingSteps({
+      steps: options.steps,
+      stepsText: options.stepsText,
+    });
+
+    const witApi = await connection.getWorkItemTrackingApi();
+
+    let existingSteps: TestCaseStepData[] = [];
+    let previousStepCount: number | undefined;
+    let expectedRevision: number | undefined;
+
+    if (mode === 'append') {
+      const existing = await witApi.getWorkItem(
+        options.testCaseId,
+        ['System.WorkItemType', 'Microsoft.VSTS.TCM.Steps'],
+        undefined,
+        undefined,
+        project,
+      );
+
+      if (!existing) {
+        throw new AzureDevOpsResourceNotFoundError(
+          `Test Case work item ${options.testCaseId} not found in project '${project}'`,
+        );
+      }
+
+      assertIsTestCaseWorkItem(
+        options.testCaseId,
+        existing.fields?.['System.WorkItemType'],
+      );
+
+      const rawExistingXml: unknown =
+        existing.fields?.['Microsoft.VSTS.TCM.Steps'];
+      existingSteps = parseTestStepsXml(
+        typeof rawExistingXml === 'string' ? rawExistingXml : undefined,
+      );
+      previousStepCount = existingSteps.length;
+      if (typeof existing.rev === 'number') {
+        expectedRevision = existing.rev;
+      }
+    }
+
+    const finalSteps = mergeTestCaseSteps(existingSteps, incomingSteps, mode);
+    const stepsXml = formatTestStepsXml(finalSteps);
+    const patchDocument = buildUpdateTestCaseStepsPatch({
+      stepsXml,
+      expectedRevision,
+      title: options.title,
+      priority: options.priority,
+      state: options.state,
+    });
+
+    const updated = await witApi.updateWorkItem(
+      null,
+      patchDocument,
+      options.testCaseId,
+      project,
+    );
+
+    if (!updated) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Test Case work item ${options.testCaseId} not found`,
+      );
+    }
+
+    return normalizeUpdateTestCaseStepsResult(updated, {
+      projectId: project,
+      testCaseId: options.testCaseId,
+      mode,
+      previousStepCount,
+      addedStepCount: incomingSteps.length,
+      steps: finalSteps,
+      stepsXml,
+    });
+  } catch (error) {
+    mapTestPlanError(
+      error,
+      `Failed to update steps for test case ${options.testCaseId}`,
       'work-item-write',
     );
   }

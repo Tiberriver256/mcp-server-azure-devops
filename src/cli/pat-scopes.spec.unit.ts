@@ -167,6 +167,24 @@ void describe('PAT scope resolver (pure core)', () => {
     assert.ok(guidance.some((l) => l.includes('Code (Read)')));
   });
 
+  void it('requires Code (Read) for pipelines only in writable mode (create_pipeline repo lookup)', () => {
+    const readOnly = resolveRequiredPatScopes(['pipelines'], true);
+    assert.deepEqual(
+      readOnly.map((s) => s.scope),
+      ['Build (Read)', 'Test Management (Read)'],
+    );
+
+    const readWrite = resolveRequiredPatScopes(['pipelines'], false);
+    assert.deepEqual(
+      readWrite.map((s) => s.scope),
+      ['Code (Read)', 'Build (Read & Execute)', 'Test Management (Read)'],
+    );
+    assert.equal(readWrite.find((s) => s.area === 'code')?.access, 'read');
+    assert.deepEqual(readWrite.find((s) => s.area === 'code')?.toolsets, [
+      'pipelines',
+    ]);
+  });
+
   void it('resolves all 9 audited scope areas for all toolsets without unused Graph scope', () => {
     const rwScopes = resolveRequiredPatScopes(TOOLSET_NAMES, false);
     assert.equal(rwScopes.length, PAT_SCOPE_AREAS.length);

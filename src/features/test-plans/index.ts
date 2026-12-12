@@ -5,7 +5,10 @@ export * from './plans/feature.ts';
 export * from './suites/feature.ts';
 export * from './test-cases/feature.ts';
 
-import { defineTool } from '../../shared/registry/tool-registry.ts';
+import {
+  defineTool,
+  jsonToolResult,
+} from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import {
   AddTestCasesToSuiteSchema,
@@ -18,6 +21,8 @@ import {
   ListTestPlansSchema,
   ListTestSuitesSchema,
   RemoveTestCasesFromSuiteSchema,
+  UpdateTestCaseStepsOutputSchema,
+  UpdateTestCaseStepsSchema,
 } from './schemas.ts';
 import { createTestPlan, getTestPlan, listTestPlans } from './plans/feature.ts';
 import {
@@ -30,6 +35,7 @@ import {
   createTestCase,
   listSuiteTestCases,
   removeTestCasesFromSuite,
+  updateTestCaseSteps,
 } from './test-cases/feature.ts';
 
 export const testPlansFeature: FeatureModule = {
@@ -164,6 +170,24 @@ export const testPlansFeature: FeatureModule = {
           ...args,
           projectId: ctx.resolveProjectId(args.projectId),
         }),
+    }),
+    defineTool({
+      name: 'update_test_case_steps',
+      description:
+        'Update Microsoft.VSTS.TCM.Steps XML (replace or append with /rev concurrency check) and optional title, priority, or state on an existing Test Case work item',
+      schema: UpdateTestCaseStepsSchema,
+      outputSchema: UpdateTestCaseStepsOutputSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const result = await updateTestCaseSteps(await ctx.getWebApi(), {
+          ...args,
+          projectId: ctx.resolveProjectId(args.projectId),
+        });
+        return jsonToolResult({ ...result });
+      },
     }),
   ],
 };

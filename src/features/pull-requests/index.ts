@@ -20,6 +20,8 @@ export {
   getPullRequestVoteLabel,
 } from './vote-pull-request/feature.ts';
 export { managePullRequestReviewers } from './manage-pull-request-reviewers/feature.ts';
+export { listPrsByCommits } from './list-prs-by-commits/feature.ts';
+export { updatePullRequestComment } from './update-pull-request-comment/feature.ts';
 
 import {
   defineTool,
@@ -35,9 +37,13 @@ import {
   GetPullRequestSchema,
   ListMyPullRequestsOutputSchema,
   ListMyPullRequestsSchema,
+  ListPrsByCommitsOutputSchema,
+  ListPrsByCommitsSchema,
   ListPullRequestsSchema,
   ManagePullRequestReviewersSchema,
   MergePullRequestSchema,
+  UpdatePullRequestCommentOutputSchema,
+  UpdatePullRequestCommentSchema,
   UpdatePullRequestSchema,
   UpdatePullRequestThreadStatusSchema,
   VotePullRequestSchema,
@@ -55,6 +61,8 @@ import { updatePullRequestThreadStatus } from './update-pull-request-thread-stat
 import { mergePullRequest } from './merge-pull-request/feature.ts';
 import { votePullRequest } from './vote-pull-request/feature.ts';
 import { managePullRequestReviewers } from './manage-pull-request-reviewers/feature.ts';
+import { listPrsByCommits } from './list-prs-by-commits/feature.ts';
+import { updatePullRequestComment } from './update-pull-request-comment/feature.ts';
 
 export const pullRequestsFeature: FeatureModule = {
   toolset: 'pull-requests',
@@ -297,6 +305,48 @@ export const pullRequestsFeature: FeatureModule = {
       idempotent: true,
       handler: async (ctx, args) => {
         return await managePullRequestReviewers(ctx, args);
+      },
+    }),
+    defineTool({
+      name: 'list_prs_by_commits',
+      description:
+        'Find pull requests associated with one or more commit SHAs in a repository (supports lastMergeCommit and commit query modes)',
+      schema: ListPrsByCommitsSchema,
+      outputSchema: ListPrsByCommitsOutputSchema,
+      readOnly: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const result = await listPrsByCommits(connection, {
+          projectId: ctx.resolveProjectId(args.projectId),
+          repositoryId: args.repositoryId,
+          commits: args.commits,
+          queryType: args.queryType,
+        });
+        return jsonToolResult({ ...result });
+      },
+    }),
+    defineTool({
+      name: 'update_pull_request_comment',
+      description:
+        'Edit the markdown content of an existing pull request thread comment (repositoryId is optional and derived from pullRequestId when omitted)',
+      schema: UpdatePullRequestCommentSchema,
+      outputSchema: UpdatePullRequestCommentOutputSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const result = await updatePullRequestComment(connection, {
+          projectId: ctx.resolveProjectId(args.projectId),
+          repositoryId: args.repositoryId,
+          pullRequestId: args.pullRequestId,
+          threadId: args.threadId,
+          commentId: args.commentId,
+          content: args.content,
+        });
+        return jsonToolResult({ ...result });
       },
     }),
   ],
