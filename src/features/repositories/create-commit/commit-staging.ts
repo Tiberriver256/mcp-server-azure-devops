@@ -84,7 +84,14 @@ export function validateAndParseSinglePatch(
   patchText: string,
   explicitPath?: string,
 ): ParsedSingleFilePatch {
-  const patches = parsePatch(patchText);
+  let patches: ReturnType<typeof parsePatch>;
+  try {
+    patches = parsePatch(patchText);
+  } catch (error) {
+    throw new AzureDevOpsError(
+      `Invalid unified diff: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   if (patches.length !== 1) {
     throw new AzureDevOpsError(
       `Expected a single file diff for change but received ${patches.length}`,
