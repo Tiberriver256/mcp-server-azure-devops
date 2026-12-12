@@ -1,5 +1,6 @@
 export * from './types.ts';
 export * from './schemas.ts';
+export * from './output-schemas.ts';
 export * from './helpers.ts';
 export * from './plans/feature.ts';
 export * from './suites/feature.ts';
@@ -24,6 +25,16 @@ import {
   UpdateTestCaseStepsOutputSchema,
   UpdateTestCaseStepsSchema,
 } from './schemas.ts';
+import {
+  AddTestCasesToSuiteOutputSchema,
+  CreateTestCaseOutputSchema,
+  ListSuiteTestCasesOutputSchema,
+  ListTestPlansOutputSchema,
+  ListTestSuitesOutputSchema,
+  RemoveTestCasesFromSuiteOutputSchema,
+  TestPlanOutputSchema,
+  TestSuiteOutputSchema,
+} from './output-schemas.ts';
 import { createTestPlan, getTestPlan, listTestPlans } from './plans/feature.ts';
 import {
   createTestSuite,
@@ -46,6 +57,7 @@ export const testPlansFeature: FeatureModule = {
       description:
         'List test plans in a project with optional owner/active filters and continuation token pagination',
       schema: ListTestPlansSchema,
+      outputSchema: ListTestPlansOutputSchema,
       readOnly: true,
       handler: async (ctx, args) =>
         listTestPlans(await ctx.getWebApi(), {
@@ -58,6 +70,7 @@ export const testPlansFeature: FeatureModule = {
       description:
         'Get details of a specific test plan by ID (including its rootSuite ID)',
       schema: GetTestPlanSchema,
+      outputSchema: TestPlanOutputSchema,
       readOnly: true,
       handler: async (ctx, args) =>
         getTestPlan(await ctx.getWebApi(), {
@@ -70,6 +83,7 @@ export const testPlansFeature: FeatureModule = {
       description:
         'Create a new test plan in a project (requires Basic + Test Plans license and Test Management write permission)',
       schema: CreateTestPlanSchema,
+      outputSchema: TestPlanOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,
@@ -84,6 +98,7 @@ export const testPlansFeature: FeatureModule = {
       description:
         'List test suites in a test plan as a flat list or tree hierarchy with pagination',
       schema: ListTestSuitesSchema,
+      outputSchema: ListTestSuitesOutputSchema,
       readOnly: true,
       handler: async (ctx, args) =>
         listTestSuites(await ctx.getWebApi(), {
@@ -96,6 +111,7 @@ export const testPlansFeature: FeatureModule = {
       description:
         'Get details of a specific test suite by plan ID and suite ID',
       schema: GetTestSuiteSchema,
+      outputSchema: TestSuiteOutputSchema,
       readOnly: true,
       handler: async (ctx, args) =>
         getTestSuite(await ctx.getWebApi(), {
@@ -108,6 +124,7 @@ export const testPlansFeature: FeatureModule = {
       description:
         'Create a static, requirement-based, or query-based test suite under a test plan',
       schema: CreateTestSuiteSchema,
+      outputSchema: TestSuiteOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,
@@ -122,6 +139,7 @@ export const testPlansFeature: FeatureModule = {
       description:
         'List test cases linked to a specific test suite with optional work item fields and pagination',
       schema: ListSuiteTestCasesSchema,
+      outputSchema: ListSuiteTestCasesOutputSchema,
       readOnly: true,
       handler: async (ctx, args) =>
         listSuiteTestCases(await ctx.getWebApi(), {
@@ -134,20 +152,24 @@ export const testPlansFeature: FeatureModule = {
       description:
         'Attach one or more existing Test Case work items to a static or requirement-based test suite',
       schema: AddTestCasesToSuiteSchema,
+      outputSchema: AddTestCasesToSuiteOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: true,
-      handler: async (ctx, args) =>
-        addTestCasesToSuite(await ctx.getWebApi(), {
+      handler: async (ctx, args) => {
+        const result = await addTestCasesToSuite(await ctx.getWebApi(), {
           ...args,
           projectId: ctx.resolveProjectId(args.projectId),
-        }),
+        });
+        return jsonToolResult({ items: result, count: result.length }, result);
+      },
     }),
     defineTool({
       name: 'remove_test_cases_from_suite',
       description:
         'Remove test cases from a static test suite (detaches from suite without deleting the Test Case work items)',
       schema: RemoveTestCasesFromSuiteSchema,
+      outputSchema: RemoveTestCasesFromSuiteOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: true,
@@ -162,6 +184,7 @@ export const testPlansFeature: FeatureModule = {
       description:
         'Create a Test Case work item with structured steps XML, optional TestedBy requirement link, and optional immediate attachment to a test suite',
       schema: CreateTestCaseSchema,
+      outputSchema: CreateTestCaseOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,

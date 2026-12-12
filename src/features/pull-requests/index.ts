@@ -1,4 +1,5 @@
 export * from './schemas.ts';
+export * from './output-schemas.ts';
 export * from './types.ts';
 export { createPullRequest } from './create-pull-request/feature.ts';
 export { getPullRequest } from './get-pull-request/feature.ts';
@@ -48,6 +49,17 @@ import {
   UpdatePullRequestThreadStatusSchema,
   VotePullRequestSchema,
 } from './schemas.ts';
+import {
+  AddPullRequestCommentOutputSchema,
+  GetPullRequestChangesOutputSchema,
+  GetPullRequestChecksOutputSchema,
+  GetPullRequestCommentsOutputSchema,
+  ListPullRequestsOutputSchema,
+  ManagePullRequestReviewersOutputSchema,
+  PullRequestOutputSchema,
+  UpdatePullRequestThreadStatusOutputSchema,
+  VotePullRequestOutputSchema,
+} from './output-schemas.ts';
 import { createPullRequest } from './create-pull-request/feature.ts';
 import { getPullRequest } from './get-pull-request/feature.ts';
 import { listPullRequests } from './list-pull-requests/feature.ts';
@@ -72,6 +84,7 @@ export const pullRequestsFeature: FeatureModule = {
       description:
         'Create a new pull request, including reviewers, linked work items, and optional tags',
       schema: CreatePullRequestSchema,
+      outputSchema: PullRequestOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,
@@ -91,6 +104,7 @@ export const pullRequestsFeature: FeatureModule = {
       description:
         'Get a pull request by ID without requiring repositoryId (recommended on Azure DevOps Server where PR IDs are project-scoped)',
       schema: GetPullRequestSchema,
+      outputSchema: PullRequestOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -104,6 +118,7 @@ export const pullRequestsFeature: FeatureModule = {
       name: 'list_pull_requests',
       description: 'List pull requests in a repository',
       schema: ListPullRequestsSchema,
+      outputSchema: ListPullRequestsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -143,11 +158,12 @@ export const pullRequestsFeature: FeatureModule = {
       name: 'get_pull_request_comments',
       description: 'Get comments from a specific pull request',
       schema: GetPullRequestCommentsSchema,
+      outputSchema: GetPullRequestCommentsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
         const projectId = ctx.resolveProjectId(args.projectId);
-        return await getPullRequestComments(
+        const result = await getPullRequestComments(
           connection,
           projectId,
           args.repositoryId,
@@ -161,6 +177,7 @@ export const pullRequestsFeature: FeatureModule = {
             top: args.top,
           },
         );
+        return jsonToolResult({ items: result, count: result.length }, result);
       },
     }),
     defineTool({
@@ -168,6 +185,7 @@ export const pullRequestsFeature: FeatureModule = {
       description:
         'Add a comment to a pull request (repositoryId is optional and derived from pullRequestId when omitted)',
       schema: AddPullRequestCommentSchema,
+      outputSchema: AddPullRequestCommentOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,
@@ -199,6 +217,7 @@ export const pullRequestsFeature: FeatureModule = {
       description:
         'Update an existing pull request with new properties, manage reviewers and work items, and add or remove tags',
       schema: UpdatePullRequestSchema,
+      outputSchema: PullRequestOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: true,
@@ -219,6 +238,7 @@ export const pullRequestsFeature: FeatureModule = {
       description:
         'Get the files changed in a pull request, their unified diffs, source/target branch names, and the status of policy evaluations',
       schema: GetPullRequestChangesSchema,
+      outputSchema: GetPullRequestChangesOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -237,6 +257,7 @@ export const pullRequestsFeature: FeatureModule = {
         '- Pair with pipeline tools (such as get_pipeline_run and pipeline_timeline) to inspect failures in depth.',
       ].join('\n'),
       schema: GetPullRequestChecksSchema,
+      outputSchema: GetPullRequestChecksOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
@@ -252,6 +273,7 @@ export const pullRequestsFeature: FeatureModule = {
       description:
         'Update the status of a comment thread in a pull request (repositoryId is optional and derived from pullRequestId when omitted)',
       schema: UpdatePullRequestThreadStatusSchema,
+      outputSchema: UpdatePullRequestThreadStatusOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: true,
@@ -272,6 +294,7 @@ export const pullRequestsFeature: FeatureModule = {
       description:
         'Complete (merge) an active pull request immediately or enable/cancel auto-complete with merge strategy, source branch deletion, work item transitions, and policy bypass options. Derives repositoryId from pullRequestId when omitted and supports Azure DevOps Services and Azure DevOps Server.',
       schema: MergePullRequestSchema,
+      outputSchema: PullRequestOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: false,
@@ -288,6 +311,7 @@ export const pullRequestsFeature: FeatureModule = {
       description:
         'Cast or reset a reviewer vote on a pull request (10/approved, 5/approvedWithSuggestions, 0/noVote, -5/waitingForAuthor, -10/rejected). Auto-derives repositoryId and authenticated caller when omitted, and preserves existing isRequired status unless explicitly overridden.',
       schema: VotePullRequestSchema,
+      outputSchema: VotePullRequestOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: true,
@@ -300,6 +324,7 @@ export const pullRequestsFeature: FeatureModule = {
       description:
         'List, add, update (required/optional), or remove reviewers on a pull request. Resolves reviewer emails/names to Azure DevOps GUIDs across Azure DevOps Services and Azure DevOps Server and reports explicit per-reviewer results.',
       schema: ManagePullRequestReviewersSchema,
+      outputSchema: ManagePullRequestReviewersOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: true,

@@ -1,4 +1,5 @@
 export * from './schemas.ts';
+export * from './output-schemas.ts';
 export * from './wiki-client.ts';
 export { getWikis } from './get-wikis/feature.ts';
 export { getWikiPage } from './get-wiki-page/feature.ts';
@@ -7,7 +8,11 @@ export { updateWikiPage } from './update-wiki-page/feature.ts';
 export { listWikiPages } from './list-wiki-pages/feature.ts';
 export { createWikiPage } from './create-wiki-page/feature.ts';
 
-import { defineTool } from '../../shared/registry/tool-registry.ts';
+import {
+  defineTool,
+  jsonToolResult,
+  textToolResult,
+} from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import {
   CreateWikiPageSchema,
@@ -17,6 +22,13 @@ import {
   ListWikiPagesSchema,
   UpdateWikiPageSchema,
 } from './schemas.ts';
+import {
+  GetWikiPageOutputSchema,
+  GetWikisOutputSchema,
+  ListWikiPagesOutputSchema,
+  WikiOutputSchema,
+  WikiPageOutputSchema,
+} from './output-schemas.ts';
 import { getWikis } from './get-wikis/feature.ts';
 import { getWikiPage } from './get-wiki-page/feature.ts';
 import { createWiki } from './create-wiki/feature.ts';
@@ -31,14 +43,16 @@ export const wikisFeature: FeatureModule = {
       name: 'get_wikis',
       description: 'Get details of wikis in a project',
       schema: GetWikisSchema,
+      outputSchema: GetWikisOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const orgId = args.organizationId ?? undefined;
         const connection = await ctx.getWebApi(orgId);
-        return await getWikis(connection, {
+        const result = await getWikis(connection, {
           organizationId: orgId,
           projectId: ctx.resolveOptionalProjectId(args.projectId ?? undefined),
         });
+        return jsonToolResult({ items: result, count: result.length }, result);
       },
     }),
     defineTool({
@@ -46,9 +60,10 @@ export const wikisFeature: FeatureModule = {
       description:
         'Get the content of a wiki page by path (use search_wiki to find pages by keyword or list_wiki_pages to browse page paths)',
       schema: GetWikiPageSchema,
+      outputSchema: GetWikiPageOutputSchema,
       readOnly: true,
-      handler: (ctx, args) =>
-        getWikiPage(
+      handler: async (ctx, args) => {
+        const content = await getWikiPage(
           {
             organizationId: args.organizationId ?? undefined,
             projectId: args.projectId ?? undefined,
@@ -56,12 +71,22 @@ export const wikisFeature: FeatureModule = {
             pagePath: args.pagePath,
           },
           ctx,
-        ),
+        );
+        return textToolResult(
+          {
+            wikiId: args.wikiId,
+            pagePath: args.pagePath,
+            content,
+          },
+          content,
+        );
+      },
     }),
     defineTool({
       name: 'create_wiki',
       description: 'Create a new wiki in the project',
       schema: CreateWikiSchema,
+      outputSchema: WikiOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,
@@ -79,6 +104,7 @@ export const wikisFeature: FeatureModule = {
       name: 'update_wiki_page',
       description: 'Update content of a wiki page',
       schema: UpdateWikiPageSchema,
+      outputSchema: WikiPageOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: true,
@@ -88,14 +114,19 @@ export const wikisFeature: FeatureModule = {
       name: 'list_wiki_pages',
       description: 'List pages within an Azure DevOps wiki',
       schema: ListWikiPagesSchema,
+      outputSchema: ListWikiPagesOutputSchema,
       readOnly: true,
-      handler: (ctx, args) => listWikiPages(args, ctx),
+      handler: async (ctx, args) => {
+        const result = await listWikiPages(args, ctx);
+        return jsonToolResult({ items: result, count: result.length }, result);
+      },
     }),
     defineTool({
       name: 'create_wiki_page',
       description:
         'Create a new page in a wiki. If the page already exists at the specified path, it will be updated.',
       schema: CreateWikiPageSchema,
+      outputSchema: WikiPageOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: true,

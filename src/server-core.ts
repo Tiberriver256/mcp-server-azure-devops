@@ -4,12 +4,16 @@ import type { ServerOptions } from '@modelcontextprotocol/sdk/server/index.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import {
   CallToolRequestSchema,
+  CancelTaskRequestSchema,
   CompleteRequestSchema,
   ErrorCode,
   GetPromptRequestSchema,
+  GetTaskPayloadRequestSchema,
+  GetTaskRequestSchema,
   ListPromptsRequestSchema,
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
+  ListTasksRequestSchema,
   ListToolsRequestSchema,
   McpError,
   ReadResourceRequestSchema,
@@ -100,6 +104,18 @@ import type {
   DetectedWorkspaceRemote,
   WorkspaceHint,
 } from './shared/roots/workspace-roots.ts';
+import {
+  cancelTask,
+  completeTask,
+  createTask,
+  createTaskStoreState,
+  getTask,
+  isTerminalTaskStatus,
+  listTasksPage,
+  pruneExpiredTasks,
+  toMcpTaskWire,
+} from './shared/tasks/task-store-core.ts';
+import type { TaskStoreError } from './shared/tasks/task-store-core.ts';
 
 export type AzureDevOpsServer = Server;
 
@@ -268,6 +284,7 @@ export function createAzureDevOpsServerFromModules(
     description: string;
     inputSchema: Record<string, unknown>;
     outputSchema?: Record<string, unknown>;
+    execution: { taskSupport: 'optional' };
     annotations: ToolAnnotations;
   }> | null = null;
 
@@ -281,6 +298,7 @@ export function createAzureDevOpsServerFromModules(
           description: def.description,
           inputSchema: def.inputSchema,
           ...(def.outputSchema ? { outputSchema: def.outputSchema } : {}),
+          execution: { taskSupport: 'optional' as const },
           annotations: def.annotations,
         };
       });
@@ -289,6 +307,36 @@ export function createAzureDevOpsServerFromModules(
   };
 
   const sessionLogLevels = new Map<string, McpLogLevel>();
+  let taskStoreState = createTaskStoreState<McpCallToolResult>();
+  const taskControllers = new Map<string, AbortController>();
+  const taskWaiters = new Map<string, Promise<void>>();
+
+  const pruneSessionTasks = (nowMs: number): void => {
+    const pruned = pruneExpiredTasks(taskStoreState, nowMs);
+    taskStoreState = pruned.state;
+    for (const expiredId of pruned.expiredTaskIds) {
+      taskControllers.get(expiredId)?.abort();
+      taskControllers.delete(expiredId);
+      taskWaiters.delete(expiredId);
+    }
+  };
+
+  function toTaskProtocolError(error: TaskStoreError): never {
+    if (error.code === 'capacity_exceeded') {
+      throw new McpError(ErrorCode.InternalError, error.message);
+    }
+    throw new McpError(ErrorCode.InvalidParams, error.message);
+  }
+
+  const taskCapabilities = {
+    list: {},
+    cancel: {},
+    requests: {
+      tools: {
+        call: {},
+      },
+    },
+  };
 
   const server = new Server(
     {
@@ -304,6 +352,7 @@ export function createAzureDevOpsServerFromModules(
       capabilities: eventsEnabled
         ? {
             tools: {},
+            tasks: taskCapabilities,
             prompts: {
               listChanged: false,
             },
@@ -321,6 +370,7 @@ export function createAzureDevOpsServerFromModules(
           }
         : {
             tools: {},
+            tasks: taskCapabilities,
             prompts: {
               listChanged: false,
             },
@@ -617,6 +667,12 @@ export function createAzureDevOpsServerFromModules(
   };
 
   server.onclose = () => {
+    for (const controller of taskControllers.values()) {
+      controller.abort();
+    }
+    taskControllers.clear();
+    taskWaiters.clear();
+    taskStoreState = createTaskStoreState<McpCallToolResult>();
     sessionLogLevels.clear();
     session.sessionCache?.clear();
     eventEngine.cleanupSession(sessionId);
@@ -999,10 +1055,20 @@ export function createAzureDevOpsServerFromModules(
     },
   );
 
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const requestSessionId = extra?.sessionId;
+  const executeToolPipeline = async (
+    toolName: string,
+    rawArgs: unknown,
+    options: {
+      readonly signal?: AbortSignal;
+      readonly progressToken?: string | number;
+      readonly sendNotification?: (notification: {
+        method: 'notifications/progress';
+        params: Record<string, unknown>;
+      }) => Promise<void>;
+      readonly requestSessionId?: string;
+    },
+  ): Promise<McpCallToolResult> => {
     try {
-      const toolName = request.params.name;
       const tool = enabledToolMap.get(toolName);
       if (!tool) {
         if (toolCatalog.readOnlyBlockedNames.has(toolName)) {
@@ -1018,27 +1084,21 @@ export function createAzureDevOpsServerFromModules(
         throw new Error(`Unknown tool: ${toolName}`);
       }
 
-      const signal = extra?.signal;
+      const signal = options.signal;
       throwIfAborted(signal);
 
-      const rawProgressToken = request.params._meta?.progressToken;
-      const progressToken =
-        typeof rawProgressToken === 'string' ||
-        typeof rawProgressToken === 'number'
-          ? rawProgressToken
-          : undefined;
       const reportProgress: ReportProgressFn | undefined =
-        progressToken !== undefined &&
-        typeof extra?.sendNotification === 'function'
+        options.progressToken !== undefined &&
+        typeof options.sendNotification === 'function'
           ? async (progress, total, message) => {
               if (signal?.aborted) {
                 return;
               }
               try {
-                await extra.sendNotification({
+                await options.sendNotification?.({
                   method: 'notifications/progress',
                   params: {
-                    progressToken,
+                    progressToken: options.progressToken,
                     progress,
                     ...(total !== undefined ? { total } : {}),
                     ...(message !== undefined
@@ -1061,12 +1121,14 @@ export function createAzureDevOpsServerFromModules(
           : {}),
       });
 
-      void emitMcpLog('debug', 'tools', { tool: toolName }, requestSessionId);
-
-      const rawResult = await tool.execute(
-        executionCtx,
-        request.params.arguments,
+      void emitMcpLog(
+        'debug',
+        'tools',
+        { tool: toolName },
+        options.requestSessionId,
       );
+
+      const rawResult = await tool.execute(executionCtx, rawArgs);
 
       let result: McpCallToolResult = rawResult;
       if (!rawResult.isError) {
@@ -1075,7 +1137,7 @@ export function createAzureDevOpsServerFromModules(
           firstBlock && firstBlock.type === 'text' ? firstBlock.text : '';
         const resourceLinks = deriveToolResourceLinks({
           toolName,
-          rawArgs: request.params.arguments,
+          rawArgs,
           resultText,
           organization:
             session.baseUrls.organization ?? session.baseUrls.collection,
@@ -1105,18 +1167,187 @@ export function createAzureDevOpsServerFromModules(
       void emitMcpLog(
         'error',
         'tools',
-        { tool: request.params.name, error: safeErrorMessage },
-        requestSessionId,
+        { tool: toolName, error: safeErrorMessage },
+        options.requestSessionId,
       );
       const errorResult = handleResponseError(error);
       if (session.config.spotlighting !== false) {
         return wrapToolResultWithSpotlighting(
           errorResult,
-          formatToolSourceLabel(request.params.name),
+          formatToolSourceLabel(toolName),
         );
       }
       return errorResult;
     }
+  };
+
+  server.setRequestHandler(GetTaskRequestSchema, (request) => {
+    const nowMs = Date.now();
+    pruneSessionTasks(nowMs);
+    const outcome = getTask(taskStoreState, request.params.taskId, nowMs);
+    if (!outcome.ok) {
+      toTaskProtocolError(outcome.error);
+    }
+    taskStoreState = outcome.value.state;
+    return toMcpTaskWire(outcome.value.record);
+  });
+
+  server.setRequestHandler(GetTaskPayloadRequestSchema, async (request) => {
+    const taskId = request.params.taskId;
+    const nowMs = Date.now();
+    pruneSessionTasks(nowMs);
+    let outcome = getTask(taskStoreState, taskId, nowMs);
+    if (!outcome.ok) {
+      toTaskProtocolError(outcome.error);
+    }
+    taskStoreState = outcome.value.state;
+
+    if (!isTerminalTaskStatus(outcome.value.record.status)) {
+      const waiter = taskWaiters.get(taskId);
+      if (waiter) {
+        await waiter;
+      }
+      const afterMs = Date.now();
+      pruneSessionTasks(afterMs);
+      outcome = getTask(taskStoreState, taskId, afterMs);
+      if (!outcome.ok) {
+        toTaskProtocolError(outcome.error);
+      }
+      taskStoreState = outcome.value.state;
+    }
+
+    const record = outcome.value.record;
+    if (record.status === 'cancelled' || !record.result) {
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `Task '${taskId}' did not produce a result (status: ${record.status})`,
+      );
+    }
+
+    return {
+      ...record.result,
+      _meta: {
+        'io.modelcontextprotocol/related-task': { taskId },
+      },
+    };
+  });
+
+  server.setRequestHandler(ListTasksRequestSchema, (request) => {
+    const nowMs = Date.now();
+    pruneSessionTasks(nowMs);
+    const outcome = listTasksPage(taskStoreState, {
+      nowMs,
+      cursor: request.params?.cursor,
+    });
+    if (!outcome.ok) {
+      toTaskProtocolError(outcome.error);
+    }
+    taskStoreState = outcome.value.state;
+    return {
+      tasks: [...outcome.value.tasks],
+      ...(outcome.value.nextCursor !== undefined
+        ? { nextCursor: outcome.value.nextCursor }
+        : {}),
+    };
+  });
+
+  server.setRequestHandler(CancelTaskRequestSchema, (request) => {
+    const taskId = request.params.taskId;
+    const nowMs = Date.now();
+    pruneSessionTasks(nowMs);
+    const outcome = cancelTask(taskStoreState, { taskId, nowMs });
+    if (!outcome.ok) {
+      toTaskProtocolError(outcome.error);
+    }
+    taskStoreState = outcome.value.state;
+    const controller = taskControllers.get(taskId);
+    if (controller) {
+      controller.abort();
+      taskControllers.delete(taskId);
+    }
+    return toMcpTaskWire(outcome.value.record);
+  });
+
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    const requestSessionId = extra?.sessionId;
+    const rawProgressToken = request.params._meta?.progressToken;
+    const progressToken =
+      typeof rawProgressToken === 'string' ||
+      typeof rawProgressToken === 'number'
+        ? rawProgressToken
+        : undefined;
+    const sendNotification =
+      typeof extra?.sendNotification === 'function'
+        ? (notification: {
+            method: 'notifications/progress';
+            params: Record<string, unknown>;
+          }) => extra.sendNotification(notification)
+        : undefined;
+
+    if (request.params.task !== undefined) {
+      const nowMs = Date.now();
+      pruneSessionTasks(nowMs);
+      const taskId = randomUUID();
+      const created = createTask(taskStoreState, {
+        taskId,
+        toolName: request.params.name,
+        nowMs,
+        requestedTtl: request.params.task.ttl,
+      });
+      if (!created.ok) {
+        toTaskProtocolError(created.error);
+      }
+      taskStoreState = created.value.state;
+
+      const controller = new AbortController();
+      taskControllers.set(taskId, controller);
+
+      const runPromise = (async () => {
+        try {
+          const result = await executeToolPipeline(
+            request.params.name,
+            request.params.arguments,
+            {
+              signal: controller.signal,
+              progressToken,
+              sendNotification,
+              requestSessionId,
+            },
+          );
+          if (!controller.signal.aborted) {
+            const doneMs = Date.now();
+            const completed = completeTask(taskStoreState, {
+              taskId,
+              status: result.isError ? 'failed' : 'completed',
+              result,
+              nowMs: doneMs,
+            });
+            if (completed.ok) {
+              taskStoreState = completed.value.state;
+            }
+          }
+        } finally {
+          taskControllers.delete(taskId);
+          taskWaiters.delete(taskId);
+        }
+      })();
+      taskWaiters.set(taskId, runPromise);
+
+      return {
+        task: toMcpTaskWire(created.value.record),
+      };
+    }
+
+    return await executeToolPipeline(
+      request.params.name,
+      request.params.arguments,
+      {
+        signal: extra?.signal,
+        progressToken,
+        sendNotification,
+        requestSessionId,
+      },
+    );
   });
 
   return server;

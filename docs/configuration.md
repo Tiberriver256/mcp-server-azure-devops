@@ -187,7 +187,9 @@ Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) to isol
 
 Disable Spotlighting only when a trusted local client cannot parse the wrapper by passing `--no-spotlighting` or `AZURE_DEVOPS_SPOTLIGHTING=false`.
 
-Tools that declare an MCP 2025-06-18 `outputSchema` also emit a raw JSON object in `structuredContent`. Spotlighting wraps `content[0].text` while leaving `structuredContent` and `resource_link` blocks untouched so schema validators and typed clients can parse `structuredContent` directly. Always treat both `content[0].text` and `structuredContent` as untrusted external data.
+All 105 tools declare an object-rooted MCP `outputSchema` and emit a raw JSON object in `structuredContent` while preserving backwards-compatible `content[0].text` payloads. Spotlighting wraps `content[0].text` while leaving `structuredContent` and `resource_link` blocks untouched so schema validators and typed clients can parse `structuredContent` directly. Always treat both `content[0].text` and `structuredContent` as untrusted external data.
+
+Every tool also advertises `execution.taskSupport = "optional"` for session-scoped MCP Tasks (`tasks/get`, `tasks/result`, `tasks/list`, and `tasks/cancel`). Task retention defaults to a `60,000` ms Time To Live (TTL) clamped between `1,000` ms and `600,000` ms. Each session stores up to `100` tasks and supports `AbortSignal` cancellation.
 
 ## Organization URLs and `AZURE_DEVOPS_API_VERSION` Matrix
 

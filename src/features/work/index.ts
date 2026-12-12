@@ -40,9 +40,13 @@ import {
   CreateIterationOutputSchema,
   GetBacklogWorkItemsOutputSchema,
   GetIterationCapacitiesOutputSchema,
+  GetIterationWorkItemsOutputSchema,
   GetMyCapacityOutputSchema,
   GetTeamCapacityOutputSchema,
+  GetTeamSettingsOutputSchema,
   ListBacklogsOutputSchema,
+  ListIterationsOutputSchema,
+  ListTeamIterationsOutputSchema,
   ReorderBacklogWorkItemsOutputSchema,
   UpdateTeamCapacityOutputSchema,
 } from './output-schemas.ts';
@@ -69,6 +73,7 @@ export const workTools: readonly RegisteredTool[] = [
     description:
       'List project iteration (sprint) classification nodes with both integer id and UUID identifier',
     schema: ListIterationsSchema,
+    outputSchema: ListIterationsOutputSchema,
     readOnly: true,
     handler: async (ctx, args) => {
       const connection = await ctx.getWebApi(args.organizationId);
@@ -84,14 +89,16 @@ export const workTools: readonly RegisteredTool[] = [
     description:
       'List configured sprint iterations for a team, optionally filtered by past, current, or future timeframe',
     schema: ListTeamIterationsSchema,
+    outputSchema: ListTeamIterationsOutputSchema,
     readOnly: true,
     handler: async (ctx, args) => {
       const connection = await ctx.getWebApi(args.organizationId);
-      return await listTeamIterations(connection, {
+      const result = await listTeamIterations(connection, {
         projectId: ctx.resolveProjectId(args.projectId),
         teamId: args.teamId,
         timeframe: args.timeframe,
       });
+      return jsonToolResult({ items: result, count: result.length }, result);
     },
   }),
   defineTool({
@@ -99,6 +106,7 @@ export const workTools: readonly RegisteredTool[] = [
     description:
       'Get sprint and board settings for a team, optionally including default and allowed area paths',
     schema: GetTeamSettingsSchema,
+    outputSchema: GetTeamSettingsOutputSchema,
     readOnly: true,
     handler: async (ctx, args) => {
       const connection = await ctx.getWebApi(args.organizationId);
@@ -114,6 +122,7 @@ export const workTools: readonly RegisteredTool[] = [
     description:
       'Get work item relations assigned to a team iteration by iteration UUID, with optional batched work item detail hydration',
     schema: GetIterationWorkItemsSchema,
+    outputSchema: GetIterationWorkItemsOutputSchema,
     readOnly: true,
     handler: async (ctx, args) => {
       const iterationId = assertValidIterationId(args.iterationId);

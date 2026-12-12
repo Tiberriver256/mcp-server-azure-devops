@@ -1,4 +1,5 @@
 export * from './types.ts';
+export * from './output-schemas.ts';
 export { listPipelines } from './list-pipelines/feature.ts';
 export { ListPipelinesSchema } from './list-pipelines/schema.ts';
 export { getPipeline } from './get-pipeline/feature.ts';
@@ -101,6 +102,17 @@ import {
   RenamePipelineOutputSchema,
   RenamePipelineSchema,
 } from './rename-pipeline/schema.ts';
+import {
+  DownloadPipelineArtifactOutputSchema,
+  GetBuildTestResultsOutputSchema,
+  GetPipelineLogOutputSchema,
+  ListPipelineRunsOutputSchema,
+  ListPipelinesOutputSchema,
+  PipelineOutputSchema,
+  PipelineRunOutputSchema,
+  PipelineTimelineOutputSchema,
+  RetryPipelineStageOutputSchema,
+} from './output-schemas.ts';
 import { listPipelines } from './list-pipelines/feature.ts';
 import { getPipeline } from './get-pipeline/feature.ts';
 import { listPipelineRuns } from './list-pipeline-runs/feature.ts';
@@ -184,13 +196,15 @@ export const pipelinesFeature: FeatureModule = {
       name: 'list_pipelines',
       description: 'List pipelines in a project',
       schema: ListPipelinesSchema,
+      outputSchema: ListPipelinesOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
-        return await listPipelines(connection, {
+        const result = await listPipelines(connection, {
           ...args,
           projectId: ctx.resolveProjectId(args.projectId),
         });
+        return jsonToolResult({ items: result, count: result.length }, result);
       },
     }),
     defineTool({
@@ -198,6 +212,7 @@ export const pipelinesFeature: FeatureModule = {
       description:
         'Get details of a specific pipeline, identified by pipelineId or pipelineName',
       schema: GetPipelineSchema,
+      outputSchema: PipelineOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
@@ -212,6 +227,7 @@ export const pipelinesFeature: FeatureModule = {
       description:
         'List recent runs for a pipeline, identified by pipelineId or pipelineName',
       schema: ListPipelineRunsSchema,
+      outputSchema: ListPipelineRunsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
@@ -253,6 +269,7 @@ export const pipelinesFeature: FeatureModule = {
       description:
         'Get details for a specific pipeline run. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
       schema: GetPipelineRunSchema,
+      outputSchema: PipelineRunOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
@@ -268,6 +285,7 @@ export const pipelinesFeature: FeatureModule = {
       description:
         'Download a file from a pipeline run artifact and return its textual content. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
       schema: DownloadPipelineArtifactSchema,
+      outputSchema: DownloadPipelineArtifactOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
@@ -283,6 +301,7 @@ export const pipelinesFeature: FeatureModule = {
       description:
         'Retrieve the timeline of stages and jobs for a pipeline run. Filter by state and result to reduce response size. Identify the run by runId or by pipelineName (or pipelineId) plus buildNumber.',
       schema: GetPipelineTimelineSchema,
+      outputSchema: PipelineTimelineOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
@@ -298,6 +317,7 @@ export const pipelinesFeature: FeatureModule = {
       description:
         'Retrieve a specific pipeline log using the timeline log identifier. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
       schema: GetPipelineLogSchema,
+      outputSchema: GetPipelineLogOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
@@ -313,6 +333,7 @@ export const pipelinesFeature: FeatureModule = {
       description:
         'Trigger a pipeline run. The pipeline can be identified by pipelineId or pipelineName.',
       schema: TriggerPipelineSchema,
+      outputSchema: PipelineRunOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: false,
@@ -329,6 +350,7 @@ export const pipelinesFeature: FeatureModule = {
       description:
         'Retrieve test run summaries and test results (defaulting to failed/aborted/timeout/error tests with error messages and stack traces) for a pipeline run. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
       schema: GetBuildTestResultsSchema,
+      outputSchema: GetBuildTestResultsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
@@ -343,6 +365,7 @@ export const pipelinesFeature: FeatureModule = {
       description:
         'Retry, cancel, or run a specific stage in a pipeline run. Requires Azure DevOps Server 2020+ or Azure DevOps Services. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
       schema: RetryPipelineStageSchema,
+      outputSchema: RetryPipelineStageOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: false,

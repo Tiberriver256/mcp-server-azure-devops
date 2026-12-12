@@ -158,3 +158,33 @@ export const AssignIterationOutputSchema = z.object({
   iterationId: z.string(),
   iteration: TeamIterationRefOutputSchema.optional(),
 });
+
+export const ListIterationsOutputSchema = z.looseObject({
+  id: z.number().int().optional(),
+  identifier: z.string().optional(),
+  name: z.string().optional(),
+  path: z.string().optional(),
+  hasChildren: z.boolean().optional(),
+  attributes: z.record(z.string(), z.unknown()).optional(),
+  children: z.array(z.record(z.string(), z.unknown())).optional(),
+});
+
+export const ListTeamIterationsOutputSchema = z.object({
+  items: z.array(z.record(z.string(), z.unknown())),
+  count: z.number().int().nonnegative(),
+});
+
+export const GetTeamSettingsOutputSchema = z.looseObject({
+  backlogIteration: z.record(z.string(), z.unknown()).optional(),
+  defaultIteration: z.record(z.string(), z.unknown()).optional(),
+  workingDays: z.array(z.string()).optional(),
+  bugsBehavior: z.union([z.string(), z.number()]).optional(),
+  areaPaths: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const GetIterationWorkItemsOutputSchema = z.looseObject({
+  workItemRelations: z.array(z.record(z.string(), z.unknown())).optional(),
+  workItemIds: z.array(z.number().int()).optional(),
+  workItems: z.array(HydratedWorkItemOutputSchema).optional(),
+  count: z.number().int().nonnegative().optional(),
+});
