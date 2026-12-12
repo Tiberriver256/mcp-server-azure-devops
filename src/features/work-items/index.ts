@@ -1,7 +1,10 @@
 export * from './schemas.ts';
+export * from './output-schemas.ts';
 export * from './types.ts';
+export * from './form-layout.ts';
 export { listWorkItems } from './list-work-items/feature.ts';
 export { getWorkItem } from './get-work-item/feature.ts';
+export { getWorkItemType } from './get-work-item-type/feature.ts';
 export { createWorkItem } from './create-work-item/feature.ts';
 export { updateWorkItem } from './update-work-item/feature.ts';
 export { manageWorkItemLink } from './manage-work-item-link/feature.ts';
@@ -12,7 +15,10 @@ export { createWorkItemAttachment } from './create-work-item-attachment/feature.
 export { getWorkItemAttachment } from './get-work-item-attachment/feature.ts';
 export { deleteWorkItemAttachment } from './delete-work-item-attachment/feature.ts';
 
-import { defineTool } from '../../shared/registry/tool-registry.ts';
+import {
+  defineTool,
+  jsonToolResult,
+} from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import {
   AddWorkItemCommentSchema,
@@ -23,12 +29,24 @@ import {
   GetWorkItemCommentsSchema,
   GetWorkItemRevisionsSchema,
   GetWorkItemSchema,
+  GetWorkItemTypeSchema,
   ListWorkItemsSchema,
   ManageWorkItemLinkSchema,
   UpdateWorkItemSchema,
 } from './schemas.ts';
+import {
+  AddWorkItemCommentOutputSchema,
+  GetWorkItemAttachmentOutputSchema,
+  GetWorkItemCommentsOutputSchema,
+  GetWorkItemOutputSchema,
+  GetWorkItemRevisionsOutputSchema,
+  GetWorkItemTypeOutputSchema,
+  ListWorkItemsOutputSchema,
+  WorkItemOutputSchema,
+} from './output-schemas.ts';
 import { listWorkItems } from './list-work-items/feature.ts';
 import { getWorkItem } from './get-work-item/feature.ts';
+import { getWorkItemType } from './get-work-item-type/feature.ts';
 import { createWorkItem } from './create-work-item/feature.ts';
 import { updateWorkItem } from './update-work-item/feature.ts';
 import { manageWorkItemLink } from './manage-work-item-link/feature.ts';
@@ -47,10 +65,11 @@ export const workItemsFeature: FeatureModule = {
       description:
         'List work items in a project using WIQL or a saved query (use search_work_items for full-text search across projects)',
       schema: ListWorkItemsSchema,
+      outputSchema: ListWorkItemsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
-        return await listWorkItems(
+        const items = await listWorkItems(
           connection,
           {
             projectId: ctx.resolveProjectId(args.projectId),
@@ -65,22 +84,52 @@ export const workItemsFeature: FeatureModule = {
             ? { signal: ctx.signal, reportProgress: ctx.reportProgress }
             : undefined,
         );
+        return jsonToolResult({ items, count: items.length }, items);
       },
     }),
     defineTool({
       name: 'get_work_item',
       description: 'Get details of a specific work item',
       schema: GetWorkItemSchema,
+      outputSchema: GetWorkItemOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
-        return await getWorkItem(connection, args.workItemId, args.expand);
+        return await getWorkItem(connection, args.workItemId, args.expand, {
+          fields: args.fields,
+          includeHiddenFields: args.includeHiddenFields,
+          sessionCache: ctx.sessionCache,
+          organizationKey:
+            ctx.baseUrls.organization ?? ctx.baseUrls.collection ?? 'default',
+        });
+      },
+    }),
+    defineTool({
+      name: 'get_work_item_type',
+      description:
+        'Get form layout and field metadata (visible, required, and hidden fields) for a work item type',
+      schema: GetWorkItemTypeSchema,
+      outputSchema: GetWorkItemTypeOutputSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        return await getWorkItemType(connection, {
+          projectId: ctx.resolveProjectId(args.projectId),
+          workItemType: args.workItemType,
+          sessionCache: ctx.sessionCache,
+          organizationKey:
+            args.organizationId ??
+            ctx.baseUrls.organization ??
+            ctx.baseUrls.collection ??
+            'default',
+        });
       },
     }),
     defineTool({
       name: 'create_work_item',
       description: 'Create a new work item',
       schema: CreateWorkItemSchema,
+      outputSchema: WorkItemOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,
@@ -109,6 +158,7 @@ export const workItemsFeature: FeatureModule = {
       name: 'update_work_item',
       description: 'Update an existing work item',
       schema: UpdateWorkItemSchema,
+      outputSchema: WorkItemOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: true,
@@ -135,6 +185,7 @@ export const workItemsFeature: FeatureModule = {
       description:
         'Add, remove, or update relationship links between work items',
       schema: ManageWorkItemLinkSchema,
+      outputSchema: WorkItemOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: true,
@@ -159,6 +210,7 @@ export const workItemsFeature: FeatureModule = {
       description:
         'Get comments and discussion history for a specific work item',
       schema: GetWorkItemCommentsSchema,
+      outputSchema: GetWorkItemCommentsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
@@ -178,6 +230,7 @@ export const workItemsFeature: FeatureModule = {
       description:
         'Add a comment to a specific work item. Supports Markdown or HTML formatting on Azure DevOps Services and gracefully falls back on older Azure DevOps Server instances.',
       schema: AddWorkItemCommentSchema,
+      outputSchema: AddWorkItemCommentOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,
@@ -196,10 +249,11 @@ export const workItemsFeature: FeatureModule = {
       description:
         'Get revision history for a work item, or fetch a single specific revision by revisionNumber',
       schema: GetWorkItemRevisionsSchema,
+      outputSchema: GetWorkItemRevisionsOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi(args.organizationId);
-        return await getWorkItemRevisions(connection, {
+        const result = await getWorkItemRevisions(connection, {
           workItemId: args.workItemId,
           projectId: ctx.resolveOptionalProjectId(args.projectId),
           revisionNumber: args.revisionNumber,
@@ -207,6 +261,16 @@ export const workItemsFeature: FeatureModule = {
           skip: args.skip,
           expand: args.expand,
         });
+        if (Array.isArray(result)) {
+          return jsonToolResult(
+            { revisions: result, count: result.length },
+            result,
+          );
+        }
+        return jsonToolResult(
+          { revision: result, revisions: [result], count: 1 },
+          result,
+        );
       },
     }),
     defineTool({
@@ -214,6 +278,7 @@ export const workItemsFeature: FeatureModule = {
       description:
         'Upload a file and attach it to a work item. The file is read from the local filesystem, uploaded to Azure DevOps, and linked to the specified work item.',
       schema: CreateWorkItemAttachmentSchema,
+      outputSchema: WorkItemOutputSchema,
       readOnly: false,
       destructive: false,
       idempotent: false,
@@ -231,6 +296,7 @@ export const workItemsFeature: FeatureModule = {
       description:
         'Download an attachment from Azure DevOps and save it to the local filesystem. The attachment ID can be obtained from the work item relations.',
       schema: GetWorkItemAttachmentSchema,
+      outputSchema: GetWorkItemAttachmentOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: true,
@@ -247,6 +313,7 @@ export const workItemsFeature: FeatureModule = {
       description:
         'Delete an attachment from a work item. The attachment ID can be obtained from the work item relations.',
       schema: DeleteWorkItemAttachmentSchema,
+      outputSchema: WorkItemOutputSchema,
       readOnly: false,
       destructive: true,
       idempotent: true,

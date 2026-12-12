@@ -3,12 +3,16 @@ import { describe, it } from 'node:test';
 import fc from 'fast-check';
 import {
   buildAdoResourceUri,
+  buildAdoWorkItemTypeResourceUri,
   getMimeType,
+  isAdoWorkItemTypeResourceUri,
   parseAdoResourceUri,
+  parseAdoWorkItemTypeResourceUri,
 } from './ado-resource-uri.ts';
 import type {
   AdoResourceRef,
   ParsedAdoResourceUri,
+  ParsedAdoWorkItemTypeResourceUri,
 } from './ado-resource-uri.ts';
 import { AzureDevOpsResourceNotFoundError } from '../errors/index.ts';
 
@@ -103,5 +107,48 @@ void describe('ado-resource-uri properties', () => {
       ),
       { numRuns: 100 },
     );
+  });
+
+  void it('round-trips buildAdoWorkItemTypeResourceUri and parseAdoWorkItemTypeResourceUri including spaces and special characters', () => {
+    const workItemTypeArb = fc
+      .stringMatching(/^[a-zA-Z0-9][a-zA-Z0-9._ /+-]{0,24}$/)
+      .filter((s) => s.trim().length > 0);
+    const workItemTypeUriArb: fc.Arbitrary<ParsedAdoWorkItemTypeResourceUri> =
+      fc.record({
+        organization: orgArb,
+        project: segmentArb,
+        workItemType: workItemTypeArb,
+      });
+
+    fc.assert(
+      fc.property(workItemTypeUriArb, (input) => {
+        const uri = buildAdoWorkItemTypeResourceUri(input);
+        assert.strictEqual(isAdoWorkItemTypeResourceUri(uri), true);
+        const reparsed = parseAdoWorkItemTypeResourceUri(uri);
+        assert.deepStrictEqual(reparsed, { ...input });
+        assert.strictEqual(buildAdoWorkItemTypeResourceUri(reparsed), uri);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  void it('rejects malformed or non-matching work item type resource URIs', () => {
+    for (const invalid of [
+      'not a uri',
+      'https://org/proj/work-item-types/Bug',
+      'ado://org/proj/work-item-types',
+      'ado://org/proj/work-item-types/Bug/extra',
+      'ado://org/proj/events/feed',
+      'ado://org/proj/work-item-types/%20%20',
+      'ado://%20/proj/work-item-types/Bug',
+      'ado://org/%20/work-item-types/Bug',
+      'ado://org/proj/work-item-types/%E0%A4%A',
+    ]) {
+      assert.strictEqual(isAdoWorkItemTypeResourceUri(invalid), false);
+      assert.throws(
+        () => parseAdoWorkItemTypeResourceUri(invalid),
+        AzureDevOpsResourceNotFoundError,
+      );
+    }
   });
 });

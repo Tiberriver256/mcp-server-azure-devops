@@ -6,7 +6,7 @@ import type {
 } from '../types/tool-definition.ts';
 import type { ToolResourceLink } from '../resources/tool-resource-links.ts';
 import type { ToolContext } from '../session/azure-devops-session.ts';
-import { toJsonSchema } from '../utils/to-json-schema.ts';
+import { toJsonSchema, toOutputJsonSchema } from '../utils/to-json-schema.ts';
 
 export type McpTextContentBlock = {
   type: 'text';
@@ -17,18 +17,25 @@ export type McpContentBlock = McpTextContentBlock | ToolResourceLink;
 
 export type McpToolResult = {
   content: McpTextContentBlock[];
+  structuredContent?: Record<string, unknown>;
   isError?: boolean;
 };
 
 export type McpCallToolResult = {
   content: McpContentBlock[];
+  structuredContent?: Record<string, unknown>;
   isError?: boolean;
 };
+
+export interface FormatToolResultOptions {
+  readonly includeStructuredContent?: boolean;
+}
 
 export interface RegisteredTool {
   readonly name: string;
   readonly description: string;
   readonly schema: z.ZodType;
+  readonly outputSchema?: z.ZodType;
   readonly readOnly: boolean;
   readonly annotations: ToolAnnotations;
   readonly execute: (
@@ -47,6 +54,7 @@ interface BaseToolSpec<TSchema extends z.ZodType> {
   name: string;
   description: string;
   schema: TSchema;
+  outputSchema?: z.ZodType;
   title?: string;
   openWorld?: boolean;
   handler: (ctx: ToolContext, input: z.infer<TSchema>) => Promise<unknown>;
@@ -100,6 +108,22 @@ export function formatToolTitle(name: string): string {
   return formatted || name;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeStructuredRecord(
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  const serialized = JSON.stringify(data);
+  const parsed: unknown =
+    typeof serialized === 'string' ? JSON.parse(serialized) : undefined;
+  if (!isPlainRecord(parsed)) {
+    throw new Error('MCP structuredContent must serialize to a JSON object');
+  }
+  return parsed;
+}
+
 function isTextContentBlock(item: unknown): item is McpTextContentBlock {
   return (
     typeof item === 'object' &&
@@ -112,7 +136,7 @@ function isTextContentBlock(item: unknown): item is McpTextContentBlock {
 }
 
 function isMcpToolResult(value: unknown): value is McpToolResult {
-  if (typeof value !== 'object' || value === null || !('content' in value)) {
+  if (!isPlainRecord(value) || !('content' in value)) {
     return false;
   }
   if (!Array.isArray(value.content) || value.content.length === 0) {
@@ -125,14 +149,47 @@ function isMcpToolResult(value: unknown): value is McpToolResult {
   ) {
     return false;
   }
+  if (
+    'structuredContent' in value &&
+    value.structuredContent !== undefined &&
+    !isPlainRecord(value.structuredContent)
+  ) {
+    return false;
+  }
   return value.content.every(isTextContentBlock);
+}
+
+/**
+ * Construct a spec-compliant MCP tool result carrying both an object-rooted
+ * `structuredContent` payload and a backwards-compatible pretty-printed JSON
+ * `content[0].text` block. Pass `textPayload` when `content[0].text` must
+ * preserve a legacy wire representation (such as a top-level JSON array)
+ * while `structuredContent` emits an object wrapper.
+ */
+export function jsonToolResult(
+  data: Record<string, unknown>,
+  textPayload?: unknown,
+): McpToolResult {
+  const structuredContent = normalizeStructuredRecord(data);
+  const textSource =
+    textPayload !== undefined ? textPayload : structuredContent;
+  const text = JSON.stringify(textSource, null, 2) ?? '';
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent,
+  };
 }
 
 /**
  * Format any handler return value into a spec-compliant MCP tool result.
  * Strings are returned verbatim; undefined becomes ''; objects/arrays are pretty-printed JSON.
+ * When `includeStructuredContent` is true and `value` is a plain object,
+ * `structuredContent` is populated with its JSON-normalized object payload.
  */
-export function formatToolResult(value: unknown): McpToolResult {
+export function formatToolResult(
+  value: unknown,
+  options?: FormatToolResultOptions,
+): McpToolResult {
   if (isMcpToolResult(value)) {
     return value;
   }
@@ -142,6 +199,19 @@ export function formatToolResult(value: unknown): McpToolResult {
       : typeof value === 'string'
         ? value
         : (JSON.stringify(value, null, 2) ?? '');
+  if (
+    options?.includeStructuredContent &&
+    isPlainRecord(value) &&
+    text.length > 0
+  ) {
+    const parsed: unknown = JSON.parse(text);
+    if (isPlainRecord(parsed)) {
+      return {
+        content: [{ type: 'text', text }],
+        structuredContent: parsed,
+      };
+    }
+  }
   return {
     content: [{ type: 'text', text }],
   };
@@ -149,8 +219,8 @@ export function formatToolResult(value: unknown): McpToolResult {
 
 /**
  * Declaratively define a single MCP tool binding metadata, Zod schema,
- * read-only classification, MCP ToolAnnotations, and typed handler in one place
- * so schemas, definitions, and dispatch can never drift.
+ * optional outputSchema, read-only classification, MCP ToolAnnotations,
+ * and typed handler in one place so schemas, definitions, and dispatch can never drift.
  *
  * Compile-time Poka-yoke: write tools (`readOnly: false`) MUST explicitly
  * specify `destructive` and `idempotent`; read-only tools (`readOnly: true`)
@@ -183,20 +253,27 @@ export function defineTool<TSchema extends z.ZodType>(
     name: spec.name,
     description: spec.description,
     schema: spec.schema,
+    ...(spec.outputSchema ? { outputSchema: spec.outputSchema } : {}),
     readOnly: spec.readOnly,
     annotations,
     async execute(ctx: ToolContext, rawArgs: unknown): Promise<McpToolResult> {
       const parsed = spec.schema.parse(rawArgs ?? {});
       const result = await spec.handler(ctx, parsed);
-      return formatToolResult(result);
+      return formatToolResult(result, {
+        includeStructuredContent: spec.outputSchema !== undefined,
+      });
     },
     toDefinition(): ToolDefinition {
       if (!cachedDefinition) {
+        const outputSchema = spec.outputSchema
+          ? toOutputJsonSchema(spec.outputSchema)
+          : undefined;
         cachedDefinition = {
           name: spec.name,
           title: annotations.title,
           description: spec.description,
           inputSchema: toJsonSchema(spec.schema),
+          ...(outputSchema ? { outputSchema } : {}),
           readOnly: spec.readOnly,
           annotations,
         };

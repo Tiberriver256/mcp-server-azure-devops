@@ -36,7 +36,7 @@ Additional verification scripts for broader changes:
 - [CONTRIBUTING.md](CONTRIBUTING.md): Project layout, `defineTool()` / `FeatureModule` contract, all npm scripts, and pull request workflow.
 - [docs/standards/technical-writing-standards.md](docs/standards/technical-writing-standards.md): All 100 documentation rules, ASD-STE100 prose rules, and Continuous Integration (CI) enforcement tiers.
 - [docs/testing/README.md](docs/testing/README.md): Test layers, naming conventions, property and differential suites, and `.env` setup.
-- [docs/tools/README.md](docs/tools/README.md): Master index of all 77 MCP tools across 13 toolsets.
+- [docs/tools/README.md](docs/tools/README.md): Master index of all 78 MCP tools across 13 toolsets.
 - [llms.txt](llms.txt): Complete repository documentation map in `llmstxt.org` format.
 
 ## Required Reference Triggers

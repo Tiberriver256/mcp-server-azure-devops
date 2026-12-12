@@ -1,0 +1,500 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { describe, it, mock } from 'node:test';
+import fc from 'fast-check';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
+import {
+  CallToolResultSchema,
+  ListToolsResultSchema,
+} from '@modelcontextprotocol/sdk/types.js';
+import type { WebApi } from 'azure-devops-node-api';
+import { AuthenticationMethod } from '../../shared/auth/index.ts';
+import { createAzureDevOpsSession } from '../../shared/session/azure-devops-session.ts';
+import {
+  formatToolSourceLabel,
+  wrapToolResultWithSpotlighting,
+} from '../../shared/security/spotlighting.ts';
+import { parseXmlFormLayout } from './form-layout.ts';
+import { workItemsFeature } from './index.ts';
+
+/**
+ * Independent XML tokenizer oracle used to differentially validate
+ * `parseXmlFormLayout` without sharing any scanning code with `form-layout.ts`.
+ */
+function oracleParseXmlForm(xmlForm: string): {
+  visibleFieldNames: string[];
+  hiddenControlFieldNames: string[];
+  hasXmlForm: boolean;
+} {
+  if (!xmlForm || xmlForm.trim().length === 0) {
+    return {
+      visibleFieldNames: [],
+      hiddenControlFieldNames: [],
+      hasXmlForm: false,
+    };
+  }
+
+  let cleaned = xmlForm;
+  while (cleaned.includes('<!--')) {
+    const next = cleaned.replace(/<!--[\s\S]*?-->/g, '');
+    if (next === cleaned) {
+      break;
+    }
+    cleaned = next;
+  }
+
+  const scan = (src: string) => {
+    const withoutCdata = src.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+    const tagRe =
+      /<(\/?)([A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?)((?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?)(\/?)>/g;
+    const attrRe = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+    const decode = (v: string) =>
+      v
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&amp;/g, '&');
+
+    const visible: string[] = [];
+    const visibleLower = new Set<string>();
+    const hiddenMap = new Map<string, string>();
+    const hiddenStack: string[] = [];
+
+    let m: RegExpExecArray | null;
+    while ((m = tagRe.exec(withoutCdata)) !== null) {
+      const isClose = m[1] === '/';
+      const fullName = m[2];
+      const attrBlob = m[3] ?? '';
+      const isSelfClose = m[4] === '/';
+      const localName = fullName.includes(':')
+        ? fullName.slice(fullName.indexOf(':') + 1).toLowerCase()
+        : fullName.toLowerCase();
+
+      if (isClose) {
+        if (
+          hiddenStack.length > 0 &&
+          hiddenStack[hiddenStack.length - 1] === localName
+        ) {
+          hiddenStack.pop();
+        }
+        continue;
+      }
+
+      const attrs = new Map<string, string>();
+      attrRe.lastIndex = 0;
+      let am: RegExpExecArray | null;
+      while ((am = attrRe.exec(attrBlob)) !== null) {
+        attrs.set(am[1].toLowerCase(), decode(am[2] ?? am[3] ?? ''));
+      }
+
+      const explicitHidden =
+        (attrs.get('visible') ?? '').trim().toLowerCase() === 'false';
+
+      if (localName === 'control') {
+        const fieldName = (attrs.get('fieldname') ?? '').trim();
+        if (fieldName.length > 0) {
+          const lower = fieldName.toLowerCase();
+          if (explicitHidden || hiddenStack.length > 0) {
+            if (!visibleLower.has(lower) && !hiddenMap.has(lower)) {
+              hiddenMap.set(lower, fieldName);
+            }
+          } else if (!visibleLower.has(lower)) {
+            visibleLower.add(lower);
+            hiddenMap.delete(lower);
+            visible.push(fieldName);
+          }
+        }
+      } else if (!isSelfClose && explicitHidden) {
+        hiddenStack.push(localName);
+      }
+    }
+
+    const hidden = [...hiddenMap.values()];
+    return {
+      visibleFieldNames: visible,
+      hiddenControlFieldNames: hidden,
+      hasXmlForm: visible.length > 0 || hidden.length > 0,
+    };
+  };
+
+  const webMatch =
+    /<(?:[A-Za-z_][\w.-]*:)?WebLayout\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?WebLayout>/i.exec(
+      cleaned,
+    );
+  if (webMatch) {
+    const webParsed = scan(webMatch[1]);
+    if (webParsed.hasXmlForm) {
+      return webParsed;
+    }
+  }
+  return scan(cleaned);
+}
+
+void describe('work-items differential tests: xmlForm oracle and AJV outputSchema validation', () => {
+  void it('matches independent XML token oracle across realistic and randomized xmlForm documents', () => {
+    const fieldNameArb = fc
+      .tuple(
+        fc.constantFrom('System', 'Microsoft.VSTS.Scheduling', 'Custom'),
+        fc.stringMatching(/^[A-Za-z][A-Za-z0-9]{1,10}$/),
+      )
+      .map(([ns, leaf]) => `${ns}.${leaf}`);
+
+    const xmlDocArb = fc
+      .record({
+        includeWebLayout: fc.boolean(),
+        webControls: fc.array(
+          fc.record({
+            fieldName: fieldNameArb,
+            visible: fc.constantFrom(undefined, 'true', 'false', 'False'),
+            singleQuote: fc.boolean(),
+            inHiddenGroup: fc.boolean(),
+          }),
+          { minLength: 0, maxLength: 10 },
+        ),
+        legacyControls: fc.array(
+          fc.record({
+            fieldName: fieldNameArb,
+            visible: fc.constantFrom(undefined, 'true', 'false'),
+          }),
+          { minLength: 0, maxLength: 8 },
+        ),
+      })
+      .map(({ includeWebLayout, webControls, legacyControls }) => {
+        const renderCtrl = (c: {
+          fieldName: string;
+          visible?: string;
+          singleQuote?: boolean;
+          inHiddenGroup?: boolean;
+        }) => {
+          const q = c.singleQuote ? "'" : '"';
+          const vis =
+            c.visible !== undefined ? ` Visible=${q}${c.visible}${q}` : '';
+          const tag = `<Control Type=${q}FieldControl${q} FieldName=${q}${c.fieldName}${q}${vis} />`;
+          return c.inHiddenGroup
+            ? `<Group Visible="false">${tag}</Group>`
+            : tag;
+        };
+        const webSection = includeWebLayout
+          ? `<WebLayout><Page Label="Details">${webControls.map(renderCtrl).join('')}</Page></WebLayout>`
+          : '';
+        const legacySection = `<Layout>${legacyControls.map(renderCtrl).join('')}</Layout>`;
+        return `<FORM><!-- comment --><Control Name="LinksOnly" />${webSection}${legacySection}</FORM>`;
+      });
+
+    fc.assert(
+      fc.property(xmlDocArb, (xml) => {
+        assert.deepStrictEqual(
+          parseXmlFormLayout(xml),
+          oracleParseXmlForm(xml),
+        );
+      }),
+      { numRuns: 150 },
+    );
+  });
+
+  void it('validates EVERY work-items tool structuredContent against its emitted JSON outputSchema via AjvJsonSchemaValidator', async () => {
+    assert.strictEqual(workItemsFeature.tools.length, 12);
+
+    const ajvValidator = new AjvJsonSchemaValidator();
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ado-wit-diff-'));
+    const uploadPath = path.join(tmpDir, 'sample.txt');
+    const downloadPath = path.join(tmpDir, 'downloaded.txt');
+    fs.writeFileSync(uploadPath, 'hello attachment', 'utf8');
+
+    try {
+      const sampleWorkItem = {
+        id: 101,
+        rev: 2,
+        url: 'https://dev.azure.com/org/DemoProject/_apis/wit/workItems/101',
+        fields: {
+          'System.TeamProject': 'DemoProject',
+          'System.WorkItemType': 'User Story',
+          'System.Title': 'Implement outputSchema',
+          'System.State': 'Active',
+          'WEF_123_Kanban.Column': 'Doing',
+        },
+        relations: [
+          {
+            rel: 'AttachedFile',
+            url: 'https://dev.azure.com/org/_apis/wit/attachments/att-uuid-1',
+            attributes: { name: 'sample.txt' },
+          },
+          {
+            rel: 'System.LinkTypes.Hierarchy-Forward',
+            url: 'https://dev.azure.com/org/_apis/wit/workItems/102',
+            attributes: { comment: 'child' },
+          },
+        ],
+      };
+
+      const sampleWorkItemType = {
+        name: 'User Story',
+        referenceName: 'Microsoft.VSTS.WorkItemTypes.UserStory',
+        description: 'Tracks user stories',
+        xmlForm:
+          '<FORM><Layout><Control FieldName="System.Title" /><Control FieldName="System.State" /><Control FieldName="Custom.Hidden" Visible="false" /></Layout></FORM>',
+        fieldInstances: [
+          {
+            referenceName: 'System.Title',
+            name: 'Title',
+            alwaysRequired: true,
+          },
+          {
+            referenceName: 'System.State',
+            name: 'State',
+            alwaysRequired: true,
+          },
+          {
+            referenceName: 'Custom.Hidden',
+            name: 'Hidden',
+            alwaysRequired: false,
+          },
+        ],
+      };
+
+      let useFallbackComment = false;
+
+      const mockWitApi = {
+        queryByWiql: mock.fn(() =>
+          Promise.resolve({ workItems: [{ id: 101 }] }),
+        ),
+        getWorkItems: mock.fn(() => Promise.resolve([sampleWorkItem])),
+        getWorkItem: mock.fn(() => Promise.resolve(sampleWorkItem)),
+        getWorkItemType: mock.fn(() => Promise.resolve(sampleWorkItemType)),
+        createWorkItem: mock.fn(() => Promise.resolve(sampleWorkItem)),
+        updateWorkItem: mock.fn(() => Promise.resolve(sampleWorkItem)),
+        getComments: mock.fn(() =>
+          Promise.resolve({
+            totalCount: 1,
+            count: 1,
+            comments: [
+              {
+                id: 1,
+                workItemId: 101,
+                version: 1,
+                text: 'Looks good',
+                createdDate: new Date('2026-12-12T10:00:00.000Z'),
+              },
+            ],
+            continuationToken: null,
+          }),
+        ),
+        vsoClient: {
+          beginGetLocation: mock.fn(() =>
+            Promise.resolve(
+              useFallbackComment ? undefined : { resourceVersion: 4 },
+            ),
+          ),
+          getVersioningData: mock.fn(() =>
+            Promise.resolve({
+              requestUrl:
+                'https://dev.azure.com/org/DemoProject/_apis/wit/workItems/101/comments',
+              apiVersion: '7.1-preview.4',
+            }),
+          ),
+        },
+        createRequestOptions: () => ({}),
+        rest: {
+          create: mock.fn(() =>
+            Promise.resolve({
+              statusCode: 200,
+              result: {
+                id: 2,
+                workItemId: 101,
+                version: 1,
+                text: 'Added comment',
+                createdDate: new Date('2026-12-12T10:05:00.000Z'),
+              },
+            }),
+          ),
+        },
+        getRevisions: mock.fn(() =>
+          Promise.resolve([
+            { ...sampleWorkItem, rev: 1 },
+            { ...sampleWorkItem, rev: 2 },
+          ]),
+        ),
+        getRevision: mock.fn(() =>
+          Promise.resolve({ ...sampleWorkItem, rev: 1 }),
+        ),
+        createAttachment: mock.fn(() =>
+          Promise.resolve({
+            id: 'att-uuid-1',
+            url: 'https://dev.azure.com/org/_apis/wit/attachments/att-uuid-1',
+          }),
+        ),
+        getAttachmentContent: mock.fn(() =>
+          Promise.resolve(Readable.from(['downloaded payload'])),
+        ),
+      };
+
+      const mockWebApi = {
+        serverUrl: 'https://dev.azure.com/org',
+        getWorkItemTrackingApi: mock.fn(() => Promise.resolve(mockWitApi)),
+      } as unknown as WebApi;
+
+      const ctx = createAzureDevOpsSession(
+        {
+          organizationUrl: 'https://dev.azure.com/org',
+          authMethod: AuthenticationMethod.PersonalAccessToken,
+          personalAccessToken: 'test-pat',
+          defaultProject: 'DemoProject',
+        },
+        { webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)) },
+      );
+
+      const invocations: Array<{
+        name: string;
+        args: Record<string, unknown>;
+        setup?: () => void;
+      }> = [
+        { name: 'list_work_items', args: { projectId: 'DemoProject' } },
+        { name: 'get_work_item', args: { workItemId: 101 } },
+        {
+          name: 'get_work_item_type',
+          args: { projectId: 'DemoProject', workItemType: 'User Story' },
+        },
+        {
+          name: 'create_work_item',
+          args: {
+            projectId: 'DemoProject',
+            workItemType: 'User Story',
+            title: 'New item',
+          },
+        },
+        {
+          name: 'update_work_item',
+          args: { workItemId: 101, state: 'Resolved' },
+        },
+        {
+          name: 'manage_work_item_link',
+          args: {
+            sourceWorkItemId: 101,
+            targetWorkItemId: 102,
+            operation: 'add',
+            relationType: 'System.LinkTypes.Hierarchy-Forward',
+          },
+        },
+        {
+          name: 'get_work_item_comments',
+          args: { workItemId: 101, projectId: 'DemoProject' },
+        },
+        {
+          name: 'add_work_item_comment',
+          args: {
+            workItemId: 101,
+            projectId: 'DemoProject',
+            text: 'Added comment',
+          },
+          setup: () => {
+            useFallbackComment = false;
+          },
+        },
+        {
+          name: 'add_work_item_comment',
+          args: {
+            workItemId: 101,
+            projectId: 'DemoProject',
+            text: 'Fallback comment',
+          },
+          setup: () => {
+            useFallbackComment = true;
+          },
+        },
+        {
+          name: 'get_work_item_revisions',
+          args: { workItemId: 101, projectId: 'DemoProject' },
+        },
+        {
+          name: 'get_work_item_revisions',
+          args: {
+            workItemId: 101,
+            projectId: 'DemoProject',
+            revisionNumber: 1,
+          },
+        },
+        {
+          name: 'create_work_item_attachment',
+          args: { workItemId: 101, filePath: uploadPath },
+        },
+        {
+          name: 'get_work_item_attachment',
+          args: { attachmentId: 'att-uuid-1', outputPath: downloadPath },
+        },
+        {
+          name: 'delete_work_item_attachment',
+          args: { workItemId: 101, attachmentId: 'att-uuid-1' },
+        },
+      ];
+
+      const toolByName = new Map(
+        workItemsFeature.tools.map((t) => [t.name, t]),
+      );
+      const testedToolNames = new Set<string>();
+
+      for (const invocation of invocations) {
+        invocation.setup?.();
+        const tool = toolByName.get(invocation.name);
+        assert.ok(tool, `Missing tool ${invocation.name}`);
+        testedToolNames.add(tool.name);
+
+        const def = tool.toDefinition();
+        assert.ok(
+          def.outputSchema,
+          `Tool ${tool.name} must declare outputSchema`,
+        );
+        assert.strictEqual(def.outputSchema.type, 'object');
+
+        // Verify definition passes MCP ListToolsResultSchema
+        ListToolsResultSchema.parse({
+          tools: [
+            {
+              name: def.name,
+              title: def.title,
+              description: def.description,
+              inputSchema: def.inputSchema,
+              outputSchema: def.outputSchema,
+              annotations: def.annotations,
+            },
+          ],
+        });
+
+        const rawResult = await tool.execute(ctx, invocation.args);
+        assert.ok(
+          rawResult.structuredContent,
+          `Tool ${tool.name} must emit structuredContent`,
+        );
+
+        // Validate structuredContent against emitted JSON outputSchema via AJV
+        const validate = ajvValidator.getValidator(def.outputSchema);
+        const validation = validate(rawResult.structuredContent);
+        assert.strictEqual(
+          validation.valid,
+          true,
+          `AJV validation failed for ${tool.name}: ${validation.errorMessage ?? 'unknown error'}`,
+        );
+
+        // Validate spotlighted result still matches CallToolResultSchema and preserves structuredContent
+        const spotlighted = wrapToolResultWithSpotlighting(
+          rawResult,
+          formatToolSourceLabel(tool.name),
+        );
+        CallToolResultSchema.parse(spotlighted);
+        assert.deepStrictEqual(
+          spotlighted.structuredContent,
+          rawResult.structuredContent,
+        );
+      }
+
+      // Ensure ALL 12 work-items tools were exercised
+      assert.strictEqual(testedToolNames.size, workItemsFeature.tools.length);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

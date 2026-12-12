@@ -102,6 +102,9 @@ export function spotlightContent(content: string, source: string): string {
  * Wrap every `{ type: 'text', text }` block in an `McpToolResult` with
  * spotlighting without mutating the input object.
  *
+ * Non-text content blocks (such as `resource_link`) and `structuredContent`
+ * (raw JSON object per MCP 2025-06-18) are preserved untouched.
+ *
  * Protected by a private Symbol marker so repeated calls on an already-wrapped
  * result are a strict no-op (zero double-wrapping).
  */
