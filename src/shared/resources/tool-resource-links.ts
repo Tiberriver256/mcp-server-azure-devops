@@ -24,6 +24,7 @@ export interface DeriveToolResourceLinksInput {
   readonly toolName: string;
   readonly rawArgs: unknown;
   readonly resultText: string;
+  readonly structuredContent?: Record<string, unknown>;
   readonly organization?: string;
   readonly defaultProject?: string;
   readonly eventsEnabled?: boolean;
@@ -199,6 +200,7 @@ function resolveFileRef(args: Record<string, unknown>): AdoResourceRef {
 function deriveFileContentLinks(
   args: Record<string, unknown>,
   resultText: string,
+  structuredContent: Record<string, unknown> | undefined,
   organization: string | undefined,
   defaultProject: string | undefined,
 ): ToolResourceLink[] {
@@ -212,7 +214,7 @@ function deriveFileContentLinks(
   const rawPath = asNonEmptyString(args.path);
   const path = normalizePath(rawPath);
   const ref = resolveFileRef(args);
-  const resultJson = parseResultJson(resultText);
+  const resultJson = structuredContent ?? parseResultJson(resultText);
   const isDirectory = resultJson?.isDirectory === true;
   const mimeType = isDirectory ? 'application/json' : getMimeType(path);
   return [
@@ -256,11 +258,12 @@ function deriveWikiPageLinks(
 function derivePullRequestLinks(
   args: Record<string, unknown>,
   resultText: string,
+  structuredContent: Record<string, unknown> | undefined,
   organization: string | undefined,
   defaultProject: string | undefined,
   eventsEnabled: boolean,
 ): ToolResourceLink[] {
-  const resultJson = parseResultJson(resultText);
+  const resultJson = structuredContent ?? parseResultJson(resultText);
   const repoObj = isRecord(resultJson?.repository)
     ? resultJson.repository
     : undefined;
@@ -321,6 +324,7 @@ function derivePullRequestLinks(
 function deriveWorkItemLinks(
   args: Record<string, unknown>,
   resultText: string,
+  structuredContent: Record<string, unknown> | undefined,
   organization: string | undefined,
   defaultProject: string | undefined,
   eventsEnabled: boolean,
@@ -328,7 +332,7 @@ function deriveWorkItemLinks(
   if (!eventsEnabled) {
     return [];
   }
-  const resultJson = parseResultJson(resultText);
+  const resultJson = structuredContent ?? parseResultJson(resultText);
   const fieldsObj = isRecord(resultJson?.fields)
     ? resultJson.fields
     : undefined;
@@ -359,6 +363,7 @@ function deriveWorkItemLinks(
 function derivePipelineRunLinks(
   args: Record<string, unknown>,
   resultText: string,
+  structuredContent: Record<string, unknown> | undefined,
   organization: string | undefined,
   defaultProject: string | undefined,
   eventsEnabled: boolean,
@@ -366,7 +371,7 @@ function derivePipelineRunLinks(
   if (!eventsEnabled) {
     return [];
   }
-  const resultJson = parseResultJson(resultText);
+  const resultJson = structuredContent ?? parseResultJson(resultText);
   const project = resolveProject(args.projectId, defaultProject);
   const runId =
     asPositiveSafeInt(resultJson?.id) ?? asPositiveSafeInt(args.runId);
@@ -403,6 +408,7 @@ export function deriveToolResourceLinks(
       return deriveFileContentLinks(
         args,
         input.resultText,
+        input.structuredContent,
         input.organization,
         input.defaultProject,
       );
@@ -416,6 +422,7 @@ export function deriveToolResourceLinks(
       return derivePullRequestLinks(
         args,
         input.resultText,
+        input.structuredContent,
         input.organization,
         input.defaultProject,
         eventsEnabled,
@@ -424,6 +431,7 @@ export function deriveToolResourceLinks(
       return deriveWorkItemLinks(
         args,
         input.resultText,
+        input.structuredContent,
         input.organization,
         input.defaultProject,
         eventsEnabled,
@@ -432,6 +440,7 @@ export function deriveToolResourceLinks(
       return derivePipelineRunLinks(
         args,
         input.resultText,
+        input.structuredContent,
         input.organization,
         input.defaultProject,
         eventsEnabled,

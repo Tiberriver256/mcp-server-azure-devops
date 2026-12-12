@@ -195,7 +195,8 @@ export function readBoundedBody(
       }
       settled = true;
       cleanup();
-      const rawBody = Buffer.concat(chunks, totalBytes);
+      const rawBody =
+        chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalBytes);
       resolve({
         ok: true,
         rawBody,
@@ -356,17 +357,21 @@ export class SlidingWindowRateLimiter {
       };
     }
 
-    if (!this.buckets.has(key)) {
+    if (!existing) {
       this.evictIfFull(cutoff);
     }
 
-    const updated = [...active, now];
-    this.buckets.delete(key);
-    this.buckets.set(key, updated);
+    active.push(now);
+    if (this.buckets.size > 1) {
+      this.buckets.delete(key);
+      this.buckets.set(key, active);
+    } else if (!existing || active !== existing) {
+      this.buckets.set(key, active);
+    }
 
     return {
       allowed: true,
-      remaining: this.limit - updated.length,
+      remaining: this.limit - active.length,
       retryAfterSeconds: 0,
     };
   }
@@ -381,18 +386,22 @@ export class SlidingWindowRateLimiter {
     const existing = this.buckets.get(key);
     const active = existing ? this.pruneTimestamps(existing, cutoff) : [];
 
-    if (!this.buckets.has(key)) {
+    if (!existing) {
       this.evictIfFull(cutoff);
     }
 
-    const appended = [...active, now];
+    active.push(now);
     const bounded =
-      appended.length > this.limit
-        ? appended.slice(appended.length - this.limit)
-        : appended;
+      active.length > this.limit
+        ? active.slice(active.length - this.limit)
+        : active;
 
-    this.buckets.delete(key);
-    this.buckets.set(key, bounded);
+    if (this.buckets.size > 1) {
+      this.buckets.delete(key);
+      this.buckets.set(key, bounded);
+    } else if (!existing || bounded !== existing) {
+      this.buckets.set(key, bounded);
+    }
 
     if (bounded.length >= this.limit) {
       return {

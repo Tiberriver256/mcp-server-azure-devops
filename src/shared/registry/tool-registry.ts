@@ -112,16 +112,72 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const OMIT_JSON_VALUE = Symbol('ado.omitJsonValue');
+
+function hasToJsonMethod(value: object): value is { toJSON(): unknown } {
+  return 'toJSON' in value && typeof value.toJSON === 'function';
+}
+
+function normalizeJsonValue(value: unknown): unknown {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value === 'string' || typeof value === 'boolean') {
+    return value;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === 'bigint') {
+    throw new TypeError('Do not know how to serialize a BigInt');
+  }
+  if (typeof value !== 'object') {
+    return OMIT_JSON_VALUE;
+  }
+
+  if (hasToJsonMethod(value)) {
+    return normalizeJsonValue(value.toJSON());
+  }
+
+  if (Array.isArray(value)) {
+    const out = new Array<unknown>(value.length);
+    for (let i = 0; i < value.length; i += 1) {
+      const normalized = normalizeJsonValue(value[i]);
+      out[i] = normalized === OMIT_JSON_VALUE ? null : normalized;
+    }
+    return out;
+  }
+
+  const out: Record<string, unknown> = {};
+  const entries: Array<[string, unknown]> = Object.entries(value);
+  for (let i = 0; i < entries.length; i += 1) {
+    const [key, propValue] = entries[i];
+    const normalized = normalizeJsonValue(propValue);
+    if (normalized === OMIT_JSON_VALUE) {
+      continue;
+    }
+    if (key === '__proto__') {
+      Object.defineProperty(out, key, {
+        value: normalized,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      out[key] = normalized;
+    }
+  }
+  return out;
+}
+
 function normalizeStructuredRecord(
   data: Record<string, unknown>,
 ): Record<string, unknown> {
-  const serialized = JSON.stringify(data);
-  const parsed: unknown =
-    typeof serialized === 'string' ? JSON.parse(serialized) : undefined;
-  if (!isPlainRecord(parsed)) {
+  const normalized = normalizeJsonValue(data);
+  if (!isPlainRecord(normalized)) {
     throw new Error('MCP structuredContent must serialize to a JSON object');
   }
-  return parsed;
+  return normalized;
 }
 
 function isTextContentBlock(item: unknown): item is McpTextContentBlock {
@@ -220,11 +276,11 @@ export function formatToolResult(
     isPlainRecord(value) &&
     text.length > 0
   ) {
-    const parsed: unknown = JSON.parse(text);
-    if (isPlainRecord(parsed)) {
+    const normalized = normalizeJsonValue(value);
+    if (isPlainRecord(normalized)) {
       return {
         content: [{ type: 'text', text }],
-        structuredContent: parsed,
+        structuredContent: normalized,
       };
     }
   }
