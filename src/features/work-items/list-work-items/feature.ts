@@ -2,6 +2,7 @@ import type { WebApi } from 'azure-devops-node-api';
 import type { TeamContext } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
 import type {
   WorkItem,
+  WorkItemQueryResult,
   WorkItemReference,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
@@ -27,6 +28,29 @@ function constructDefaultWiql(projectId: string): string {
 }
 
 /**
+ * Collects the work items a query returned, in result order.
+ * Link queries (tree and one-hop, `FROM WorkItemLinks`) return `workItemRelations`
+ * instead of `workItems`; each linked work item is a relation `target`.
+ */
+function getQueryWorkItemRefs(
+  queryResult: WorkItemQueryResult | undefined,
+): WorkItemReference[] {
+  if (queryResult?.workItems?.length) {
+    return queryResult.workItems;
+  }
+  const seenIds = new Set<number>();
+  const refs: WorkItemReference[] = [];
+  for (const relation of queryResult?.workItemRelations ?? []) {
+    const target = relation.target;
+    if (target?.id !== undefined && !seenIds.has(target.id)) {
+      seenIds.add(target.id);
+      refs.push(target);
+    }
+  }
+  return refs;
+}
+
+/**
  * List work items in a project
  *
  * @param connection The Azure DevOps WebApi connection
@@ -49,7 +73,7 @@ export async function listWorkItems(
         team: teamId,
       };
       const queryResult = await witApi.queryById(queryId, teamContext);
-      workItemRefs = queryResult?.workItems || [];
+      workItemRefs = getQueryWorkItemRefs(queryResult);
     } else {
       const query = wiql || constructDefaultWiql(projectId);
       const teamContext: TeamContext = {
@@ -57,7 +81,7 @@ export async function listWorkItems(
         team: teamId,
       };
       const queryResult = await witApi.queryByWiql({ query }, teamContext);
-      workItemRefs = queryResult?.workItems || [];
+      workItemRefs = getQueryWorkItemRefs(queryResult);
     }
 
     // Apply pagination in memory

@@ -102,6 +102,54 @@ void describe('listWorkItems unit', () => {
     assert.strictEqual(result[449].id, 450);
   });
 
+  void test('returns the work items of a link query from workItemRelations', async () => {
+    // Tree and one-hop queries return workItemRelations, not workItems
+    const getWorkItems = mock.fn((ids: number[]) =>
+      Promise.resolve(ids.map((id) => ({ id, fields: {} }))),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryById: mock.fn(() =>
+            Promise.resolve({
+              queryResultType: 2,
+              workItemRelations: [
+                { target: { id: 10 } },
+                {
+                  rel: 'System.LinkTypes.Hierarchy-Forward',
+                  source: { id: 10 },
+                  target: { id: 11 },
+                },
+                {
+                  rel: 'System.LinkTypes.Related',
+                  source: { id: 12 },
+                  target: { id: 11 },
+                },
+                { target: { id: 12 } },
+              ],
+            }),
+          ),
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const result = await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      queryId: '00000000-0000-0000-0000-000000000001',
+    });
+
+    assert.strictEqual(getWorkItems.mock.callCount(), 1);
+    assert.deepStrictEqual(
+      getWorkItems.mock.calls[0]?.arguments[0],
+      [10, 11, 12],
+    );
+    assert.deepStrictEqual(
+      result.map((wi) => wi.id),
+      [10, 11, 12],
+    );
+  });
+
   void test('merges and deduplicates requested fields with default fields', async () => {
     const getWorkItems = mock.fn((..._args: unknown[]) =>
       Promise.resolve([{ id: 1, fields: { 'System.Title': 'Item 1' } }]),
