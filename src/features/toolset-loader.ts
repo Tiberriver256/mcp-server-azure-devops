@@ -53,6 +53,12 @@ export const KNOWN_TOOLS_BY_TOOLSET: Readonly<
     'create_work_item_attachment',
     'get_work_item_attachment',
     'delete_work_item_attachment',
+    'get_work_items_batch',
+    'list_work_items_for_artifact',
+    'get_saved_query',
+    'update_work_items_batch',
+    'update_work_item_comment',
+    'link_work_item_to_pr',
   ],
   search: ['search_code', 'search_wiki', 'search_work_items'],
   'pull-requests': [

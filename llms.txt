@@ -13,7 +13,7 @@
 
 ## Tool Reference and Resources
 
-- [docs/tools/README.md](docs/tools/README.md): Master catalog of all 92 tools across 13 toolsets with read-only and write classifications.
+- [docs/tools/README.md](docs/tools/README.md): Master catalog of all 98 tools across 13 toolsets with read-only and write classifications.
 - [docs/tools/core-navigation.md](docs/tools/core-navigation.md): Multi-tool navigation workflows across organizations, projects, repositories, and pull requests.
 - [docs/tools/resources.md](docs/tools/resources.md): Reference for all ten `ado://` resource URI templates, workflow prompts, argument completions, subscriptions, and SEP-3415 event feeds.
 - [docs/tools/analytics.md](docs/tools/analytics.md): Reference for Open Data Protocol (OData) analytics queries, schemas, presets, and the seven `[BLOCKED]` guardrails.
@@ -28,7 +28,7 @@
 - [docs/tools/user-tools.md](docs/tools/user-tools.md): Reference for retrieving the authenticated Azure DevOps user profile.
 - [docs/tools/wiki.md](docs/tools/wiki.md): Reference for listing, creating, reading, and updating project and code wikis.
 - [docs/tools/work.md](docs/tools/work.md): Reference for team settings, sprint iterations, and iteration work item lists.
-- [docs/tools/work-items.md](docs/tools/work-items.md): Reference for querying, creating, updating, linking, commenting on, and attaching files to work items.
+- [docs/tools/work-items.md](docs/tools/work-items.md): Reference for querying, batch reading, creating, updating, linking, commenting on, and attaching files to work items.
 
 ## Contributor, Testing, and Release Guides
 

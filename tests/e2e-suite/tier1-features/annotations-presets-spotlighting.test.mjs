@@ -191,6 +191,44 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
       assert.equal(annotations.openWorldHint, true, `${name}.openWorldHint`);
     }
 
+    const closedWorldReadOnlyTools = [
+      'get_work_items_batch',
+      'list_work_items_for_artifact',
+      'get_saved_query',
+    ];
+    for (const name of closedWorldReadOnlyTools) {
+      const { annotations } = requireTool(tools, name);
+      assert.equal(annotations.readOnlyHint, true, `${name}.readOnlyHint`);
+      assert.equal(
+        annotations.destructiveHint,
+        false,
+        `${name}.destructiveHint`,
+      );
+      assert.equal(annotations.idempotentHint, true, `${name}.idempotentHint`);
+      assert.equal(annotations.openWorldHint, false, `${name}.openWorldHint`);
+    }
+
+    const closedWorldWriteTools = [
+      ['update_work_items_batch', false],
+      ['update_work_item_comment', true],
+      ['link_work_item_to_pr', true],
+    ];
+    for (const [name, idempotent] of closedWorldWriteTools) {
+      const { annotations } = requireTool(tools, name);
+      assert.equal(annotations.readOnlyHint, false, `${name}.readOnlyHint`);
+      assert.equal(
+        annotations.destructiveHint,
+        false,
+        `${name}.destructiveHint`,
+      );
+      assert.equal(
+        annotations.idempotentHint,
+        idempotent,
+        `${name}.idempotentHint`,
+      );
+      assert.equal(annotations.openWorldHint, false, `${name}.openWorldHint`);
+    }
+
     const destructiveWriteTools = [
       'create_commit',
       'update_work_item',

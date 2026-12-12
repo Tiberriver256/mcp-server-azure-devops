@@ -44,7 +44,7 @@ export interface ResolvedPatScope {
 
 /**
  * Canonical Azure DevOps PAT scope areas in documentation display order.
- * Verified against all 92 tool handlers and official Microsoft Learn REST API
+ * Verified against all 98 tool handlers and official Microsoft Learn REST API
  * OAuth/PAT scope documentation. Kept in parity with `docs/authentication.md`
  * via `tests/docs/docs-integrity.spec.ts`.
  */
@@ -125,7 +125,10 @@ export const TOOLSET_PAT_SCOPES: Readonly<
     { area: 'work-items', needsWrite: false },
   ],
   repositories: [{ area: 'code', needsWrite: true }],
-  'work-items': [{ area: 'work-items', needsWrite: true }],
+  'work-items': [
+    { area: 'work-items', needsWrite: true },
+    { area: 'code', needsWrite: false },
+  ],
   search: [
     { area: 'code', needsWrite: false },
     { area: 'work-items', needsWrite: false },

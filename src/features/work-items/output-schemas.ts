@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * Typed MCP 2025-06-18 `outputSchema` definitions (object-rooted Draft-07 JSON Schema)
- * for all 13 tools in the `work-items` toolset.
+ * for all 19 tools in the `work-items` toolset.
  */
 
 export const WorkItemRelationOutputSchema = z.looseObject({
@@ -137,4 +137,85 @@ export const GetWorkItemAttachmentOutputSchema = z.object({
   filePath: z.string(),
   fileName: z.string(),
   size: z.number().int().nonnegative(),
+});
+
+export const GetWorkItemsBatchOutputSchema = z.object({
+  items: z.array(WorkItemOutputSchema),
+  count: z.number().int().nonnegative(),
+  requestedCount: z.number().int().positive(),
+  missingIds: z.array(z.number().int().positive()),
+});
+
+export const ArtifactWorkItemsOutputSchema = z.object({
+  artifactUri: z.string(),
+  workItemIds: z.array(z.number().int().positive()),
+  count: z.number().int().nonnegative(),
+});
+
+export const ListWorkItemsForArtifactOutputSchema = z.object({
+  artifacts: z.array(ArtifactWorkItemsOutputSchema),
+  workItemIds: z.array(z.number().int().positive()),
+  count: z.number().int().nonnegative(),
+  items: z.array(WorkItemOutputSchema).optional(),
+});
+
+export const SavedQueryItemOutputSchema = z.looseObject({
+  id: z.string().optional(),
+  name: z.string().optional(),
+  path: z.string().optional(),
+  isFolder: z.boolean(),
+  isPublic: z.boolean().optional(),
+  isInvalidSyntax: z.boolean().optional(),
+  hasChildren: z.boolean().optional(),
+  queryType: z.string().optional(),
+  wiql: z.string().optional(),
+  columns: z.array(z.string()).optional(),
+  sortColumns: z
+    .array(z.object({ field: z.string(), descending: z.boolean() }))
+    .optional(),
+  createdDate: z.string().optional(),
+  lastModifiedDate: z.string().optional(),
+  children: z.array(z.record(z.string(), z.unknown())).optional(),
+});
+
+export const SavedQueryExecutionOutputSchema = z.object({
+  source: z.enum(['wiql', 'queryId']),
+  top: z.number().int().positive(),
+  count: z.number().int().nonnegative(),
+  items: z.array(WorkItemOutputSchema),
+});
+
+export const GetSavedQueryOutputSchema = z.object({
+  mode: z.enum(['query', 'root-folders']),
+  count: z.number().int().nonnegative(),
+  query: SavedQueryItemOutputSchema.optional(),
+  queries: z.array(SavedQueryItemOutputSchema).optional(),
+  execution: SavedQueryExecutionOutputSchema.optional(),
+});
+
+export const BatchUpdateItemResultOutputSchema = z.object({
+  workItemId: z.number().int().positive(),
+  status: z.enum(['succeeded', 'failed', 'skipped']),
+  workItem: WorkItemOutputSchema.optional(),
+  error: z.string().optional(),
+  reason: z.string().optional(),
+});
+
+export const UpdateWorkItemsBatchOutputSchema = z.object({
+  total: z.number().int().nonnegative(),
+  succeededCount: z.number().int().nonnegative(),
+  failedCount: z.number().int().nonnegative(),
+  skippedCount: z.number().int().nonnegative(),
+  results: z.array(BatchUpdateItemResultOutputSchema),
+});
+
+export const UpdateWorkItemCommentOutputSchema = WorkItemCommentOutputSchema;
+
+export const LinkWorkItemToPullRequestOutputSchema = z.object({
+  workItemId: z.number().int().positive(),
+  action: z.enum(['add', 'remove']),
+  artifactUri: z.string(),
+  changed: z.boolean(),
+  outcome: z.enum(['linked', 'already-linked', 'unlinked', 'not-linked']),
+  workItem: WorkItemOutputSchema.optional(),
 });

@@ -198,7 +198,7 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
   });
 
   void it('validates EVERY work-items tool structuredContent against its emitted JSON outputSchema via AjvJsonSchemaValidator', async () => {
-    assert.strictEqual(workItemsFeature.tools.length, 13);
+    assert.strictEqual(workItemsFeature.tools.length, 19);
 
     const ajvValidator = new AjvJsonSchemaValidator();
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ado-wit-diff-'));
@@ -258,6 +258,25 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
       };
 
       let useFallbackComment = false;
+      let savedQueryHasWiql = true;
+
+      const prUri =
+        'vstfs:///Git/PullRequestId/11111111-2222-3333-4444-555555555555%2Faaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee%2F42';
+      const sampleSavedQuery = {
+        id: '22222222-3333-4444-5555-666666666666',
+        name: 'Active Bugs',
+        path: 'Shared Queries/Active Bugs',
+        isFolder: false,
+        isPublic: true,
+        queryType: 1,
+        wiql: "SELECT [System.Id] FROM WorkItems WHERE [System.State] = 'Active'",
+        columns: [{ referenceName: 'System.Title' }],
+        sortColumns: [
+          { descending: false, field: { referenceName: 'System.Id' } },
+        ],
+        createdDate: new Date('2026-12-01T00:00:00.000Z'),
+        lastModifiedDate: new Date('2026-12-02T00:00:00.000Z'),
+      };
 
       const mockWitApi = {
         queryByWiql: mock.fn(() =>
@@ -276,7 +295,32 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
             },
           ]),
         ),
+        queryById: mock.fn(() => Promise.resolve({ workItems: [{ id: 101 }] })),
         getWorkItems: mock.fn(() => Promise.resolve([sampleWorkItem])),
+        getWorkItemsBatch: mock.fn(() => Promise.resolve([sampleWorkItem])),
+        queryWorkItemsForArtifactUris: mock.fn(() =>
+          Promise.resolve({
+            artifactUrisQueryResult: { [prUri]: [{ id: 101 }] },
+          }),
+        ),
+        getQuery: mock.fn(() =>
+          Promise.resolve(
+            savedQueryHasWiql
+              ? sampleSavedQuery
+              : { ...sampleSavedQuery, wiql: undefined },
+          ),
+        ),
+        getQueries: mock.fn(() =>
+          Promise.resolve([
+            {
+              id: '33333333-4444-5555-6666-777777777777',
+              name: 'Shared Queries',
+              path: 'Shared Queries',
+              isFolder: true,
+              hasChildren: true,
+            },
+          ]),
+        ),
         getWorkItem: mock.fn(() => Promise.resolve(sampleWorkItem)),
         getWorkItemType: mock.fn(() => Promise.resolve(sampleWorkItemType)),
         createWorkItem: mock.fn(() => Promise.resolve(sampleWorkItem)),
@@ -313,6 +357,19 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
         },
         createRequestOptions: () => ({}),
         rest: {
+          update: mock.fn(() =>
+            Promise.resolve({
+              statusCode: 200,
+              result: {
+                id: 2,
+                workItemId: 101,
+                version: 2,
+                text: 'Edited comment',
+                createdDate: new Date('2026-12-12T10:05:00.000Z'),
+                modifiedDate: new Date('2026-12-12T10:10:00.000Z'),
+              },
+            }),
+          ),
           create: mock.fn(() =>
             Promise.resolve({
               statusCode: 200,
@@ -349,6 +406,16 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
       const mockWebApi = {
         serverUrl: 'https://dev.azure.com/org',
         getWorkItemTrackingApi: mock.fn(() => Promise.resolve(mockWitApi)),
+        getGitApi: mock.fn(() =>
+          Promise.resolve({
+            getRepository: mock.fn(() =>
+              Promise.resolve({
+                id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+                project: { id: '11111111-2222-3333-4444-555555555555' },
+              }),
+            ),
+          }),
+        ),
       } as unknown as WebApi;
 
       const ctx = createAzureDevOpsSession(
@@ -451,6 +518,99 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
           name: 'delete_work_item_attachment',
           args: { workItemId: 101, attachmentId: 'att-uuid-1' },
         },
+        {
+          name: 'get_work_items_batch',
+          args: { ids: [101, 999], projectId: 'DemoProject' },
+        },
+        {
+          name: 'list_work_items_for_artifact',
+          args: { artifactUris: [prUri] },
+        },
+        {
+          name: 'list_work_items_for_artifact',
+          args: {
+            gitArtifacts: [
+              {
+                kind: 'pullRequest',
+                repositoryId: 'MyRepo',
+                pullRequestId: 42,
+              },
+            ],
+            projectId: 'DemoProject',
+            includeWorkItemDetails: true,
+          },
+        },
+        {
+          name: 'get_saved_query',
+          args: {
+            projectId: 'DemoProject',
+            query: 'Shared Queries/Active Bugs',
+          },
+        },
+        { name: 'get_saved_query', args: { projectId: 'DemoProject' } },
+        {
+          name: 'get_saved_query',
+          args: {
+            projectId: 'DemoProject',
+            query: 'Shared Queries/Active Bugs',
+            execute: true,
+          },
+          setup: () => {
+            savedQueryHasWiql = true;
+          },
+        },
+        {
+          name: 'get_saved_query',
+          args: {
+            projectId: 'DemoProject',
+            query: 'Shared Queries/Active Bugs',
+            execute: true,
+          },
+          setup: () => {
+            savedQueryHasWiql = false;
+          },
+        },
+        {
+          name: 'update_work_items_batch',
+          args: {
+            items: [
+              { workItemId: 101, state: 'Resolved' },
+              { workItemId: 102, title: 'Renamed' },
+            ],
+          },
+        },
+        {
+          name: 'update_work_item_comment',
+          args: {
+            workItemId: 101,
+            commentId: 2,
+            projectId: 'DemoProject',
+            text: 'Edited comment',
+            format: 'markdown',
+          },
+          setup: () => {
+            useFallbackComment = false;
+          },
+        },
+        {
+          name: 'link_work_item_to_pr',
+          args: {
+            workItemId: 101,
+            pullRequestId: 42,
+            repositoryId: 'MyRepo',
+            projectId: 'DemoProject',
+          },
+        },
+        {
+          name: 'link_work_item_to_pr',
+          args: {
+            workItemId: 101,
+            pullRequestId: 42,
+            repositoryId: 'MyRepo',
+            projectId: 'DemoProject',
+            action: 'remove',
+          },
+        },
       ];
 
       const toolByName = new Map(
@@ -512,7 +672,7 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
         );
       }
 
-      // Ensure ALL 13 work-items tools were exercised
+      // Ensure ALL 19 work-items tools were exercised
       assert.strictEqual(testedToolNames.size, workItemsFeature.tools.length);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

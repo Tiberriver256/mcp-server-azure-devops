@@ -59,6 +59,8 @@ Ready-to-copy `.env` templates for all four methods live in [Environment Example
 
 The `work` toolset needs **Work Items (Read & Write)** for `reorder_backlog_work_items`, `update_team_capacity`, `create_iteration`, and `assign_iteration`. It adds **Identity (Read)** only when write tools are enabled, because `update_team_capacity` resolves an email or display name in `teamMemberId`. Read-only mode needs only **Work Items (Read)**.
 
+The `work-items` toolset also needs **Code (Read)** for `list_work_items_for_artifact` and `link_work_item_to_pr`. Both tools resolve repository names to project and repository Globally Unique Identifiers (GUIDs) through the Git API. Pass `projectGuid` and `repositoryGuid` to `link_work_item_to_pr` to skip that lookup.
+
 Select **Show all scopes** at the bottom of the Azure DevOps PAT form to reveal **Identity (Read)**, **User Profile (Read)**, **Wiki**, and **Analytics (Read)**.
 
 ### Configure PAT Authentication

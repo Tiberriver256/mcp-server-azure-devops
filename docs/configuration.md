@@ -154,7 +154,7 @@ The server evaluates tool filters at startup in four sequential stages:
 | `organizations` | None | 1 |
 | `projects` | None | 4 |
 | `repositories` | `repos` | 11 |
-| `work-items` | `work_items`, `workitems` | 13 |
+| `work-items` | `work_items`, `workitems` | 19 |
 | `search` | None | 3 |
 | `pull-requests` | `pull_requests`, `pullrequests`, `prs` | 13 |
 | `pipelines` | None | 12 |
@@ -206,7 +206,7 @@ Tools that declare an MCP 2025-06-18 `outputSchema` also emit a raw JSON object 
 
 | Product | Recommended `AZURE_DEVOPS_API_VERSION` | Max Preview Version | Analytics Open Data Protocol (OData) Versions | Key Notes |
 | --- | --- | --- | --- | --- |
-| Azure DevOps Services (Cloud) | `7.1` (default) | `7.2-preview` | `v1.0`, `v2.0`, `v3.0-preview`, `v4.0-preview` | Supports all 92 tools |
+| Azure DevOps Services (Cloud) | `7.1` (default) | `7.2-preview` | `v1.0`, `v2.0`, `v3.0-preview`, `v4.0-preview` | Supports all 98 tools |
 | Azure DevOps Server 2022 | `7.0` | `7.0-preview` | `v1.0`, `v2.0`, `v3.0-preview`, `v4.0-preview` | Cloud-only tools (`get_me`, `list_organizations`) are unavailable |
 | Azure DevOps Server 2020 | `6.0` | `6.0-preview` | `v1.0`, `v2.0`, `v3.0-preview` | `pipelines`, `search`, `build/stages`, and `wiki/pagesbatch` use `6.0-preview.1` |
 | Azure DevOps Server 2019 | `5.0` | `5.0-preview` | `v1.0`, `v2.0`, `v3.0-preview` (requires Analytics extension) | `pipelines`, `build/stages`, `wiki/pagesbatch`, and `testplan` APIs are absent on Server 2019 Release to Manufacturing (RTM) |
