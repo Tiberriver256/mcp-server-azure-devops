@@ -68,6 +68,65 @@ export const ListWorkItemsSchema = z.object({
 });
 
 /**
+ * Schema for listing work items assigned to, created by, or recently touched by the authenticated user
+ */
+export const ListMyWorkItemsSchema = z.object({
+  projectId: z
+    .string()
+    .optional()
+    .describe(
+      'Optional project ID or name to scope results (defaults to AZURE_DEVOPS_DEFAULT_PROJECT when configured, or queries across projects when unset)',
+    ),
+  organizationId: z.string().optional().describe(organizationIdDescription),
+  mode: z
+    .enum(['assigned', 'created', 'recent_activity'])
+    .optional()
+    .default('assigned')
+    .describe(
+      'Query mode: "assigned" (assigned to @Me, default), "created" (created by @Me), or "recent_activity" (recent account activity)',
+    ),
+  states: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe(
+      'Optional list of work item states to include (for example, ["Active", "New"])',
+    ),
+  workItemTypes: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe(
+      'Optional list of work item types to include (for example, ["Bug", "User Story"])',
+    ),
+  excludeClosed: z
+    .boolean()
+    .optional()
+    .describe(
+      'Exclude Closed, Done, and Removed states when states is omitted (defaults to true for assigned and created modes, false for recent_activity)',
+    ),
+  activityTypes: z
+    .array(z.enum(['visited', 'edited', 'deleted', 'restored']))
+    .optional()
+    .describe(
+      'Optional activity types to filter by in "recent_activity" mode: "visited", "edited", "deleted", or "restored"',
+    ),
+  top: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .default(50)
+    .describe('Maximum number of work items to return (1-200, default: 50)'),
+  skip: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .default(0)
+    .describe('Number of work items to skip for pagination (default: 0)'),
+});
+
+/**
  * Schema for creating a work item
  */
 export const CreateWorkItemSchema = z.object({

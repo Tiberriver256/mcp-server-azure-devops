@@ -96,6 +96,88 @@ export const ListPullRequestsSchema = z.object({
 });
 
 /**
+ * Schema for listing pull requests authored by or assigned for review to the authenticated caller
+ */
+export const ListMyPullRequestsSchema = z.object({
+  projectId: z.string().optional().describe(defaultProjectDesc),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
+  repositoryId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional repository ID or name (queries across all repositories in the project when omitted)',
+    ),
+  role: z
+    .enum(['all', 'author', 'reviewer'])
+    .optional()
+    .default('all')
+    .describe(
+      'Filter by your participation role: "all" (authored or reviewing, default), "author", or "reviewer"',
+    ),
+  status: z
+    .enum(['active', 'completed', 'abandoned', 'all'])
+    .optional()
+    .default('active')
+    .describe(
+      'Filter by pull request status: "active" (default), "completed", "abandoned", or "all"',
+    ),
+  top: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .default(25)
+    .describe('Maximum number of pull requests to return (1-100, default: 25)'),
+  skip: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .default(0)
+    .describe('Number of pull requests to skip for pagination (default: 0)'),
+});
+
+export const MyPullRequestIdentitySummaryOutputSchema = z.object({
+  id: z.string().optional(),
+  displayName: z.string().optional(),
+  uniqueName: z.string().optional(),
+});
+
+export const MyPullRequestSummaryOutputSchema = z.object({
+  pullRequestId: z.number().int(),
+  title: z.string().optional(),
+  status: z.string(),
+  isDraft: z.boolean(),
+  myRole: z.enum(['author', 'reviewer', 'both']),
+  myVote: z.number().optional(),
+  myVoteLabel: z.string().optional(),
+  repositoryId: z.string().optional(),
+  repositoryName: z.string().optional(),
+  sourceRefName: z.string().optional(),
+  targetRefName: z.string().optional(),
+  createdBy: MyPullRequestIdentitySummaryOutputSchema.optional(),
+  creationDate: z.string().optional(),
+  closedDate: z.string().optional(),
+  mergeStatus: z.string().optional(),
+  url: z.string().optional(),
+});
+
+export const ListMyPullRequestsOutputSchema = z.object({
+  userId: z.string(),
+  userDisplayName: z.string().optional(),
+  projectId: z.string(),
+  repositoryId: z.string().optional(),
+  role: z.enum(['all', 'author', 'reviewer']),
+  status: z.enum(['active', 'completed', 'abandoned', 'all']),
+  count: z.number().int().nonnegative(),
+  hasMore: z.boolean(),
+  pullRequests: z.array(MyPullRequestSummaryOutputSchema),
+});
+
+/**
  * Schema for getting pull request comments
  */
 export const GetPullRequestCommentsSchema = z.object({

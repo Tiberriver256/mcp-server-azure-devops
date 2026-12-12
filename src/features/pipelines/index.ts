@@ -8,6 +8,16 @@ export {
   normalizeBranch,
 } from './list-pipeline-runs/feature.ts';
 export { ListPipelineRunsSchema } from './list-pipeline-runs/schema.ts';
+export { listMyPipelineRuns } from './list-my-pipeline-runs/feature.ts';
+export {
+  ListMyPipelineRunsSchema,
+  ListMyPipelineRunsOutputSchema,
+} from './list-my-pipeline-runs/schema.ts';
+export { listMyPendingApprovals } from './list-my-pending-approvals/feature.ts';
+export {
+  ListMyPendingApprovalsSchema,
+  ListMyPendingApprovalsOutputSchema,
+} from './list-my-pending-approvals/schema.ts';
 export { getPipelineRun } from './get-pipeline-run/feature.ts';
 export { GetPipelineRunSchema } from './get-pipeline-run/schema.ts';
 export {
@@ -31,12 +41,23 @@ export * from './run-reference.ts';
 
 import type { WebApi } from 'azure-devops-node-api';
 import { AzureDevOpsValidationError } from '../../shared/errors/index.ts';
-import { defineTool } from '../../shared/registry/tool-registry.ts';
+import {
+  defineTool,
+  jsonToolResult,
+} from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
 import { ListPipelinesSchema } from './list-pipelines/schema.ts';
 import { GetPipelineSchema } from './get-pipeline/schema.ts';
 import { ListPipelineRunsSchema } from './list-pipeline-runs/schema.ts';
+import {
+  ListMyPipelineRunsOutputSchema,
+  ListMyPipelineRunsSchema,
+} from './list-my-pipeline-runs/schema.ts';
+import {
+  ListMyPendingApprovalsOutputSchema,
+  ListMyPendingApprovalsSchema,
+} from './list-my-pending-approvals/schema.ts';
 import { GetPipelineRunSchema } from './get-pipeline-run/schema.ts';
 import { DownloadPipelineArtifactSchema } from './download-pipeline-artifact/schema.ts';
 import { GetPipelineTimelineSchema } from './pipeline-timeline/schema.ts';
@@ -47,6 +68,8 @@ import { RetryPipelineStageSchema } from './retry-pipeline-stage/schema.ts';
 import { listPipelines } from './list-pipelines/feature.ts';
 import { getPipeline } from './get-pipeline/feature.ts';
 import { listPipelineRuns } from './list-pipeline-runs/feature.ts';
+import { listMyPipelineRuns } from './list-my-pipeline-runs/feature.ts';
+import { listMyPendingApprovals } from './list-my-pending-approvals/feature.ts';
 import { getPipelineRun } from './get-pipeline-run/feature.ts';
 import { downloadPipelineArtifact } from './download-pipeline-artifact/feature.ts';
 import { getPipelineTimeline } from './pipeline-timeline/feature.ts';
@@ -157,6 +180,32 @@ export const pipelinesFeature: FeatureModule = {
           await withResolvedPipeline(ctx, connection, args),
           ctx,
         );
+      },
+    }),
+    defineTool({
+      name: 'list_my_pipeline_runs',
+      description:
+        'List recent pipeline runs requested for the authenticated caller across all pipelines in a project',
+      schema: ListMyPipelineRunsSchema,
+      outputSchema: ListMyPipelineRunsOutputSchema,
+      readOnly: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const result = await listMyPipelineRuns(ctx, args);
+        return jsonToolResult({ ...result });
+      },
+    }),
+    defineTool({
+      name: 'list_my_pending_approvals',
+      description:
+        'List pipeline approvals assigned to the authenticated caller, ordered oldest-first (requires Azure DevOps Services or Server 2020+)',
+      schema: ListMyPendingApprovalsSchema,
+      outputSchema: ListMyPendingApprovalsOutputSchema,
+      readOnly: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const result = await listMyPendingApprovals(ctx, args);
+        return jsonToolResult({ ...result });
       },
     }),
     defineTool({

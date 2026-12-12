@@ -3,6 +3,7 @@ export * from './output-schemas.ts';
 export * from './types.ts';
 export * from './form-layout.ts';
 export { listWorkItems } from './list-work-items/feature.ts';
+export { listMyWorkItems } from './list-my-work-items/feature.ts';
 export { getWorkItem } from './get-work-item/feature.ts';
 export { getWorkItemType } from './get-work-item-type/feature.ts';
 export { createWorkItem } from './create-work-item/feature.ts';
@@ -30,6 +31,7 @@ import {
   GetWorkItemRevisionsSchema,
   GetWorkItemSchema,
   GetWorkItemTypeSchema,
+  ListMyWorkItemsSchema,
   ListWorkItemsSchema,
   ManageWorkItemLinkSchema,
   UpdateWorkItemSchema,
@@ -41,10 +43,12 @@ import {
   GetWorkItemOutputSchema,
   GetWorkItemRevisionsOutputSchema,
   GetWorkItemTypeOutputSchema,
+  ListMyWorkItemsOutputSchema,
   ListWorkItemsOutputSchema,
   WorkItemOutputSchema,
 } from './output-schemas.ts';
 import { listWorkItems } from './list-work-items/feature.ts';
+import { listMyWorkItems } from './list-my-work-items/feature.ts';
 import { getWorkItem } from './get-work-item/feature.ts';
 import { getWorkItemType } from './get-work-item-type/feature.ts';
 import { createWorkItem } from './create-work-item/feature.ts';
@@ -85,6 +89,35 @@ export const workItemsFeature: FeatureModule = {
             : undefined,
         );
         return jsonToolResult({ items, count: items.length }, items);
+      },
+    }),
+    defineTool({
+      name: 'list_my_work_items',
+      description:
+        'List work items assigned to, created by, or recently accessed by the authenticated caller',
+      schema: ListMyWorkItemsSchema,
+      outputSchema: ListMyWorkItemsOutputSchema,
+      readOnly: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const result = await listMyWorkItems(
+          connection,
+          {
+            mode: args.mode,
+            projectId: ctx.resolveOptionalProjectId(args.projectId),
+            states: args.states,
+            workItemTypes: args.workItemTypes,
+            excludeClosed: args.excludeClosed,
+            activityTypes: args.activityTypes,
+            top: args.top,
+            skip: args.skip,
+          },
+          ctx.signal || ctx.reportProgress
+            ? { signal: ctx.signal, reportProgress: ctx.reportProgress }
+            : undefined,
+        );
+        return jsonToolResult({ ...result });
       },
     }),
     defineTool({

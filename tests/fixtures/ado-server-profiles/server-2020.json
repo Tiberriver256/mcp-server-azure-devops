@@ -763,6 +763,16 @@
         "minVersion": "6.0",
         "maxVersion": "6.0",
         "releasedVersion": "0.0"
+      },
+      {
+        "id": "37794717-f36f-4d78-b2bf-4dc30d0cfbcd",
+        "area": "pipelines",
+        "resourceName": "approvals",
+        "routeTemplate": "{project}/_apis/pipelines/approvals/{approvalId}",
+        "resourceVersion": 1,
+        "minVersion": "6.0",
+        "maxVersion": "6.0",
+        "releasedVersion": "0.0"
       }
     ],
     "testplan": [

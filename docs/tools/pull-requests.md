@@ -2,17 +2,18 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The `pull-requests` Model Context Protocol (MCP) toolset exposes 12 tools for managing pull requests, reviews, votes, checks, comments, and merges. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
+The `pull-requests` Model Context Protocol (MCP) toolset exposes 13 tools for managing pull requests, reviews, votes, checks, comments, and merges. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 
-Use the `pull-requests` toolset to create, inspect, list, comment on, review, vote on, update, and merge Git pull requests. All 12 tools support Azure DevOps Services and Azure DevOps Server.
+Use the `pull-requests` toolset to create, inspect, list, comment on, review, vote on, update, and merge Git pull requests. All 13 tools support Azure DevOps Services and Azure DevOps Server.
 
 `get_pull_request` requires no `repositoryId` parameter. Five other tools (`add_pull_request_comment`, `update_pull_request_thread_status`, `merge_pull_request`, `vote_pull_request`, and `manage_pull_request_reviewers`) accept an optional `repositoryId` and derive it automatically from `pullRequestId` when omitted. That lookup helps on Azure DevOps Server where pull request IDs are project-scoped.
 
 - [`create_pull_request`](#create_pull_request)
 - [`get_pull_request`](#get_pull_request)
 - [`list_pull_requests`](#list_pull_requests)
+- [`list_my_pull_requests`](#list_my_pull_requests)
 - [`get_pull_request_comments`](#get_pull_request_comments)
 - [`add_pull_request_comment`](#add_pull_request_comment)
 - [`update_pull_request`](#update_pull_request)
@@ -150,6 +151,46 @@ Returns `{ count, value, hasMoreResults, warning? }`. `value` is an array of `Gi
   "targetRefName": "refs/heads/main",
   "top": 10,
   "skip": 0
+}
+```
+
+### `list_my_pull_requests`
+
+List pull requests authored by or assigned for review to the authenticated caller across one repository or an entire project. The tool resolves your identity via `/_apis/connectionData`, deduplicates overlapping pull requests, and tags each item with `myRole` (`author`, `reviewer`, or `both`) and `myVote`.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `repositoryId` | string | No | Git repository ID or name. Omit to query across all repositories in the project. |
+| `role` | string | No | Participation filter: `all` (default), `author`, or `reviewer`. |
+| `status` | string | No | Pull request status filter: `active` (default), `completed`, `abandoned`, or `all`. |
+| `top` | integer | No | Maximum number of pull requests to return (`1` to `100`). Defaults to `25`. |
+| `skip` | integer | No | Number of pull requests to skip for pagination. Defaults to `0`. |
+
+**Response**
+
+Returns `{ userId, userDisplayName?, projectId, repositoryId?, role, status, count, hasMore, pullRequests }` in both `structuredContent` and JSON text. Results sort deterministically by `creationDate` descending and tie-break by `pullRequestId` descending.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `projectId` is unset or when `top` or `skip` is out of range.
+- `AzureDevOpsResourceNotFoundError` when the authenticated caller identity, project, or repository cannot be resolved.
+- `AzureDevOpsError` when credentials lack code read access (`vso.code`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "role": "all",
+  "status": "active",
+  "top": 25
 }
 ```
 

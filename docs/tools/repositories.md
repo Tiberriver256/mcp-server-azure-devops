@@ -2,11 +2,11 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The `repositories` Model Context Protocol (MCP) toolset exposes 10 tools for reading Git files, trees, branches, commits, and pushing commits. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
+The `repositories` Model Context Protocol (MCP) toolset exposes 11 tools for reading Git files, trees, branches, commits, and pushing commits. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 
-Use the `repositories` toolset to inspect Git repositories, browse directory trees, read file content, list branches and commits, create branches, and commit file changes. All 10 tools work on Azure DevOps Services and Azure DevOps Server.
+Use the `repositories` toolset to inspect Git repositories, browse directory trees, read file content, list branches and commits, create branches, and commit file changes. All 11 tools work on Azure DevOps Services and Azure DevOps Server.
 
 File content is also available through MCP resource URIs documented in [Resources Reference](./resources.md).
 
@@ -20,6 +20,7 @@ File content is also available through MCP resource URIs documented in [Resource
 - [`create_commit`](#create_commit)
 - [`list_commits`](#list_commits)
 - [`list_branches`](#list_branches)
+- [`list_my_branches`](#list_my_branches)
 
 ## Tools
 
@@ -468,6 +469,49 @@ Returns `{ branches: BranchInfo[], count: number, continuationToken?: string }`.
   "repositoryId": "MyRepo",
   "filter": "feature/",
   "includeStats": true,
+  "top": 50
+}
+```
+
+### `list_my_branches`
+
+List Git branches created by the authenticated caller in one repository or across bounded project repositories. The tool calls `list_branches` with `includeMyBranches: true` and applies any `filter` prefix client-side so you can filter your own branches safely.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `repositoryId` | string | No | Git repository ID or name. Omit to scan up to `maxRepositories` active repositories in the project. |
+| `filter` | string | No | Branch name prefix filter such as `feature/` or `heads/feature/`, applied client-side alongside `includeMyBranches: true`. |
+| `filterContains` | string | No | Substring filter matched against branch names. |
+| `includeStatuses` | boolean | No | Include Git commit statuses on each branch when `true`. |
+| `includeStats` | boolean | No | Enrich branches with `aheadCount`, `behindCount`, `isBaseVersion`, and tip `commit` when `true`. |
+| `top` | integer | No | Maximum number of branches to return (`1` to `200`). Defaults to `50`. |
+| `maxRepositories` | integer | No | Maximum number of project repositories to scan when `repositoryId` is omitted (`1` to `50`). Defaults to `20`. |
+
+**Response**
+
+Returns `{ projectId, repositoryId?, count, totalCount, hasMore, scannedRepositories, truncatedRepositories, branches }` in both `structuredContent` and JSON text. Entries include `repositoryId` and `repositoryName`, sorted deterministically by repository name and branch name.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `projectId` is unset or when `top` or `maxRepositories` is out of range.
+- `AzureDevOpsResourceNotFoundError` when the project or repository does not exist.
+- `AzureDevOpsAuthenticationError` or `AzureDevOpsPermissionError` when credentials lack code read access (`vso.code`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "filter": "feature/",
+  "includeStats": true,
+  "maxRepositories": 20,
   "top": 50
 }
 ```

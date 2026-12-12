@@ -198,7 +198,7 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
   });
 
   void it('validates EVERY work-items tool structuredContent against its emitted JSON outputSchema via AjvJsonSchemaValidator', async () => {
-    assert.strictEqual(workItemsFeature.tools.length, 12);
+    assert.strictEqual(workItemsFeature.tools.length, 13);
 
     const ajvValidator = new AjvJsonSchemaValidator();
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ado-wit-diff-'));
@@ -262,6 +262,19 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
       const mockWitApi = {
         queryByWiql: mock.fn(() =>
           Promise.resolve({ workItems: [{ id: 101 }] }),
+        ),
+        getRecentActivityData: mock.fn(() =>
+          Promise.resolve([
+            {
+              id: 101,
+              title: 'Implement outputSchema',
+              state: 'Active',
+              workItemType: 'User Story',
+              teamProject: 'DemoProject',
+              activityType: 1,
+              activityDate: new Date('2026-12-12T10:00:00.000Z'),
+            },
+          ]),
         ),
         getWorkItems: mock.fn(() => Promise.resolve([sampleWorkItem])),
         getWorkItem: mock.fn(() => Promise.resolve(sampleWorkItem)),
@@ -354,6 +367,14 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
         setup?: () => void;
       }> = [
         { name: 'list_work_items', args: { projectId: 'DemoProject' } },
+        {
+          name: 'list_my_work_items',
+          args: { projectId: 'DemoProject', mode: 'assigned' },
+        },
+        {
+          name: 'list_my_work_items',
+          args: { projectId: 'DemoProject', mode: 'recent_activity' },
+        },
         { name: 'get_work_item', args: { workItemId: 101 } },
         {
           name: 'get_work_item_type',
@@ -491,7 +512,7 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
         );
       }
 
-      // Ensure ALL 12 work-items tools were exercised
+      // Ensure ALL 13 work-items tools were exercised
       assert.strictEqual(testedToolNames.size, workItemsFeature.tools.length);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

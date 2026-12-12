@@ -2,15 +2,17 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The `pipelines` Model Context Protocol (MCP) toolset exposes 10 tools for inspecting, troubleshooting, retrying, and triggering Azure DevOps pipelines. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
+The `pipelines` Model Context Protocol (MCP) toolset exposes 12 tools for inspecting, troubleshooting, retrying, and triggering Azure DevOps pipelines. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 
-Use the `pipelines` toolset to discover pipelines, inspect runs, download text artifacts, and read timelines or logs. You can also inspect build test results, trigger runs, and retry or cancel stages.
+Use the `pipelines` toolset to discover pipelines, inspect runs, check pending approvals, download text artifacts, and read timelines or logs. You can also inspect build test results, trigger runs, and retry or cancel stages.
 
 - [`list_pipelines`](#list_pipelines)
 - [`get_pipeline`](#get_pipeline)
 - [`list_pipeline_runs`](#list_pipeline_runs)
+- [`list_my_pipeline_runs`](#list_my_pipeline_runs)
+- [`list_my_pending_approvals`](#list_my_pending_approvals)
 - [`get_pipeline_run`](#get_pipeline_run)
 - [`download_pipeline_artifact`](#download_pipeline_artifact)
 - [`pipeline_timeline`](#pipeline_timeline)
@@ -162,6 +164,83 @@ Returns `{ runs: PipelineRun[], continuationToken?: string }`. Each run contains
   "branch": "main",
   "result": "failed",
   "top": 10
+}
+```
+
+### `list_my_pipeline_runs`
+
+List recent pipeline runs requested for the authenticated caller across all pipelines in a project. The tool queries the Build API (`_apis/build/builds?requestedFor=...`) so it works across Azure DevOps Services and Azure DevOps Server 2019 through 2022.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `pipelineIds` | integer[] | No | List of pipeline (build definition) IDs to filter by across the project. |
+| `branch` | string | No | Branch filter such as `main` or `refs/heads/main`. |
+| `status` | string | No | Build status filter: `all`, `inProgress`, `completed`, `canceling`, `cancelling`, `postponed`, `notStarted`, or `none`. |
+| `result` | string | No | Build result filter: `succeeded`, `partiallySucceeded`, `failed`, `canceled`, or `none`. |
+| `top` | integer | No | Maximum number of runs to return (`1` to `100`). Defaults to `25`. |
+| `continuationToken` | string | No | Continuation token from a previous `list_my_pipeline_runs` response. |
+
+**Response**
+
+Returns `{ userId, userDisplayName?, projectId, count, hasMore, continuationToken?, runs }` in both `structuredContent` and JSON text. Runs sort deterministically by `queueTime` descending and tie-break by `id` descending.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `projectId` is unset or when `top` or `pipelineIds` is invalid.
+- `AzureDevOpsResourceNotFoundError` when the authenticated caller identity or project cannot be resolved.
+- `AzureDevOpsAuthenticationError` when credentials lack build read access (`vso.build`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "branch": "main",
+  "status": "completed",
+  "top": 25
+}
+```
+
+### `list_my_pending_approvals`
+
+List pipeline approvals assigned to the authenticated caller, ordered oldest-first so you see the longest-waiting approvals first.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 RTM (API `5.0`) does not support `_apis/pipelines` and returns `AzureDevOpsValidationError`.
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `state` | string | No | Approval state filter: `pending` (default), `approved`, `rejected`, `skipped`, `canceled`, `timedOut`, or `all`. |
+| `top` | integer | No | Maximum number of approvals to return (`1` to `100`). Defaults to `50`. |
+
+**Response**
+
+Returns `{ userId, userDisplayName?, projectId, state, count, totalCount, hasMore, approvals }` in both `structuredContent` and JSON text. Approvals sort deterministically oldest-first by `createdOn` ascending and tie-break by `id` ascending.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` on Azure DevOps Server 2019 RTM (API `5.0`) because `_apis/pipelines` is absent, or when `projectId` or `top` is invalid.
+- `AzureDevOpsResourceNotFoundError` when the authenticated caller identity or project does not exist.
+- `AzureDevOpsAuthenticationError` when credentials lack build read access (`vso.build`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "state": "pending",
+  "top": 50
 }
 ```
 

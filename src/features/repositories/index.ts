@@ -21,8 +21,12 @@ export {
   normalizeBranchFilter,
   isLegacyRefsApiVersion,
 } from './list-branches/feature.ts';
+export { listMyBranches } from './list-my-branches/feature.ts';
 
-import { defineTool } from '../../shared/registry/tool-registry.ts';
+import {
+  defineTool,
+  jsonToolResult,
+} from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import { gitVersionTypeMapper } from '../../shared/enums/index.ts';
 import {
@@ -35,6 +39,8 @@ import {
   GetRepositoryTreeSchema,
   ListBranchesSchema,
   ListCommitsSchema,
+  ListMyBranchesOutputSchema,
+  ListMyBranchesSchema,
   ListRepositoriesSchema,
 } from './schemas.ts';
 import { getRepository } from './get-repository/feature.ts';
@@ -50,6 +56,7 @@ import { createBranch } from './create-branch/feature.ts';
 import { createCommit } from './create-commit/feature.ts';
 import { listCommits } from './list-commits/feature.ts';
 import { listBranches } from './list-branches/feature.ts';
+import { listMyBranches } from './list-my-branches/feature.ts';
 
 export const repositoriesFeature: FeatureModule = {
   toolset: 'repositories',
@@ -228,6 +235,35 @@ export const repositoriesFeature: FeatureModule = {
           ...args,
           projectId: ctx.resolveProjectId(args.projectId),
         });
+      },
+    }),
+    defineTool({
+      name: 'list_my_branches',
+      description:
+        'List branches created by the authenticated caller in one repository or across bounded project repositories',
+      schema: ListMyBranchesSchema,
+      outputSchema: ListMyBranchesOutputSchema,
+      readOnly: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi(args.organizationId);
+        const result = await listMyBranches(
+          connection,
+          {
+            projectId: ctx.resolveProjectId(args.projectId),
+            repositoryId: args.repositoryId,
+            filter: args.filter,
+            filterContains: args.filterContains,
+            includeStatuses: args.includeStatuses,
+            includeStats: args.includeStats,
+            top: args.top,
+            maxRepositories: args.maxRepositories,
+          },
+          ctx.signal || ctx.reportProgress
+            ? { signal: ctx.signal, reportProgress: ctx.reportProgress }
+            : undefined,
+        );
+        return jsonToolResult({ ...result });
       },
     }),
   ],

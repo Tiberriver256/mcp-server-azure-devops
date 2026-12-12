@@ -13,6 +13,8 @@ export { negotiateVersionFromLocation };
 export const PIPELINES_AREA = 'pipelines';
 export const PIPELINES_LOCATION_ID = '28e1305e-2afe-47bf-abaf-cbb0e6a91988';
 export const PIPELINE_RUNS_LOCATION_ID = '7859261e-d2e9-4a68-b820-a5d84cc5bb3d';
+export const PIPELINE_APPROVALS_LOCATION_ID =
+  '37794717-f36f-4d78-b2bf-4dc30d0cfbcd';
 
 export const BUILD_AREA = 'build';
 export const BUILD_TIMELINE_LOCATION_ID =
@@ -52,7 +54,8 @@ export function isUnsupportedPipelinesLocationError(error: unknown): boolean {
   return (
     /failed to find api location.*area:\s*pipelines/i.test(msg) ||
     msg.toLowerCase().includes(PIPELINES_LOCATION_ID) ||
-    msg.toLowerCase().includes(PIPELINE_RUNS_LOCATION_ID)
+    msg.toLowerCase().includes(PIPELINE_RUNS_LOCATION_ID) ||
+    msg.toLowerCase().includes(PIPELINE_APPROVALS_LOCATION_ID)
   );
 }
 

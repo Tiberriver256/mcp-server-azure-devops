@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * Typed MCP 2025-06-18 `outputSchema` definitions (object-rooted Draft-07 JSON Schema)
- * for all 12 tools in the `work-items` toolset.
+ * for all 13 tools in the `work-items` toolset.
  */
 
 export const WorkItemRelationOutputSchema = z.looseObject({
@@ -28,6 +28,34 @@ export const GetWorkItemOutputSchema = WorkItemOutputSchema.extend({
 export const ListWorkItemsOutputSchema = z.object({
   items: z.array(WorkItemOutputSchema),
   count: z.number().int().nonnegative(),
+});
+
+export const MyWorkItemSummaryOutputSchema = z.object({
+  id: z.number().int(),
+  title: z.string().optional(),
+  state: z.string().optional(),
+  workItemType: z.string().optional(),
+  project: z.string().optional(),
+  assignedTo: z.string().optional(),
+  createdBy: z.string().optional(),
+  changedDate: z.string().optional(),
+  activityDate: z.string().optional(),
+  activityType: z
+    .enum(['visited', 'edited', 'deleted', 'restored', 'unknown'])
+    .optional(),
+  areaPath: z.string().optional(),
+  iterationPath: z.string().optional(),
+  priority: z.number().optional(),
+  url: z.string().optional(),
+});
+
+export const ListMyWorkItemsOutputSchema = z.object({
+  mode: z.enum(['assigned', 'created', 'recent_activity']),
+  projectId: z.string().optional(),
+  count: z.number().int().nonnegative(),
+  totalCount: z.number().int().nonnegative(),
+  hasMore: z.boolean(),
+  items: z.array(MyWorkItemSummaryOutputSchema),
 });
 
 export const WorkItemTypeFieldMetadataOutputSchema = z.object({

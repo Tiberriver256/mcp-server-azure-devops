@@ -326,3 +326,84 @@ export const ListBranchesSchema = z
       });
     }
   });
+
+/**
+ * Schema for listing branches created by the authenticated caller
+ */
+export const ListMyBranchesSchema = z.object({
+  projectId: z.string().optional().describe(defaultProjectDesc),
+  organizationId: z.string().optional().describe(defaultOrgDesc),
+  repositoryId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional repository ID or name (scans up to maxRepositories repositories in the project when omitted)',
+    ),
+  filter: z
+    .string()
+    .optional()
+    .describe(
+      'Optional branch name prefix filter applied client-side alongside includeMyBranches (for example, "feature/" or "heads/feature/")',
+    ),
+  filterContains: z
+    .string()
+    .optional()
+    .describe('Optional substring filter for branch names'),
+  includeStatuses: z
+    .boolean()
+    .optional()
+    .describe('Include Git commit statuses on each branch'),
+  includeStats: z
+    .boolean()
+    .optional()
+    .describe(
+      'Enrich branches with aheadCount, behindCount, isBaseVersion, and tip commit from stats/branches',
+    ),
+  top: z
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .optional()
+    .default(50)
+    .describe('Maximum number of branches to return (1-200, default: 50)'),
+  maxRepositories: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .default(20)
+    .describe(
+      'Maximum number of project repositories to scan when repositoryId is omitted (1-50, default: 20)',
+    ),
+});
+
+export const MyBranchEntryOutputSchema = z.looseObject({
+  repositoryId: z.string(),
+  repositoryName: z.string(),
+  name: z.string(),
+  refName: z.string(),
+  objectId: z.string().optional(),
+  isLocked: z.boolean(),
+  aheadCount: z.number().int().optional(),
+  behindCount: z.number().int().optional(),
+  isBaseVersion: z.boolean().optional(),
+  statuses: z.array(z.record(z.string(), z.unknown())).optional(),
+  creator: z.record(z.string(), z.unknown()).optional(),
+  isLockedBy: z.record(z.string(), z.unknown()).optional(),
+  commit: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const ListMyBranchesOutputSchema = z.object({
+  projectId: z.string(),
+  repositoryId: z.string().optional(),
+  count: z.number().int().nonnegative(),
+  totalCount: z.number().int().nonnegative(),
+  hasMore: z.boolean(),
+  scannedRepositories: z.number().int().nonnegative(),
+  truncatedRepositories: z.number().int().nonnegative(),
+  branches: z.array(MyBranchEntryOutputSchema),
+});
