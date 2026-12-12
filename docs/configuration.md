@@ -30,6 +30,8 @@ Boolean options accept `true`, `1`, `yes`, or `on` for enabled, and `false`, `0`
 | `AZURE_DEVOPS_API_VERSION` | String | `7.1` | Azure DevOps REST `api-version` such as `7.1`, `7.0`, `6.0`, or `5.0` | Optional (set lower for Azure DevOps Server) |
 | `AZURE_DEVOPS_ENV_FILE` | String | `.env` | Path to a custom `.env` file (fails fast if missing when set explicitly) | Optional |
 
+If `AZURE_DEVOPS_DEFAULT_PROJECT` is unset on a `stdio` session and the client advertises `roots`, the server queries `roots/list`. It inspects local `file://` Git workspace remotes that match `AZURE_DEVOPS_ORG_URL` to infer a default project. The server caches this hint per session, refreshes it on `notifications/roots/list_changed`, and never mutates `process.env` or global configuration. Multi-tenant `http` sessions never invoke `roots/list`.
+
 ### Azure Identity Service Principal Credentials
 
 `@azure/identity`'s `DefaultAzureCredential` reads these variables automatically when `AZURE_DEVOPS_AUTH_METHOD=azure-identity`. See the [Authentication Guide](./authentication.md) for managed identity and Azure CLI alternatives.

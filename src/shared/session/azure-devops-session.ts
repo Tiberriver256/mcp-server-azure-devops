@@ -47,6 +47,14 @@ export interface ResolvedAzureDevOpsConfig {
   readonly spotlighting: boolean;
   readonly eventPollIntervalMs?: number;
   readonly eventBufferSize?: number;
+  readonly transport?: 'stdio' | 'http';
+}
+
+export interface DetectedGitRemoteInfo {
+  readonly orgUrl: string;
+  readonly project?: string;
+  readonly repository?: string;
+  readonly isCloud: boolean;
 }
 
 export type ReportProgressFn = (
@@ -58,6 +66,7 @@ export type ReportProgressFn = (
 export interface ToolExecutionOptions {
   readonly signal?: AbortSignal;
   readonly reportProgress?: ReportProgressFn;
+  readonly inferredProject?: string;
 }
 
 /**
@@ -175,6 +184,7 @@ export function resolveAzureDevOpsConfig(
     ...(config.eventBufferSize !== undefined
       ? { eventBufferSize: config.eventBufferSize }
       : {}),
+    transport: config.transport ?? 'stdio',
   };
 }
 
@@ -183,6 +193,7 @@ export interface CreateSessionOptions {
   authProvider?: AuthProvider;
   eventEngine?: EventEngine;
   sessionId?: string;
+  detectGitRemote?: (cwd: string) => DetectedGitRemoteInfo | undefined;
   webApiFactory?: (
     organizationUrl: string,
     provider: AuthProvider,
@@ -365,16 +376,28 @@ export function withToolExecutionContext(
   base: ToolContext,
   execution: ToolExecutionOptions,
 ): ToolContext {
-  if (!execution.signal && !execution.reportProgress) {
+  const inferredProject = execution.inferredProject?.trim() || undefined;
+  if (!execution.signal && !execution.reportProgress && !inferredProject) {
     return base;
   }
   const signal = execution.signal;
+  const projectResolvers = inferredProject
+    ? {
+        resolveOptionalProjectId: (
+          explicitProjectId?: string,
+        ): string | undefined =>
+          base.resolveOptionalProjectId(explicitProjectId) ?? inferredProject,
+        resolveProjectId: (explicitProjectId?: string): string =>
+          base.resolveOptionalProjectId(explicitProjectId) ?? inferredProject,
+      }
+    : {};
   return {
     ...base,
     ...(signal ? { signal } : {}),
     ...(execution.reportProgress
       ? { reportProgress: execution.reportProgress }
       : {}),
+    ...projectResolvers,
     requestAzureDevOps: <T = unknown>(
       options: HttpRequestOptions & { context: string },
     ) =>

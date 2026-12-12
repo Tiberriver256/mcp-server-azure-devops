@@ -47,6 +47,7 @@ export function buildEffectiveHttpSessionConfig(
   );
   return {
     ...config,
+    transport: 'http',
     ...(overrides.personalAccessToken
       ? {
           authMethod: AuthenticationMethod.PersonalAccessToken,

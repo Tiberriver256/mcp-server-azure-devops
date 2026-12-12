@@ -1,0 +1,618 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it, mock } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import {
+  CompleteResultSchema,
+  ErrorCode,
+  GetPromptResultSchema,
+  ListPromptsResultSchema,
+  ListRootsRequestSchema,
+  McpError,
+} from '@modelcontextprotocol/sdk/types.js';
+import type { WebApi } from 'azure-devops-node-api';
+import { createAzureDevOpsServer } from './server.ts';
+import { AuthenticationMethod } from './shared/auth/index.ts';
+import { buildEffectiveHttpSessionConfig } from './transport/http-session-config.ts';
+
+async function connectClient(
+  server: ReturnType<typeof createAzureDevOpsServer>,
+  options: {
+    readonly advertiseRoots?: boolean;
+    readonly rootsHandler?: () => Promise<{
+      roots: Array<{ uri: string; name?: string }>;
+    }>;
+  } = {},
+) {
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client(
+    { name: 'test-client', version: '1.0.0' },
+    options.advertiseRoots
+      ? { capabilities: { roots: { listChanged: true } } }
+      : undefined,
+  );
+  if (options.rootsHandler) {
+    client.setRequestHandler(ListRootsRequestSchema, options.rootsHandler);
+  }
+  await client.connect(clientTransport);
+  return {
+    client,
+    close: async () => {
+      await client.close();
+      await server.close();
+    },
+  };
+}
+
+void describe('MCP prompts, argument completions, and stdio roots/list workspace hints', () => {
+  const baseConfig = {
+    organizationUrl: 'https://dev.azure.com/contoso',
+    authMethod: AuthenticationMethod.PersonalAccessToken,
+    personalAccessToken: 'test-pat-secret-value-123456',
+    defaultProject: 'DemoProject',
+  };
+
+  void it('advertises prompts and completions capabilities and serves prompts/list and prompts/get with strict validation', async () => {
+    const server = createAzureDevOpsServer({
+      ...baseConfig,
+      toolsets: ['projects'],
+    });
+    const pair = await connectClient(server);
+    try {
+      const caps = pair.client.getServerCapabilities();
+      assert.deepStrictEqual(caps?.prompts, { listChanged: false });
+      assert.deepStrictEqual(caps?.completions, {});
+
+      const listed = ListPromptsResultSchema.parse(
+        await pair.client.listPrompts(),
+      );
+      assert.deepStrictEqual(
+        listed.prompts.map((p) => p.name),
+        [
+          'pr-review',
+          'triage-ci-failure',
+          'sprint-standup',
+          'draft-bug-report',
+          'release-readiness',
+        ],
+      );
+
+      const rendered = GetPromptResultSchema.parse(
+        await pair.client.getPrompt({
+          name: 'pr-review',
+          arguments: {
+            repositoryId: 'web-app',
+            pullRequestId: '42',
+          },
+        }),
+      );
+      assert.match(rendered.description ?? '', /DemoProject\/web-app/);
+      assert.strictEqual(rendered.messages.length, 1);
+      assert.strictEqual(rendered.messages[0].content.type, 'text');
+      if (rendered.messages[0].content.type === 'text') {
+        assert.match(rendered.messages[0].content.text, /pull request #42/i);
+      }
+
+      // Redacts secrets in interpolated arguments
+      const redactedPrompt = GetPromptResultSchema.parse(
+        await pair.client.getPrompt({
+          name: 'draft-bug-report',
+          arguments: {
+            title: 'Auth bug Bearer topSecretValue1234567890',
+            symptom: 'https://alice:pw@dev.azure.com/contoso failed',
+          },
+        }),
+      );
+      assert.strictEqual(
+        JSON.stringify(redactedPrompt).includes('topSecretValue1234567890'),
+        false,
+      );
+      assert.strictEqual(
+        JSON.stringify(redactedPrompt).includes('alice:pw'),
+        false,
+      );
+      assert.ok(JSON.stringify(redactedPrompt).includes('[REDACTED]'));
+
+      // Unknown prompt throws InvalidParams
+      await assert.rejects(
+        () => pair.client.getPrompt({ name: 'nonexistent-prompt' }),
+        (err: unknown) => {
+          assert.ok(err instanceof McpError);
+          assert.strictEqual(err.code, ErrorCode.InvalidParams);
+          return true;
+        },
+      );
+
+      // Missing required argument throws InvalidParams
+      await assert.rejects(
+        () =>
+          pair.client.getPrompt({
+            name: 'pr-review',
+            arguments: { repositoryId: 'web-app' },
+          }),
+        (err: unknown) => {
+          assert.ok(err instanceof McpError);
+          assert.strictEqual(err.code, ErrorCode.InvalidParams);
+          assert.match(err.message, /pullRequestId/);
+          return true;
+        },
+      );
+    } finally {
+      await pair.close();
+    }
+  });
+
+  void it('completes prompt arguments and ado:// resource template variables with contextual arguments, caching, and graceful fallback', async () => {
+    let projectCalls = 0;
+    let repoCalls = 0;
+    const requestedRepoProjects: string[] = [];
+
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getCoreApi: mock.fn(() =>
+        Promise.resolve({
+          getProjects: mock.fn(() => {
+            projectCalls += 1;
+            return Promise.resolve([
+              { id: 'p1', name: 'Core' },
+              { id: 'p2', name: 'Commerce' },
+              { id: 'p3', name: 'Analytics' },
+            ]);
+          }),
+          getTeams: mock.fn((projectId: string) =>
+            Promise.resolve([
+              { id: 't1', name: `${projectId} Platform` },
+              { id: 't2', name: `${projectId} Security` },
+            ]),
+          ),
+          getAllTeams: mock.fn(() =>
+            Promise.resolve([{ id: 't0', name: 'Org Wide Team' }]),
+          ),
+        }),
+      ),
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getRepositories: mock.fn((projectId: string) => {
+            repoCalls += 1;
+            requestedRepoProjects.push(projectId);
+            if (projectId === 'Commerce') {
+              return Promise.resolve([
+                { id: 'r1', name: 'checkout-api' },
+                { id: 'r2', name: 'checkout-ui' },
+              ]);
+            }
+            return Promise.resolve([{ id: 'r3', name: 'core-service' }]);
+          }),
+          getRefs: mock.fn(() =>
+            Promise.resolve([
+              { name: 'refs/heads/main', objectId: '111' },
+              { name: 'refs/heads/release/2.0', objectId: '222' },
+              { name: 'refs/heads/release/2.1', objectId: '333' },
+            ]),
+          ),
+        }),
+      ),
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          getWorkItemTypes: mock.fn(() =>
+            Promise.resolve([
+              { name: 'Bug' },
+              { name: 'User Story' },
+              { name: 'Task' },
+            ]),
+          ),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const server = createAzureDevOpsServer(baseConfig, {
+      webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)),
+    });
+    const pair = await connectClient(server);
+    try {
+      // 1. Prompt projectId completion + session cache hit on second call
+      const projRes1 = CompleteResultSchema.parse(
+        await pair.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: 'co' },
+        }),
+      );
+      assert.deepStrictEqual(projRes1.completion, {
+        values: ['Commerce', 'Core'],
+        total: 2,
+        hasMore: false,
+      });
+
+      const projRes2 = CompleteResultSchema.parse(
+        await pair.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: 'demo' },
+        }),
+      );
+      assert.deepStrictEqual(projRes2.completion.values, ['DemoProject']);
+      assert.strictEqual(projectCalls, 1);
+
+      // 2. Prompt repositoryId using MCP 2025-06-18 context.arguments.projectId
+      const repoRes = CompleteResultSchema.parse(
+        await pair.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'repositoryId', value: 'check' },
+          context: { arguments: { projectId: 'Commerce' } },
+        }),
+      );
+      assert.deepStrictEqual(repoRes.completion, {
+        values: ['checkout-api', 'checkout-ui'],
+        total: 2,
+        hasMore: false,
+      });
+      assert.deepStrictEqual(requestedRepoProjects, ['Commerce']);
+      assert.strictEqual(repoCalls, 1);
+
+      // 3. Prompt teamId completion
+      const teamRes = CompleteResultSchema.parse(
+        await pair.client.complete({
+          ref: { type: 'ref/prompt', name: 'sprint-standup' },
+          argument: { name: 'teamId', value: 'Commerce P' },
+          context: { arguments: { projectId: 'Commerce' } },
+        }),
+      );
+      assert.deepStrictEqual(teamRes.completion.values, ['Commerce Platform']);
+
+      // 4. Prompt branch completion using context projectId + repositoryId
+      const branchRes = CompleteResultSchema.parse(
+        await pair.client.complete({
+          ref: { type: 'ref/prompt', name: 'release-readiness' },
+          argument: { name: 'branch', value: 'release/' },
+          context: {
+            arguments: { projectId: 'Commerce', repositoryId: 'checkout-api' },
+          },
+        }),
+      );
+      assert.deepStrictEqual(branchRes.completion.values, [
+        'release/2.0',
+        'release/2.1',
+      ]);
+
+      // 5. Resource template completions: {organization}, {repo}, {type}
+      const orgRes = CompleteResultSchema.parse(
+        await pair.client.complete({
+          ref: {
+            type: 'ref/resource',
+            uri: 'ado://{organization}/{project}/{repo}/contents{/path*}',
+          },
+          argument: { name: 'organization', value: 'con' },
+        }),
+      );
+      assert.deepStrictEqual(orgRes.completion.values, ['contoso']);
+
+      const resRepo = CompleteResultSchema.parse(
+        await pair.client.complete({
+          ref: {
+            type: 'ref/resource',
+            uri: 'ado://{organization}/{project}/{repo}/contents{/path*}',
+          },
+          argument: { name: 'repo', value: 'checkout-' },
+          context: { arguments: { project: 'Commerce' } },
+        }),
+      );
+      assert.deepStrictEqual(resRepo.completion.values, [
+        'checkout-api',
+        'checkout-ui',
+      ]);
+      // Reuses cached repositories for Commerce!
+      assert.strictEqual(repoCalls, 1);
+
+      const witRes = CompleteResultSchema.parse(
+        await pair.client.complete({
+          ref: {
+            type: 'ref/resource',
+            uri: 'ado://{organization}/{project}/work-item-types/{type}',
+          },
+          argument: { name: 'type', value: 'b' },
+          context: { arguments: { project: 'Core' } },
+        }),
+      );
+      assert.deepStrictEqual(witRes.completion.values, ['Bug']);
+    } finally {
+      await pair.close();
+    }
+
+    // Graceful degradation when Azure DevOps is unreachable
+    const failingServer = createAzureDevOpsServer(baseConfig, {
+      webApiFactory: mock.fn(() =>
+        Promise.reject(new Error('ECONNREFUSED offline')),
+      ),
+    });
+    const failingPair = await connectClient(failingServer);
+    try {
+      // Projects falls back cleanly to configured defaultProject
+      const projFallback = CompleteResultSchema.parse(
+        await failingPair.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        }),
+      );
+      assert.deepStrictEqual(projFallback.completion, {
+        values: ['DemoProject'],
+        total: 1,
+        hasMore: false,
+      });
+
+      // Repositories degrades to empty completions without throwing
+      const repoFallback = CompleteResultSchema.parse(
+        await failingPair.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'repositoryId', value: '' },
+        }),
+      );
+      assert.deepStrictEqual(repoFallback.completion, {
+        values: [],
+        total: 0,
+        hasMore: false,
+      });
+    } finally {
+      await failingPair.close();
+    }
+  });
+
+  void it('infers workspace project from stdio roots/list via detectAzureDevOpsFromGitCwd without mutating config or env, and respects roots/list_changed', async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ado-roots-test-'));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+    const repoA = path.join(tmpDir, 'repo-a');
+    const repoB = path.join(tmpDir, 'repo-b');
+    fs.mkdirSync(repoA);
+    fs.mkdirSync(repoB);
+    execFileSync('git', ['init'], { cwd: repoA, stdio: 'ignore' });
+    execFileSync(
+      'git',
+      [
+        'remote',
+        'add',
+        'origin',
+        'https://dev.azure.com/contoso/InferredAlpha/_git/alpha-app',
+      ],
+      { cwd: repoA, stdio: 'ignore' },
+    );
+    execFileSync('git', ['init'], { cwd: repoB, stdio: 'ignore' });
+    execFileSync(
+      'git',
+      [
+        'remote',
+        'add',
+        'origin',
+        'https://dev.azure.com/contoso/InferredBeta/_git/beta-app',
+      ],
+      { cwd: repoB, stdio: 'ignore' },
+    );
+
+    const prevDefaultProjectEnv = process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
+    const config = {
+      organizationUrl: 'https://dev.azure.com/contoso',
+      authMethod: AuthenticationMethod.PersonalAccessToken,
+      personalAccessToken: 'test-pat-secret-value-123456',
+      transport: 'stdio' as const,
+      toolsets: ['repositories'],
+    };
+
+    const seenToolProjects: string[] = [];
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getRepositories: mock.fn((projectId: string) => {
+            seenToolProjects.push(projectId);
+            return Promise.resolve([{ id: 'r1', name: `${projectId}-repo` }]);
+          }),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    let activeRoots = [{ uri: pathToFileURL(repoA).href, name: 'Repo A' }];
+    let listRootsCalls = 0;
+
+    const server = createAzureDevOpsServer(config, {
+      webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)),
+    });
+    const pair = await connectClient(server, {
+      advertiseRoots: true,
+      rootsHandler: () => {
+        listRootsCalls += 1;
+        return Promise.resolve({ roots: activeRoots });
+      },
+    });
+
+    try {
+      // Prompt omits projectId -> resolves InferredAlpha from real git remote
+      const prompt1 = await pair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      assert.match(prompt1.description ?? '', /InferredAlpha/);
+      assert.strictEqual(listRootsCalls, 1);
+
+      // Tool call omits projectId -> uses cached workspace hint without calling roots/list again
+      await pair.client.callTool({
+        name: 'list_repositories',
+        arguments: {},
+      });
+      assert.deepStrictEqual(seenToolProjects, ['InferredAlpha']);
+      assert.strictEqual(listRootsCalls, 1);
+
+      // Global env and input config remain completely untouched
+      assert.strictEqual(
+        process.env.AZURE_DEVOPS_DEFAULT_PROJECT,
+        prevDefaultProjectEnv,
+      );
+      assert.strictEqual('defaultProject' in config, false);
+
+      // Client sends notifications/roots/list_changed -> cache invalidates and picks up Repo B
+      activeRoots = [{ uri: pathToFileURL(repoB).href, name: 'Repo B' }];
+      await pair.client.sendRootsListChanged();
+
+      const prompt2 = await pair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      assert.match(prompt2.description ?? '', /InferredBeta/);
+      assert.strictEqual(listRootsCalls, 2);
+    } finally {
+      await pair.close();
+    }
+  });
+
+  void it('never calls roots/list on HTTP transport, when defaultProject is set, or when client omits roots capability, and handles roots/list errors gracefully', async () => {
+    let httpRootsCalls = 0;
+    const httpServer = createAzureDevOpsServer({
+      organizationUrl: 'https://dev.azure.com/contoso',
+      authMethod: AuthenticationMethod.PersonalAccessToken,
+      personalAccessToken: 'test-pat-secret-value-123456',
+      transport: 'http',
+    });
+    const httpPair = await connectClient(httpServer, {
+      advertiseRoots: true,
+      rootsHandler: () => {
+        httpRootsCalls += 1;
+        return Promise.resolve({ roots: [{ uri: 'file:///tmp/repo' }] });
+      },
+    });
+    try {
+      const prompt = await httpPair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      assert.match(prompt.description ?? '', /<default project>/);
+      assert.strictEqual(httpRootsCalls, 0);
+    } finally {
+      await httpPair.close();
+    }
+
+    // Explicit defaultProject skips roots/list even on stdio with roots capability
+    let defaultProjRootsCalls = 0;
+    const explicitServer = createAzureDevOpsServer(baseConfig);
+    const explicitPair = await connectClient(explicitServer, {
+      advertiseRoots: true,
+      rootsHandler: () => {
+        defaultProjRootsCalls += 1;
+        return Promise.resolve({ roots: [{ uri: 'file:///tmp/repo' }] });
+      },
+    });
+    try {
+      const prompt = await explicitPair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      assert.match(prompt.description ?? '', /DemoProject/);
+      assert.strictEqual(defaultProjRootsCalls, 0);
+    } finally {
+      await explicitPair.close();
+    }
+
+    // Failing roots/list handler degrades gracefully without throwing
+    const failingRootsServer = createAzureDevOpsServer({
+      organizationUrl: 'https://dev.azure.com/contoso',
+      authMethod: AuthenticationMethod.PersonalAccessToken,
+      personalAccessToken: 'test-pat-secret-value-123456',
+      transport: 'stdio',
+    });
+    const failingRootsPair = await connectClient(failingRootsServer, {
+      advertiseRoots: true,
+      rootsHandler: () => Promise.reject(new Error('client roots failed')),
+    });
+    try {
+      const prompt = await failingRootsPair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      assert.match(prompt.description ?? '', /<default project>/);
+    } finally {
+      await failingRootsPair.close();
+    }
+
+    // buildEffectiveHttpSessionConfig always forces transport: 'http' fail-closed
+    const httpEffective = buildEffectiveHttpSessionConfig(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'pat',
+        transport: 'stdio',
+      },
+      { disabledTools: [] },
+    );
+    assert.strictEqual(httpEffective.transport, 'http');
+
+    // Completions without projectId/repositoryId or for non-completable args degrade cleanly to empty
+    const noDefaultServer = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'test-pat-secret-value-123456',
+      },
+      {
+        webApiFactory: mock.fn(() =>
+          Promise.resolve({
+            getCoreApi: () =>
+              Promise.resolve({
+                getAllTeams: () =>
+                  Promise.resolve([{ id: 't1', name: 'Global Team' }]),
+              }),
+          } as unknown as WebApi),
+        ),
+      },
+    );
+    const noDefaultPair = await connectClient(noDefaultServer);
+    try {
+      const noneRes = CompleteResultSchema.parse(
+        await noDefaultPair.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'pullRequestId', value: '1' },
+        }),
+      );
+      assert.deepStrictEqual(noneRes.completion.values, []);
+
+      const noProjRepoRes = CompleteResultSchema.parse(
+        await noDefaultPair.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'repositoryId', value: '' },
+        }),
+      );
+      assert.deepStrictEqual(noProjRepoRes.completion.values, []);
+
+      const noProjBranchRes = CompleteResultSchema.parse(
+        await noDefaultPair.client.complete({
+          ref: { type: 'ref/prompt', name: 'release-readiness' },
+          argument: { name: 'branch', value: '' },
+        }),
+      );
+      assert.deepStrictEqual(noProjBranchRes.completion.values, []);
+
+      const noProjWitRes = CompleteResultSchema.parse(
+        await noDefaultPair.client.complete({
+          ref: {
+            type: 'ref/resource',
+            uri: 'ado://{organization}/{project}/work-item-types/{type}',
+          },
+          argument: { name: 'type', value: '' },
+        }),
+      );
+      assert.deepStrictEqual(noProjWitRes.completion.values, []);
+
+      const orgTeamsRes = CompleteResultSchema.parse(
+        await noDefaultPair.client.complete({
+          ref: { type: 'ref/prompt', name: 'sprint-standup' },
+          argument: { name: 'teamId', value: 'Glo' },
+        }),
+      );
+      assert.deepStrictEqual(orgTeamsRes.completion.values, ['Global Team']);
+    } finally {
+      await noDefaultPair.close();
+    }
+  });
+});
