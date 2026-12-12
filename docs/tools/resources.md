@@ -2,11 +2,11 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The Model Context Protocol (MCP) server advertises nine `ado://` resource URI templates (`ADO_RESOURCE_TEMPLATES`) plus resource subscription methods. Use resource URIs to read Git repository files directly or subscribe to live Azure DevOps event feeds.
+The Model Context Protocol (MCP) server advertises ten `ado://` resource URI templates (`ADO_RESOURCE_TEMPLATES`) plus resource subscription methods. Use resource URIs to read Git repository files, inspect work item type form layouts, or subscribe to live Azure DevOps event feeds.
 
 ## Resource URI Templates
 
-The server advertises all **nine** templates through MCP `resources/templates/list` when the `events` toolset is enabled. When the `events` toolset is disabled (including under `entra-obo`), the server advertises only the five repository content templates.
+The server advertises all **ten** templates through MCP `resources/templates/list` when the `events` toolset is enabled. When the `events` toolset is disabled (including under `entra-obo`), the server advertises the five repository content templates and the work item type template.
 
 ### Repository Content Templates
 
@@ -17,6 +17,12 @@ The server advertises all **nine** templates through MCP `resources/templates/li
 | Commit Content | `ado://{organization}/{project}/{repo}/commits/{commit}/contents{/path*}` | Content from a specific commit in a repository |
 | Tag Content | `ado://{organization}/{project}/{repo}/tags/{tag}/contents{/path*}` | Content from a specific tag in a repository |
 | Pull Request Content | `ado://{organization}/{project}/{repo}/pullrequests/{prId}/contents{/path*}` | Content from a specific pull request in a repository |
+
+### Work Item Type Template
+
+| Name | URI Template | MIME Type | Description |
+| --- | --- | --- | --- |
+| Work Item Type | `ado://{organization}/{project}/work-item-types/{type}` | `application/json` | Work item type form layout and field metadata (visible, required, and hidden fields) |
 
 ### Event Feed Templates
 
@@ -41,6 +47,7 @@ All four event feed resources return `application/json` payloads from the server
 - `{prId}`: Positive integer pull request ID.
 - `{runId}`: Positive integer pipeline or build run ID.
 - `{workItemId}`: Positive integer work item ID.
+- `{type}`: Work item type name such as `Bug`, `Task`, or percent-encoded `User%20Story`.
 
 ## Repository Resource Examples
 
@@ -68,6 +75,12 @@ Read a file at a specific commit, tag, or pull request:
 ado://myorg/MyProject/MyRepo/commits/a1b2c3d4e5f6a7b8c9d0/contents/src/index.ts
 ado://myorg/MyProject/MyRepo/tags/v1.0.0/contents/README.md
 ado://myorg/MyProject/MyRepo/pullrequests/42/contents/src/index.ts
+```
+
+Read form layout and field metadata for a work item type (returns JSON with MIME type `application/json`):
+
+```text
+ado://myorg/MyProject/work-item-types/User%20Story
 ```
 
 ## Event Subscriptions and SEP-3415 Alignment
@@ -162,4 +175,5 @@ The server keeps `content[0].text` and Spotlighting delimiters unchanged. If a r
 - [`get_repository_details`](./repositories.md#get_repository_details): Get repository statistics and refs.
 - [`list_repositories`](./repositories.md#list_repositories): List repositories in a project.
 - [`search_code`](./search.md#search_code): Search code across repositories.
+- [`get_work_item_type`](./work-items.md#get_work_item_type): Retrieve work item type form layout and field metadata with explicit tool parameters.
 - [`list_event_types`](./events.md#list_event_types) and [`poll_events`](./events.md#poll_events): Inspect event schemas and poll buffered events by cursor.

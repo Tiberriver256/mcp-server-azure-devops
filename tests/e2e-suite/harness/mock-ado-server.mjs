@@ -4172,12 +4172,85 @@ export async function createMockAdoServer(options = {}) {
         }
       }
 
-      // Work item types & fields (hidden secondary call from get_work_item!)
+      // Work item types & fields
       if (method === 'GET' && restLower[1] === 'workitemtypes') {
         if (restSegments.length === 2) {
           return sendJson(res, 200, {
             count: state.workItemTypes.length,
             value: state.workItemTypes,
+          });
+        }
+        if (restSegments.length === 3) {
+          const requestedType = decodeURIComponent(restSegments[2]);
+          const matched = state.workItemTypes.find(
+            (t) => t.name.toLowerCase() === requestedType.toLowerCase(),
+          );
+          if (!matched) {
+            return sendJson(res, 404, {
+              message: `TF401232: Work item type '${requestedType}' does not exist.`,
+            });
+          }
+          return sendJson(res, 200, {
+            name: matched.name,
+            referenceName: `Microsoft.VSTS.WorkItemTypes.${matched.name.replace(/\s+/g, '')}`,
+            description: matched.description,
+            xmlForm:
+              '<FORM><WebLayout><SystemControls>' +
+              '<Control Type="FieldControl" FieldName="System.Title" />' +
+              '<Control Type="FieldControl" FieldName="System.State" />' +
+              '<Control Type="FieldControl" FieldName="System.AssignedTo" />' +
+              '<Control Type="WorkItemClassificationControl" FieldName="System.AreaPath" />' +
+              '<Control Type="WorkItemClassificationControl" FieldName="System.IterationPath" />' +
+              '<Control Type="FieldControl" FieldName="System.Tags" />' +
+              '</SystemControls><Page Label="Details"><Section><Group Label="Description">' +
+              '<Control Type="HtmlFieldControl" FieldName="System.Description" />' +
+              '<Control Type="FieldControl" FieldName="Microsoft.VSTS.Common.Priority" />' +
+              '<Control Type="FieldControl" FieldName="Microsoft.VSTS.Scheduling.StoryPoints" />' +
+              '<Control Type="FieldControl" FieldName="System.History" />' +
+              '<Control Type="FieldControl" FieldName="Custom.InternalFlag" Visible="false" />' +
+              '</Group></Section></Page></WebLayout></FORM>',
+            fieldInstances: [
+              {
+                name: 'Title',
+                referenceName: 'System.Title',
+                alwaysRequired: true,
+              },
+              {
+                name: 'State',
+                referenceName: 'System.State',
+                alwaysRequired: true,
+              },
+              {
+                name: 'Assigned To',
+                referenceName: 'System.AssignedTo',
+                alwaysRequired: false,
+              },
+              {
+                name: 'Description',
+                referenceName: 'System.Description',
+                alwaysRequired: false,
+              },
+              {
+                name: 'Priority',
+                referenceName: 'Microsoft.VSTS.Common.Priority',
+                alwaysRequired: false,
+              },
+              {
+                name: 'Story Points',
+                referenceName: 'Microsoft.VSTS.Scheduling.StoryPoints',
+                alwaysRequired: false,
+              },
+              {
+                name: 'Internal Flag',
+                referenceName: 'Custom.InternalFlag',
+                alwaysRequired: false,
+              },
+              {
+                name: 'Watermark',
+                referenceName: 'System.Watermark',
+                alwaysRequired: false,
+              },
+            ],
           });
         }
         if (restLower[3] === 'fields') {

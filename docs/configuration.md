@@ -185,6 +185,8 @@ Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) to isol
 
 Disable Spotlighting only when a trusted local client cannot parse the wrapper by passing `--no-spotlighting` or `AZURE_DEVOPS_SPOTLIGHTING=false`.
 
+Tools that declare an MCP 2025-06-18 `outputSchema` also emit a raw JSON object in `structuredContent`. Spotlighting wraps `content[0].text` while leaving `structuredContent` and `resource_link` blocks untouched so schema validators and typed clients can parse `structuredContent` directly. Always treat both `content[0].text` and `structuredContent` as untrusted external data.
+
 ## Organization URLs and `AZURE_DEVOPS_API_VERSION` Matrix
 
 ### Supported `AZURE_DEVOPS_ORG_URL` Formats
@@ -202,7 +204,7 @@ Disable Spotlighting only when a trusted local client cannot parse the wrapper b
 
 | Product | Recommended `AZURE_DEVOPS_API_VERSION` | Max Preview Version | Analytics Open Data Protocol (OData) Versions | Key Notes |
 | --- | --- | --- | --- | --- |
-| Azure DevOps Services (Cloud) | `7.1` (default) | `7.2-preview` | `v1.0`, `v2.0`, `v3.0-preview`, `v4.0-preview` | Supports all 77 tools |
+| Azure DevOps Services (Cloud) | `7.1` (default) | `7.2-preview` | `v1.0`, `v2.0`, `v3.0-preview`, `v4.0-preview` | Supports all 78 tools |
 | Azure DevOps Server 2022 | `7.0` | `7.0-preview` | `v1.0`, `v2.0`, `v3.0-preview`, `v4.0-preview` | Cloud-only tools (`get_me`, `list_organizations`) are unavailable |
 | Azure DevOps Server 2020 | `6.0` | `6.0-preview` | `v1.0`, `v2.0`, `v3.0-preview` | `pipelines`, `search`, `build/stages`, and `wiki/pagesbatch` use `6.0-preview.1` |
 | Azure DevOps Server 2019 | `5.0` | `5.0-preview` | `v1.0`, `v2.0`, `v3.0-preview` (requires Analytics extension) | `pipelines`, `build/stages`, `wiki/pagesbatch`, and `testplan` APIs are absent on Server 2019 Release to Manufacturing (RTM) |

@@ -37,6 +37,12 @@ export interface ParsedAdoEventResourceUri {
   readonly target: AdoEventResourceRef;
 }
 
+export interface ParsedAdoWorkItemTypeResourceUri {
+  readonly organization: string;
+  readonly project: string;
+  readonly workItemType: string;
+}
+
 export const ADO_RESOURCE_TEMPLATES: readonly AdoResourceTemplate[] = [
   {
     uriTemplate: 'ado://{organization}/{project}/{repo}/contents{/path*}',
@@ -66,6 +72,13 @@ export const ADO_RESOURCE_TEMPLATES: readonly AdoResourceTemplate[] = [
       'ado://{organization}/{project}/{repo}/pullrequests/{prId}/contents{/path*}',
     name: 'Pull Request Content',
     description: 'Content from a specific pull request in a repository',
+  },
+  {
+    uriTemplate: 'ado://{organization}/{project}/work-item-types/{type}',
+    name: 'Work Item Type',
+    description:
+      'Work item type form layout and field metadata (visible, required, and hidden fields)',
+    mimeType: 'application/json',
   },
   ...ADO_EVENT_RESOURCE_TEMPLATES,
 ];
@@ -481,5 +494,75 @@ export function parseAdoEventResourceUri(
       throw new AzureDevOpsResourceNotFoundError(
         `Unsupported event resource type '${kind}' in URI: ${uriString}`,
       );
+  }
+}
+
+/**
+ * Construct a canonical `ado://{organization}/{project}/work-item-types/{type}`
+ * MCP resource URI preserving exact organization, project, and type casing.
+ */
+export function buildAdoWorkItemTypeResourceUri(
+  parsed: ParsedAdoWorkItemTypeResourceUri,
+): string {
+  const org = encodePathSegment(parsed.organization);
+  const project = encodePathSegment(parsed.project);
+  const workItemType = encodePathSegment(parsed.workItemType);
+  return `ado://${org}/${project}/work-item-types/${workItemType}`;
+}
+
+/**
+ * Parse an `ado://{organization}/{project}/work-item-types/{type}` MCP resource URI.
+ */
+export function parseAdoWorkItemTypeResourceUri(
+  uriString: string,
+): ParsedAdoWorkItemTypeResourceUri {
+  let uri: URL;
+  try {
+    uri = new URL(uriString);
+  } catch {
+    throw new AzureDevOpsResourceNotFoundError(
+      `Invalid work item type resource URI: ${uriString}`,
+    );
+  }
+
+  if (uri.protocol !== 'ado:') {
+    throw new AzureDevOpsResourceNotFoundError(
+      `Unsupported protocol: ${uri.protocol}`,
+    );
+  }
+
+  const allSegments = extractRawAdoSegments(uriString).map((segment) =>
+    safeDecode(segment),
+  );
+
+  if (allSegments.length !== 4 || allSegments[2] !== 'work-item-types') {
+    throw new AzureDevOpsResourceNotFoundError(
+      `Invalid work item type resource URI '${uriString}'. Expected ado://{organization}/{project}/work-item-types/{type}`,
+    );
+  }
+
+  const [organization, project, , workItemType] = allSegments;
+  if (
+    organization.trim().length === 0 ||
+    project.trim().length === 0 ||
+    workItemType.trim().length === 0
+  ) {
+    throw new AzureDevOpsResourceNotFoundError(
+      `Invalid work item type resource URI '${uriString}'. Organization, project, and work item type must be non-empty.`,
+    );
+  }
+
+  return { organization, project, workItemType };
+}
+
+/**
+ * Return true iff the URI is a valid `ado://{organization}/{project}/work-item-types/{type}` URI.
+ */
+export function isAdoWorkItemTypeResourceUri(uriString: string): boolean {
+  try {
+    parseAdoWorkItemTypeResourceUri(uriString);
+    return true;
+  } catch {
+    return false;
   }
 }

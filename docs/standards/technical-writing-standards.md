@@ -146,8 +146,8 @@ Applies to `USER` and `AGENT-MCP` documentation across `docs/tools/*.md` and run
 | `TOOL-10` | MUST | `USER`, `AGENT-MCP` | `REVIEW-RUBRIC` | Document HTTP lockout and `--read-only` exclusion directly inside `create_work_item_attachment` and `get_work_item_attachment` sections. |
 | `TOOL-11` | MUST | `USER`, `AGENT-MCP` | `REVIEW-RUBRIC` | Follow a consistent five-part tool layout: summary, parameters table, response shape, error cases, and minimal JSON example. |
 | `TOOL-12` | MUST | `USER`, `AGENT-MCP` | `REVIEW-RUBRIC` | Show real MCP JSON argument objects in tool usage examples instead of fictional JavaScript Software Development Kit (SDK) wrappers. |
-| `TOOL-13` | MUST | `USER`, `AGENT-MCP` | `REVIEW-RUBRIC` | Do not duplicate the full 77-tool list inside [README.md](../../README.md). Summarize the 13 toolsets and link to [docs/tools/README.md](../tools/README.md). |
-| `TOOL-14` | MUST | `USER`, `AGENT-MCP` | `CI-PARITY` | Document 100% of `ADO_RESOURCE_TEMPLATES` (all 5 repository content templates and all 4 event feed templates) in [docs/tools/resources.md](../tools/resources.md). |
+| `TOOL-13` | MUST | `USER`, `AGENT-MCP` | `REVIEW-RUBRIC` | Do not duplicate the full 78-tool list inside [README.md](../../README.md). Summarize the 13 toolsets and link to [docs/tools/README.md](../tools/README.md). |
+| `TOOL-14` | MUST | `USER`, `AGENT-MCP` | `CI-PARITY` | Document 100% of `ADO_RESOURCE_TEMPLATES` (all 5 repository content templates, the work item type template, and all 4 event feed templates) in [docs/tools/resources.md](../tools/resources.md). |
 | `TOOL-15` | MUST | `USER`, `AGENT-MCP` | `REVIEW-RUBRIC` | Document `resources/subscribe`, `resources/unsubscribe`, and SEP-3415 `events/list`, `events/poll`, and `events/stream` methods in [docs/tools/resources.md](../tools/resources.md) and [docs/tools/events.md](../tools/events.md). |
 | `TOOL-16` | MUST | `USER`, `AGENT-MCP` | `REVIEW-RUBRIC` | Document the seven Open Data Protocol (OData) `[BLOCKED]` security guardrails and pagination behavior in [docs/tools/analytics.md](../tools/analytics.md). |
 | `TOOL-17` | MUST | `AGENT-MCP` | `CI-PARITY` | Ensure every `defineTool()` registration provides a non-empty description and explicit `annotations` object. |
@@ -221,9 +221,9 @@ Overall score equals the arithmetic mean of the 20 item scores. Hard-fail veto g
 | 3 | IA and Audience | Single source of truth | The repository deletes duplicate guides (`azure-identity-authentication.md`, `testing/setup.md`, and the full README tool list). |
 | 4 | IA and Audience | Concise README focus | [README.md](../../README.md) stays at or under 50 rendered visible lines (175 raw lines) with clear cloud versus on-premises positioning and progressive-disclosure quickstarts. |
 | 5 | IA and Audience | Zero orphan docs | An index, `AGENTS.md`, or `llms.txt` links every `.md` file under `docs/`. |
-| 6 | Accuracy and Parity | 100% tool and schema parity | All 77 tools have detail pages matching live Zod parameters, enums, and annotations. |
+| 6 | Accuracy and Parity | 100% tool and schema parity | All 78 tools have detail pages matching live Zod parameters, enums, and annotations. |
 | 7 | Accuracy and Parity | 100% environment variable and CLI flag parity | All 35 runtime environment variables, 3 Azure Identity environment variables, and 22 CLI flags match `src/` in [docs/configuration.md](../configuration.md). |
-| 8 | Accuracy and Parity | 100% resource URI and events parity | All 9 `ado://` templates and SEP-3415 `events/*` handlers match `src/server.ts`. |
+| 8 | Accuracy and Parity | 100% resource URI and events parity | All 10 `ado://` templates and SEP-3415 `events/*` handlers match `src/server.ts`. |
 | 9 | Accuracy and Parity | Cloud versus on-premises compatibility accuracy | Product badges and `AZURE_DEVOPS_API_VERSION` guidance match server profiles and REST research. |
 | 10 | Accuracy and Parity | Contributor, script, and roadmap accuracy | Every `npm run` command, directory tree, TypeScript rule, test count, and roadmap item matches code. |
 | 11 | Prose and Clarity | ASD-STE100 and Global English compliance | Active voice, imperative steps, short sentences, zero em dashes, zero semicolon parataxis, zero filler words. |

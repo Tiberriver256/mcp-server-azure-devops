@@ -16,6 +16,33 @@ export const GetWorkItemSchema = z.object({
     .describe(
       'The level of detail to include in the response: "none", "relations", "fields", "links", or "all". Defaults to "all" if not specified.',
     ),
+  fields: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'Optional list of field reference names to include explicitly, including hidden or internal fields.',
+    ),
+  includeHiddenFields: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include all hidden and internal fields (such as WEF_* and System.Watermark) instead of projecting to form-visible fields. Defaults to false.',
+    ),
+});
+
+/**
+ * Schema for getting work item type metadata and form layout
+ */
+export const GetWorkItemTypeSchema = z.object({
+  workItemType: z
+    .string()
+    .trim()
+    .min(1, 'workItemType must not be empty')
+    .describe(
+      'The name of the work item type (for example, "Task", "Bug", or "User Story")',
+    ),
+  projectId: z.string().optional().describe(projectIdDescription),
+  organizationId: z.string().optional().describe(organizationIdDescription),
 });
 
 /**

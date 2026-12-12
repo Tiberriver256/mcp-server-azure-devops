@@ -16,7 +16,9 @@ import {
   defineTool,
   formatToolResult,
   formatToolTitle,
+  jsonToolResult,
 } from './tool-registry.ts';
+import { toJsonSchema, toOutputJsonSchema } from '../utils/to-json-schema.ts';
 
 const EXPECTED_ANNOTATION_KEYS = [
   'destructiveHint',
@@ -27,7 +29,7 @@ const EXPECTED_ANNOTATION_KEYS = [
 ];
 
 void describe('tool-registry contract differential tests: Zod definitions vs MCP ListTools JSON Schema', () => {
-  void it('validates all 77 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
+  void it('validates all 78 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
     const server = createAzureDevOpsServer({
       organizationUrl: 'https://dev.azure.com/contract-org',
       authMethod: AuthenticationMethod.PersonalAccessToken,
@@ -52,7 +54,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
 
     // 1. Validate against official MCP SDK ListToolsResultSchema
     const mcpResult = ListToolsResultSchema.parse(rawResult);
-    assert.strictEqual(mcpResult.tools.length, 77);
+    assert.strictEqual(mcpResult.tools.length, 78);
 
     // 2. Build independent catalog from feature modules
     const modules = getFeatureModules();
@@ -65,11 +67,11 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     const registeredList = TOOLSET_NAMES.flatMap(
       (ts) => registeredRegistry[ts],
     );
-    assert.strictEqual(registeredList.length, 77);
+    assert.strictEqual(registeredList.length, 78);
 
     // 3. No duplicate tool names across all toolsets
     const names = registeredList.map((t) => t.name);
-    assert.strictEqual(new Set(names).size, 77);
+    assert.strictEqual(new Set(names).size, 78);
     assert.deepStrictEqual(
       mcpResult.tools.map((t) => t.name),
       names,
@@ -288,6 +290,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     assert.strictEqual(formatToolTitle('get_work_item'), 'Get Work Item');
     assert.strictEqual(formatToolTitle('get_pr_url_by_id'), 'Get PR URL By ID');
     assert.strictEqual(formatToolTitle('run_wiql_api'), 'Run WIQL API');
+    assert.strictEqual(formatToolTitle('___'), '___');
 
     const roTool = defineTool({
       name: 'sample_read',
@@ -301,6 +304,25 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     assert.deepStrictEqual(roTool.annotations, {
       title: 'Custom Read Title',
       readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+
+    const rwToolCustom = defineTool({
+      name: 'sample_write_custom',
+      description: 'Write sample custom',
+      schema: z.object({}),
+      readOnly: false,
+      destructive: false,
+      idempotent: true,
+      title: 'Custom Write Title',
+      openWorld: false,
+      handler: () => Promise.resolve('ok'),
+    });
+    assert.deepStrictEqual(rwToolCustom.annotations, {
+      title: 'Custom Write Title',
+      readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: false,
@@ -343,5 +365,158 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
 
     const validMcp = { content: [{ type: 'text' as const, text: 'ok' }] };
     assert.strictEqual(formatToolResult(validMcp), validMcp);
+
+    const validMcpWithMeta = {
+      content: [{ type: 'text' as const, text: 'ok' }],
+      structuredContent: { ok: true },
+      isError: false,
+    };
+    assert.strictEqual(formatToolResult(validMcpWithMeta), validMcpWithMeta);
+
+    assert.deepStrictEqual(formatToolResult('plain text'), {
+      content: [{ type: 'text', text: 'plain text' }],
+    });
+
+    const invalidStructuredMcp = {
+      content: [{ type: 'text' as const, text: 'ok' }],
+      structuredContent: ['not-an-object'],
+    };
+    const wrappedInvalid = formatToolResult(invalidStructuredMcp);
+    assert.notStrictEqual(wrappedInvalid, invalidStructuredMcp);
+    assert.deepStrictEqual(
+      JSON.parse(wrappedInvalid.content[0].text),
+      invalidStructuredMcp,
+    );
+
+    const invalidIsErrorMcp = {
+      content: [{ type: 'text' as const, text: 'ok' }],
+      isError: 'yes',
+    };
+    const wrappedInvalidErr = formatToolResult(invalidIsErrorMcp);
+    assert.notStrictEqual(wrappedInvalidErr, invalidIsErrorMcp);
+  });
+
+  void it('supports outputSchema, jsonToolResult, and structuredContent normalization with lazy caching', async () => {
+    const outSchema = z.object({
+      id: z.number(),
+      createdAt: z.string(),
+    });
+    const inSchema = z.object({ id: z.number().optional() });
+    assert.strictEqual(toJsonSchema(inSchema), toJsonSchema(inSchema));
+    const firstConverted = toOutputJsonSchema(outSchema);
+    const secondConverted = toOutputJsonSchema(outSchema);
+    assert.strictEqual(firstConverted, secondConverted);
+    assert.strictEqual(firstConverted.type, 'object');
+
+    assert.throws(
+      () => toOutputJsonSchema(z.array(z.string())),
+      /object-rooted JSON Schema/,
+    );
+    assert.throws(
+      () => toOutputJsonSchema(z.string()),
+      /object-rooted JSON Schema/,
+    );
+
+    const createdAt = new Date('2026-12-12T12:00:00.000Z');
+    const structuredOnly = jsonToolResult({
+      id: 7,
+      createdAt,
+      omitted: undefined,
+    });
+    assert.deepStrictEqual(structuredOnly.structuredContent, {
+      id: 7,
+      createdAt: '2026-12-12T12:00:00.000Z',
+    });
+    assert.deepStrictEqual(
+      JSON.parse(structuredOnly.content[0].text),
+      structuredOnly.structuredContent,
+    );
+
+    const withLegacyArrayText = jsonToolResult(
+      { items: [{ id: 1 }], count: 1 },
+      [{ id: 1 }],
+    );
+    assert.deepStrictEqual(JSON.parse(withLegacyArrayText.content[0].text), [
+      { id: 1 },
+    ]);
+    assert.deepStrictEqual(withLegacyArrayText.structuredContent, {
+      items: [{ id: 1 }],
+      count: 1,
+    });
+
+    assert.throws(
+      () =>
+        jsonToolResult({
+          toJSON: () => [1, 2, 3],
+        }),
+      /must serialize to a JSON object/,
+    );
+    assert.throws(
+      () =>
+        jsonToolResult({
+          toJSON: () => undefined,
+        }),
+      /must serialize to a JSON object/,
+    );
+
+    const nonJsonObjText = jsonToolResult({ ok: true }, () => 'ignored');
+    assert.strictEqual(nonJsonObjText.content[0].text, '');
+
+    // formatToolResult with includeStructuredContent handles non-object toJSON safely
+    const arrayToJson = formatToolResult(
+      { toJSON: () => [1, 2] },
+      { includeStructuredContent: true },
+    );
+    assert.strictEqual(arrayToJson.structuredContent, undefined);
+    assert.strictEqual(arrayToJson.content[0].text, '[\n  1,\n  2\n]');
+
+    const undefinedToJson = formatToolResult(
+      { toJSON: () => undefined },
+      { includeStructuredContent: true },
+    );
+    assert.strictEqual(undefinedToJson.structuredContent, undefined);
+    assert.strictEqual(undefinedToJson.content[0].text, '');
+
+    const structuredTool = defineTool({
+      name: 'sample_structured',
+      description: 'Return structured object',
+      schema: z.object({ id: z.number() }),
+      outputSchema: outSchema,
+      readOnly: true,
+      handler: (_ctx, input) => Promise.resolve({ id: input.id, createdAt }),
+    });
+    assert.strictEqual(structuredTool.outputSchema, outSchema);
+    const def1 = structuredTool.toDefinition();
+    const def2 = structuredTool.toDefinition();
+    assert.strictEqual(def1, def2);
+    assert.strictEqual(def1.outputSchema?.type, 'object');
+
+    const execResult = await structuredTool.execute(
+      {} as Parameters<typeof structuredTool.execute>[0],
+      { id: 42 },
+    );
+    assert.deepStrictEqual(execResult.structuredContent, {
+      id: 42,
+      createdAt: '2026-12-12T12:00:00.000Z',
+    });
+    assert.deepStrictEqual(
+      JSON.parse(execResult.content[0].text),
+      execResult.structuredContent,
+    );
+
+    const defaultArgsTool = defineTool({
+      name: 'sample_default_args',
+      description: 'Execute with undefined rawArgs',
+      schema: z.object({}),
+      readOnly: true,
+      handler: () => Promise.resolve('done'),
+    });
+    const defaultArgsRes = await defaultArgsTool.execute(
+      {} as Parameters<typeof defaultArgsTool.execute>[0],
+      undefined,
+    );
+    assert.deepStrictEqual(defaultArgsRes, {
+      content: [{ type: 'text', text: 'done' }],
+    });
   });
 });

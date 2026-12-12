@@ -41,6 +41,7 @@ export const KNOWN_TOOLS_BY_TOOLSET: Readonly<
   'work-items': [
     'list_work_items',
     'get_work_item',
+    'get_work_item_type',
     'create_work_item',
     'update_work_item',
     'manage_work_item_link',

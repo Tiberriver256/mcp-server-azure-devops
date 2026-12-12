@@ -83,6 +83,7 @@ export interface ToolContext {
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly http: HttpClient;
   readonly eventEngine?: EventEngine;
+  readonly sessionCache?: Map<string, unknown>;
   readonly signal?: AbortSignal;
   readonly reportProgress?: ReportProgressFn;
 
@@ -338,11 +339,15 @@ export function createAzureDevOpsSession(
     return resolved;
   };
 
+  // Session-scoped metadata cache (e.g. parsed work item form layouts)
+  const sessionCache = new Map<string, unknown>();
+
   return {
     config,
     baseUrls,
     http,
     ...(deps.eventEngine ? { eventEngine: deps.eventEngine } : {}),
+    sessionCache,
     getWebApi,
     getAuthHeader,
     requestAzureDevOps,

@@ -2,11 +2,11 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **77 tools** across **13 toolsets** (**51 read-only** and **26 write**), plus `ado://` resources and events.
+The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **78 tools** across **13 toolsets** (**52 read-only** and **26 write**), plus `ado://` resources and events.
 
-Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 51 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
+Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 52 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
 
-Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) and wraps every `tools/call` text response in per-call 128-bit hexadecimal nonce delimiters. See [Prompt-Injection Spotlighting Format](../configuration.md#prompt-injection-spotlighting-format) for the exact wrapper format and opt-out flag.
+Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) and wraps every `tools/call` text response in per-call 128-bit hexadecimal nonce delimiters. Tools that declare an MCP 2025-06-18 `outputSchema` also return a raw JSON object in `structuredContent` alongside the spotlighted text block. See [Prompt-Injection Spotlighting Format](../configuration.md#prompt-injection-spotlighting-format) for the exact wrapper format, `structuredContent` boundary, and opt-out flag.
 
 ## Toolset Navigation
 
@@ -16,7 +16,7 @@ Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTI
 | `organizations` | [Organizations](./organizations.md) | 1 | 1 read-only | Accessible organizations on Azure DevOps Services |
 | `projects` | [Projects](./projects.md) | 4 | 4 read-only | Projects, process metadata, and teams |
 | `repositories` | [Repositories](./repositories.md) | 10 | 8 read-only, 2 write | Git repositories, files, trees, branches, and commits |
-| `work-items` | [Work Items](./work-items.md) | 11 | 4 read-only, 7 write | Work items, links, comments, revisions, and attachments |
+| `work-items` | [Work Items](./work-items.md) | 12 | 5 read-only, 7 write | Work items, types, form layouts, links, comments, revisions, and attachments |
 | `search` | [Search](./search.md) | 3 | 3 read-only | Code, wiki, and work item search |
 | `pull-requests` | [Pull Requests](./pull-requests.md) | 12 | 5 read-only, 7 write | Pull requests, comments, reviews, votes, checks, and merges |
 | `pipelines` | [Pipelines](./pipelines.md) | 10 | 8 read-only, 2 write | Pipelines, runs, artifacts, timelines, logs, tests, and retries |
@@ -29,7 +29,7 @@ Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTI
 Additional reference guides in this directory:
 
 - [Core Navigation Tools](./core-navigation.md) walks through top-down discovery across organizations, projects, repositories, and pull requests.
-- [Resource URIs](./resources.md) documents all nine `ado://` resource templates, subscriptions, and event feeds.
+- [Resource URIs](./resources.md) documents all ten `ado://` resource templates, subscriptions, and event feeds.
 
 ## Tools by Toolset
 
@@ -64,7 +64,8 @@ Additional reference guides in this directory:
 ### Work Item Tools (`work-items`)
 
 - [`list_work_items`](./work-items.md#list_work_items) (`read-only`): List work items in a project using Work Item Query Language (WIQL) or a saved query.
-- [`get_work_item`](./work-items.md#get_work_item) (`read-only`): Retrieve details of a specific work item by ID.
+- [`get_work_item`](./work-items.md#get_work_item) (`read-only`): Retrieve details of a specific work item by ID with form-aware field projection.
+- [`get_work_item_type`](./work-items.md#get_work_item_type) (`read-only`): Get form layout and field metadata (visible, required, and hidden fields) for a work item type.
 - [`create_work_item`](./work-items.md#create_work_item) (`write`): Create a new work item.
 - [`update_work_item`](./work-items.md#update_work_item) (`write`): Update fields, state, or tags on an existing work item.
 - [`manage_work_item_link`](./work-items.md#manage_work_item_link) (`write`): Add, remove, or update relationship links between work items.

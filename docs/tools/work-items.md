@@ -2,16 +2,19 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The `work-items` Model Context Protocol (MCP) toolset exposes 11 tools for managing work items, links, comments, revisions, and attachments. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
+The `work-items` Model Context Protocol (MCP) toolset exposes 12 tools for managing work items, work item types, links, comments, revisions, and attachments. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 
-Use the `work-items` toolset to query, inspect, create, update, link, comment on, audit revisions of, and manage file attachments for Azure DevOps work items. Ten tools support Azure DevOps Services and Azure DevOps Server 2019 Release to Manufacturing (RTM) and later. The `get_work_item_comments` tool requires Azure DevOps Services, Azure DevOps Server 2019 Update 1, or Server 2020 and later.
+Use the `work-items` toolset to query, inspect, create, update, link, comment on, audit revisions of, and manage file attachments for Azure DevOps work items. Eleven tools support Azure DevOps Services and Azure DevOps Server 2019 Release to Manufacturing (RTM) and later. The `get_work_item_comments` tool requires Azure DevOps Services, Azure DevOps Server 2019 Update 1, or Server 2020 and later.
+
+All 12 tools declare an MCP 2025-06-18 object-rooted `outputSchema` in `tools/list` and return `structuredContent` alongside backwards-compatible `content[0].text` JSON. For list tools (`list_work_items` and `get_work_item_revisions`), `structuredContent` wraps items in an object while `content[0].text` keeps the legacy array or revision JSON format.
 
 Under Streamable HTTP transport, the server blocks `create_work_item_attachment` and `get_work_item_attachment` through `HTTP_LOCKED_OUT_TOOLS` because both tools access the local filesystem. The server also marks `get_work_item_attachment` as a write tool (`readOnlyHint: false`), so `--read-only` excludes it because it writes downloaded files to local disk.
 
 - [`list_work_items`](#list_work_items)
 - [`get_work_item`](#get_work_item)
+- [`get_work_item_type`](#get_work_item_type)
 - [`create_work_item`](#create_work_item)
 - [`update_work_item`](#update_work_item)
 - [`manage_work_item_link`](#manage_work_item_link)
@@ -67,7 +70,7 @@ Returns a JSON array of `WorkItem` objects containing `id`, `rev`, `fields`, and
 
 ### `get_work_item`
 
-Get full details for a single work item by numeric ID.
+Get details for a single work item by numeric ID with form-aware field projection.
 
 - **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
 - **Compatibility**: Azure DevOps Services and Azure DevOps Server
@@ -78,10 +81,12 @@ Get full details for a single work item by numeric ID.
 | --- | --- | --- | --- |
 | `workItemId` | number | Yes | Numeric ID of the work item to retrieve. |
 | `expand` | string | No | Response expansion level: `none`, `relations`, `fields`, `links`, or `all`. Defaults to `all` when omitted. |
+| `fields` | string[] | No | Explicit list of field reference names to return, including hidden or internal fields. |
+| `includeHiddenFields` | boolean | No | Include all hidden and internal fields (such as `WEF_*` and `System.Watermark`) instead of projecting to form-visible fields. Defaults to `false`. |
 
 **Response**
 
-Returns a `WorkItem` object with `id`, `rev`, `fields`, `relations` (when expanded), and `url`.
+Returns a `WorkItem` object with `id`, `rev`, `fields`, `relations` (when expanded), `url`, `hiddenFieldCount`, and `hiddenFieldNames`. By default, the server parses the work item type `xmlForm` (cached per session) to show visible form fields and core fields. Hidden fields are summarized in `hiddenFieldCount` and `hiddenFieldNames`. When `xmlForm` is unavailable, the server keeps all non-internal fields.
 
 ```json
 {
@@ -92,7 +97,9 @@ Returns a `WorkItem` object with `id`, `rev`, `fields`, `relations` (when expand
     "System.State": "Active",
     "System.AssignedTo": "user@example.com"
   },
-  "url": "https://dev.azure.com/my-org/MyProject/_apis/wit/workItems/123"
+  "url": "https://dev.azure.com/my-org/MyProject/_apis/wit/workItems/123",
+  "hiddenFieldCount": 2,
+  "hiddenFieldNames": ["WEF_12345_Kanban.Column", "System.Watermark"]
 }
 ```
 
@@ -107,7 +114,61 @@ Returns a `WorkItem` object with `id`, `rev`, `fields`, `relations` (when expand
 ```json
 {
   "workItemId": 123,
-  "expand": "all"
+  "expand": "all",
+  "includeHiddenFields": false
+}
+```
+
+### `get_work_item_type`
+
+Get form layout and field metadata for a work item type in a project.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server (requires `Work Items (Read)` only)
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `workItemType` | string | Yes | Name of the work item type, such as `Task`, `Bug`, or `User Story`. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+
+**Response**
+
+Returns structured work item type metadata containing `name`, `referenceName`, `description`, `visibleFields`, `requiredFields`, `hiddenFields`, and detailed `fields` entries (`referenceName`, `name`, `alwaysRequired`, `visibleOnForm`, `helpText`, `defaultValue`, and `allowedValues`).
+
+```json
+{
+  "name": "User Story",
+  "referenceName": "Microsoft.VSTS.WorkItemTypes.UserStory",
+  "description": "Tracks user story work",
+  "visibleFields": ["System.Title", "System.State", "System.Description"],
+  "requiredFields": ["System.Title", "System.State"],
+  "hiddenFields": ["System.Watermark"],
+  "fields": [
+    {
+      "referenceName": "System.Title",
+      "name": "Title",
+      "alwaysRequired": true,
+      "visibleOnForm": true
+    }
+  ]
+}
+```
+
+**Error Cases**
+
+- Validation error when `workItemType` is empty or when `projectId` cannot be resolved.
+- Resource not found error when the project or work item type does not exist.
+- Permission error when credentials lack work item read access (`vso.work`).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "workItemType": "User Story"
 }
 ```
 

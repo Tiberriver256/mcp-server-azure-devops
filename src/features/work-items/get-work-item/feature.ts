@@ -1,19 +1,28 @@
 import type { WebApi } from 'azure-devops-node-api';
-import type { WorkItemTypeFieldWithReferences } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
-import {
-  WorkItemExpand,
-  WorkItemTypeFieldsExpandLevel,
-} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import { WorkItemExpand } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
 } from '../../../shared/errors/index.ts';
 import type { WorkItem } from '../types.ts';
+import {
+  buildFormLayoutCacheKey,
+  parseXmlFormLayout,
+  projectWorkItemFields,
+} from '../form-layout.ts';
+import type { ParsedWorkItemFormLayout } from '../form-layout.ts';
 
-const workItemTypeFieldsCache: Record<
-  string,
-  Record<string, WorkItemTypeFieldWithReferences[]>
-> = {};
+export interface GetWorkItemFeatureOptions {
+  readonly fields?: readonly string[];
+  readonly includeHiddenFields?: boolean;
+  readonly sessionCache?: Map<string, unknown>;
+  readonly organizationKey?: string;
+}
+
+export interface ProjectedWorkItem extends WorkItem {
+  readonly hiddenFieldCount: number;
+  readonly hiddenFieldNames: string[];
+}
 
 /**
  * Maps string-based expansion options to the WorkItemExpand enum
@@ -26,20 +35,37 @@ const expandMap: Record<string, WorkItemExpand> = {
   all: WorkItemExpand.All,
 };
 
+function isParsedFormLayout(value: unknown): value is ParsedWorkItemFormLayout {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'visibleFieldNames' in value &&
+    'hiddenControlFieldNames' in value &&
+    'hasXmlForm' in value
+  );
+}
+
 /**
- * Get a work item by ID
+ * Get a work item by ID with form-aware field projection.
+ *
+ * Fetches the work item type's `xmlForm` (cached per session by org, project,
+ * and type) to show form-visible fields by default while summarizing hidden
+ * internal fields (`hiddenFieldCount`, `hiddenFieldNames`). Degrades gracefully
+ * when `getWorkItemType` is unavailable or fails.
  *
  * @param connection The Azure DevOps WebApi connection
  * @param workItemId The ID of the work item
  * @param expand Optional expansion options (defaults to 'all')
- * @returns The work item details
+ * @param options Optional field projection and session caching controls
+ * @returns The work item details with projected fields
  * @throws {AzureDevOpsResourceNotFoundError} If the work item is not found
  */
 export async function getWorkItem(
   connection: WebApi,
   workItemId: number,
   expand: string = 'all',
-): Promise<WorkItem> {
+  options: GetWorkItemFeatureOptions = {},
+): Promise<ProjectedWorkItem> {
   try {
     const witApi = await connection.getWorkItemTrackingApi();
 
@@ -56,66 +82,69 @@ export async function getWorkItem(
       );
     }
 
-    // Extract project and work item type to get all possible fields
-    const rawProjectName: unknown = workItem.fields?.['System.TeamProject'];
-    const rawWorkItemType: unknown = workItem.fields?.['System.WorkItemType'];
-    const projectName =
-      typeof rawProjectName === 'string'
-        ? rawProjectName
-        : typeof rawProjectName === 'number'
-          ? String(rawProjectName)
-          : '';
-    const workItemType =
-      typeof rawWorkItemType === 'string'
-        ? rawWorkItemType
-        : typeof rawWorkItemType === 'number'
-          ? String(rawWorkItemType)
-          : '';
+    const rawFields: Record<string, unknown> = workItem.fields ?? {};
+    const hasExplicitFieldAllowlist =
+      options.fields !== undefined &&
+      options.fields.some((f) => f.trim().length > 0);
+    const needsFormLayout =
+      options.includeHiddenFields !== true && !hasExplicitFieldAllowlist;
 
-    if (!projectName || !workItemType) {
-      // If we can't determine the project or type, return the original work item
-      return workItem;
-    }
+    let layout: ParsedWorkItemFormLayout | undefined;
 
-    // Get all possible fields for this work item type without caching null/undefined responses
-    let allFields = workItemTypeFieldsCache[projectName]?.[workItemType];
-    if (!allFields) {
-      const fetchedFields = await witApi.getWorkItemTypeFieldsWithReferences(
-        projectName,
-        workItemType,
-        WorkItemTypeFieldsExpandLevel.All,
-      );
-      if (Array.isArray(fetchedFields)) {
-        allFields = fetchedFields;
-        workItemTypeFieldsCache[projectName] = {
-          ...workItemTypeFieldsCache[projectName],
-          [workItemType]: fetchedFields,
-        };
-      } else {
-        allFields = [];
+    if (needsFormLayout) {
+      const rawProjectName: unknown = rawFields['System.TeamProject'];
+      const rawWorkItemType: unknown = rawFields['System.WorkItemType'];
+      const projectName =
+        typeof rawProjectName === 'string'
+          ? rawProjectName.trim()
+          : typeof rawProjectName === 'number'
+            ? String(rawProjectName)
+            : '';
+      const workItemType =
+        typeof rawWorkItemType === 'string'
+          ? rawWorkItemType.trim()
+          : typeof rawWorkItemType === 'number'
+            ? String(rawWorkItemType)
+            : '';
+
+      if (projectName && workItemType) {
+        const cacheKey = buildFormLayoutCacheKey(
+          options.organizationKey ?? connection.serverUrl ?? 'default',
+          projectName,
+          workItemType,
+        );
+        const cached = options.sessionCache?.get(cacheKey);
+        if (isParsedFormLayout(cached)) {
+          layout = cached;
+        } else if (typeof witApi.getWorkItemType === 'function') {
+          try {
+            const witDef = await witApi.getWorkItemType(
+              projectName,
+              workItemType,
+            );
+            if (witDef) {
+              layout = parseXmlFormLayout(witDef.xmlForm);
+              options.sessionCache?.set(cacheKey, layout);
+            }
+          } catch {
+            // Degrade gracefully when work item type lookup is unavailable or denied.
+            layout = undefined;
+          }
+        }
       }
     }
 
-    // Create a new work item object with all fields
-    const enhancedWorkItem = { ...workItem };
+    const projected = projectWorkItemFields(rawFields, layout, {
+      includeHiddenFields: options.includeHiddenFields,
+      fields: options.fields,
+    });
 
-    // Initialize fields object if it doesn't exist
-    if (!enhancedWorkItem.fields) {
-      enhancedWorkItem.fields = {};
-    }
-
-    // Set null for all potential fields that don't have values
-    for (const field of allFields) {
-      if (
-        field.referenceName &&
-        !(field.referenceName in enhancedWorkItem.fields)
-      ) {
-        const defaultValue: unknown = field.defaultValue;
-        enhancedWorkItem.fields[field.referenceName] = defaultValue;
-      }
-    }
-
-    return enhancedWorkItem;
+    return {
+      ...workItem,
+      fields: projected.fields,
+      hiddenFieldCount: projected.hiddenFieldCount,
+      hiddenFieldNames: [...projected.hiddenFieldNames],
+    };
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;

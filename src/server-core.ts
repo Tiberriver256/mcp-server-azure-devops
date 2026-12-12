@@ -64,7 +64,9 @@ import {
   ADO_RESOURCE_TEMPLATES,
   getMimeType,
   isAdoEventResourceUri,
+  isAdoWorkItemTypeResourceUri,
   parseAdoResourceUri,
+  parseAdoWorkItemTypeResourceUri,
 } from './shared/resources/ado-resource-uri.ts';
 import { deriveToolResourceLinks } from './shared/resources/tool-resource-links.ts';
 import { ADO_EVENT_RESOURCE_TEMPLATES } from './shared/events/event-uri.ts';
@@ -237,6 +239,7 @@ export function createAzureDevOpsServerFromModules(
     title: string;
     description: string;
     inputSchema: Record<string, unknown>;
+    outputSchema?: Record<string, unknown>;
     annotations: ToolAnnotations;
   }> | null = null;
 
@@ -249,6 +252,7 @@ export function createAzureDevOpsServerFromModules(
           title: def.annotations.title,
           description: def.description,
           inputSchema: def.inputSchema,
+          ...(def.outputSchema ? { outputSchema: def.outputSchema } : {}),
           annotations: def.annotations,
         };
       });
@@ -473,6 +477,32 @@ export function createAzureDevOpsServerFromModules(
                 uri: request.params.uri,
                 mimeType: 'application/json',
                 text: JSON.stringify(feed, null, 2),
+              },
+            ],
+          };
+        }
+
+        if (isAdoWorkItemTypeResourceUri(request.params.uri)) {
+          const parsedType = parseAdoWorkItemTypeResourceUri(
+            request.params.uri,
+          );
+          const connection = await session.getWebApi(parsedType.organization);
+          const { getWorkItemType } = await loadLazy(
+            './features/work-items/get-work-item-type/feature.js',
+            () => import('./features/work-items/get-work-item-type/feature.ts'),
+          );
+          const metadata = await getWorkItemType(connection, {
+            projectId: parsedType.project,
+            workItemType: parsedType.workItemType,
+            sessionCache: session.sessionCache,
+            organizationKey: parsedType.organization,
+          });
+          return {
+            contents: [
+              {
+                uri: request.params.uri,
+                mimeType: 'application/json',
+                text: JSON.stringify(metadata, null, 2),
               },
             ],
           };
