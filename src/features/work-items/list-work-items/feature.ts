@@ -2,7 +2,6 @@ import type { WebApi } from 'azure-devops-node-api';
 import type { TeamContext } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
 import type {
   WorkItem,
-  WorkItemQueryResult,
   WorkItemReference,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
@@ -14,41 +13,13 @@ import type {
   ListWorkItemsOptions,
   WorkItem as WorkItemType,
 } from '../types.ts';
-
-function escapeWiqlString(value: string): string {
-  return value.replace(/'/g, "''");
-}
-
-/**
- * Constructs the default WIQL query for listing work items.
- * Team scoping is passed via `TeamContext`, not a WIQL `[System.TeamId]` field (which does not exist).
- */
-function constructDefaultWiql(projectId: string): string {
-  return `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '${escapeWiqlString(projectId)}' ORDER BY [System.Id]`;
-}
-
-/**
- * Collects the work items a query returned, in result order.
- * Link queries (tree and one-hop, `FROM WorkItemLinks`) return `workItemRelations`
- * instead of `workItems`; each linked work item is a relation `target`.
- */
-function getQueryWorkItemRefs(
-  queryResult: WorkItemQueryResult | undefined,
-): WorkItemReference[] {
-  if (queryResult?.workItems?.length) {
-    return queryResult.workItems;
-  }
-  const seenIds = new Set<number>();
-  const refs: WorkItemReference[] = [];
-  for (const relation of queryResult?.workItemRelations ?? []) {
-    const target = relation.target;
-    if (target?.id !== undefined && !seenIds.has(target.id)) {
-      seenIds.add(target.id);
-      refs.push(target);
-    }
-  }
-  return refs;
-}
+import {
+  chunkWorkItemIds,
+  constructDefaultWiql,
+  getQueryWorkItemRefs,
+  mergeWorkItemFields,
+  paginateWorkItemIds,
+} from './query-result.ts';
 
 /**
  * List work items in a project
@@ -84,42 +55,19 @@ export async function listWorkItems(
       workItemRefs = getQueryWorkItemRefs(queryResult);
     }
 
-    // Apply pagination in memory
-    const { top = 200, skip } = options;
-    if (skip !== undefined) {
-      workItemRefs = workItemRefs.slice(skip);
-    }
-    if (top !== undefined) {
-      workItemRefs = workItemRefs.slice(0, top);
-    }
-
-    const workItemIds = workItemRefs
-      .map((ref) => ref.id)
-      .filter((id): id is number => id !== undefined);
+    const workItemIds = paginateWorkItemIds(workItemRefs, {
+      skip: options.skip,
+      top: options.top,
+    });
 
     if (workItemIds.length === 0) {
       return [];
     }
 
-    const defaultFields = [
-      'System.Id',
-      'System.Title',
-      'System.State',
-      'System.AssignedTo',
-    ];
-    const fields = options.fields
-      ? [...new Set([...defaultFields, ...options.fields])]
-      : defaultFields;
-
-    // Azure DevOps getWorkItems accepts at most 200 IDs per request
-    const MAX_BATCH_SIZE = 200;
+    const fields = mergeWorkItemFields(options.fields);
+    const batches = chunkWorkItemIds(workItemIds);
     const allWorkItems: WorkItem[] = [];
-    for (
-      let offset = 0;
-      offset < workItemIds.length;
-      offset += MAX_BATCH_SIZE
-    ) {
-      const batch = workItemIds.slice(offset, offset + MAX_BATCH_SIZE);
+    for (const batch of batches) {
       const workItems = await witApi.getWorkItems(
         batch,
         fields,

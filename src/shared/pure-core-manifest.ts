@@ -40,6 +40,7 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/features/repositories/create-commit/commit-staging.ts',
   'src/features/repositories/list-branches/branch-query.ts',
   'src/features/repositories/get-all-repositories-tree/tree-builder.ts',
+  'src/features/work-items/list-work-items/query-result.ts',
   'src/features/work/errors.ts',
 ];
 
