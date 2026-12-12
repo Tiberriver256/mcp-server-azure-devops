@@ -2,9 +2,9 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **92 tools** across **13 toolsets** (**62 read-only** and **30 write**), plus `ado://` resources and events.
+The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **98 tools** across **13 toolsets** (**65 read-only** and **33 write**), plus `ado://` resources and events.
 
-Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 62 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
+Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 65 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
 
 Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) and wraps every `tools/call` text response in per-call 128-bit hexadecimal nonce delimiters. Tools that declare an MCP 2025-06-18 `outputSchema` also return a raw JSON object in `structuredContent` alongside the spotlighted text block. See [Prompt-Injection Spotlighting Format](../configuration.md#prompt-injection-spotlighting-format) for the exact wrapper format, `structuredContent` boundary, and opt-out flag.
 
@@ -16,7 +16,7 @@ Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTI
 | `organizations` | [Organizations](./organizations.md) | 1 | 1 read-only | Accessible organizations on Azure DevOps Services |
 | `projects` | [Projects](./projects.md) | 4 | 4 read-only | Projects, process metadata, and teams |
 | `repositories` | [Repositories](./repositories.md) | 11 | 9 read-only, 2 write | Git repositories, files, trees, branches, and commits |
-| `work-items` | [Work Items](./work-items.md) | 13 | 6 read-only, 7 write | Work items, types, form layouts, links, comments, revisions, and attachments |
+| `work-items` | [Work Items](./work-items.md) | 19 | 9 read-only, 10 write | Work items, types, form layouts, saved queries, links, pull request links, comments, revisions, batches, and attachments |
 | `search` | [Search](./search.md) | 3 | 3 read-only | Code, wiki, and work item search |
 | `pull-requests` | [Pull Requests](./pull-requests.md) | 13 | 6 read-only, 7 write | Pull requests, comments, reviews, votes, checks, and merges |
 | `pipelines` | [Pipelines](./pipelines.md) | 12 | 10 read-only, 2 write | Pipelines, runs, approvals, artifacts, timelines, logs, tests, and retries |
@@ -77,6 +77,12 @@ Additional reference guides in this directory:
 - [`create_work_item_attachment`](./work-items.md#create_work_item_attachment) (`write`): Upload a local file and attach it to a work item (disabled on HTTP transport).
 - [`get_work_item_attachment`](./work-items.md#get_work_item_attachment) (`write`): Download a work item attachment to local disk (disabled on HTTP transport and in `--read-only` mode).
 - [`delete_work_item_attachment`](./work-items.md#delete_work_item_attachment) (`write`): Remove an attachment link from a work item.
+- [`get_work_items_batch`](./work-items.md#get_work_items_batch) (`read-only`): Get up to 200 work items by ID in one request and report missing IDs.
+- [`list_work_items_for_artifact`](./work-items.md#list_work_items_for_artifact) (`read-only`): Find work items linked to pull requests, commits, branches, or `vstfs:///` artifact URIs.
+- [`get_saved_query`](./work-items.md#get_saved_query) (`read-only`): Get a saved query or folder, list root query folders, and optionally run the query.
+- [`update_work_items_batch`](./work-items.md#update_work_items_batch) (`write`): Update up to 50 work items in one call with per-item results.
+- [`update_work_item_comment`](./work-items.md#update_work_item_comment) (`write`): Edit the text of an existing work item comment.
+- [`link_work_item_to_pr`](./work-items.md#link_work_item_to_pr) (`write`): Add or remove a link between a work item and a pull request.
 
 ### Search Tools (`search`)
 

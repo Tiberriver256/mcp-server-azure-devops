@@ -121,7 +121,7 @@ export const SELF_DOCUMENTING_ENV_SPECS: readonly EnvOptionSpec[] = [
     defaultValue: 'false',
     section: 'Tool Filtering and Security',
     commentLines: [
-      'Set to true for fail-closed read-only mode (exposes 62 read-only tools and blocks',
+      'Set to true for fail-closed read-only mode (exposes 65 read-only tools and blocks',
       'get_work_item_attachment because it writes downloaded files to local disk).',
     ],
   },

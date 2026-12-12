@@ -29,7 +29,7 @@ const EXPECTED_ANNOTATION_KEYS = [
 ];
 
 void describe('tool-registry contract differential tests: Zod definitions vs MCP ListTools JSON Schema', () => {
-  void it('validates all 92 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
+  void it('validates all 98 tools against MCP ListToolsResultSchema with full annotations, invariants, and zero leaked internals', async () => {
     const server = createAzureDevOpsServer({
       organizationUrl: 'https://dev.azure.com/contract-org',
       authMethod: AuthenticationMethod.PersonalAccessToken,
@@ -54,7 +54,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
 
     // 1. Validate against official MCP SDK ListToolsResultSchema
     const mcpResult = ListToolsResultSchema.parse(rawResult);
-    assert.strictEqual(mcpResult.tools.length, 92);
+    assert.strictEqual(mcpResult.tools.length, 98);
 
     // 2. Build independent catalog from feature modules
     const modules = getFeatureModules();
@@ -67,11 +67,11 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     const registeredList = TOOLSET_NAMES.flatMap(
       (ts) => registeredRegistry[ts],
     );
-    assert.strictEqual(registeredList.length, 92);
+    assert.strictEqual(registeredList.length, 98);
 
     // 3. No duplicate tool names across all toolsets
     const names = registeredList.map((t) => t.name);
-    assert.strictEqual(new Set(names).size, 92);
+    assert.strictEqual(new Set(names).size, 98);
     assert.deepStrictEqual(
       mcpResult.tools.map((t) => t.name),
       names,
@@ -200,6 +200,10 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
         idempotentHint: false,
       },
       create_iteration: { destructiveHint: false, idempotentHint: false },
+      update_work_items_batch: {
+        destructiveHint: false,
+        idempotentHint: false,
+      },
       // Idempotent non-destructive
       vote_pull_request: { destructiveHint: false, idempotentHint: true },
       update_pull_request_thread_status: {
@@ -212,6 +216,11 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       },
       update_team_capacity: { destructiveHint: false, idempotentHint: true },
       assign_iteration: { destructiveHint: false, idempotentHint: true },
+      update_work_item_comment: {
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      link_work_item_to_pr: { destructiveHint: false, idempotentHint: true },
       // Destructive
       create_commit: { destructiveHint: true, idempotentHint: false },
       update_work_item: { destructiveHint: true, idempotentHint: true },

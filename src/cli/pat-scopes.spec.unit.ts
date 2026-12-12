@@ -132,6 +132,41 @@ void describe('PAT scope resolver (pure core)', () => {
     ]);
   });
 
+  void it('requires Code (Read) for work-items in read-only and read-write modes (PR links and artifact lookups)', () => {
+    const readOnly = resolveRequiredPatScopes(['work-items'], true);
+    assert.deepEqual(
+      readOnly.map((s) => s.scope),
+      ['Code (Read)', 'Work Items (Read)'],
+    );
+    assert.ok(readOnly.every((s) => s.access === 'read'));
+    assert.deepEqual(readOnly.find((s) => s.area === 'code')?.toolsets, [
+      'work-items',
+    ]);
+
+    const readWrite = resolveRequiredPatScopes(['work-items'], false);
+    assert.deepEqual(
+      readWrite.map((s) => s.scope),
+      ['Code (Read)', 'Work Items (Read & Write)'],
+    );
+    assert.equal(readWrite.find((s) => s.area === 'code')?.access, 'read');
+
+    const merged = resolveRequiredPatScopes(
+      ['work-items', 'repositories'],
+      false,
+    );
+    const code = merged.filter((s) => s.area === 'code');
+    assert.equal(code.length, 1);
+    assert.equal(code[0]?.scope, 'Code (Read & Write)');
+    assert.deepEqual(code[0]?.toolsets, ['work-items', 'repositories']);
+
+    const guidance = formatPatScopeGuidance(
+      'https://dev.azure.com/contoso',
+      ['work-items'],
+      true,
+    );
+    assert.ok(guidance.some((l) => l.includes('Code (Read)')));
+  });
+
   void it('resolves all 9 audited scope areas for all toolsets without unused Graph scope', () => {
     const rwScopes = resolveRequiredPatScopes(TOOLSET_NAMES, false);
     assert.equal(rwScopes.length, PAT_SCOPE_AREAS.length);

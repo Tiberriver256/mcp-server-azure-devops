@@ -5,6 +5,10 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../../../shared/errors/index.ts';
+import {
+  isNotFoundError,
+  resolveWorkItemProjectId,
+} from '../resolve-work-item-project.ts';
 import type {
   AddWorkItemCommentOptions,
   AddWorkItemCommentResult,
@@ -15,19 +19,6 @@ const WIT_AREA = 'wit';
 const COMMENTS_LOCATION_ID = '608aac0a-32e1-4493-a863-b9cf4566d257';
 const COMMENTS_API_VERSION_V4 = '7.1-preview.4';
 const COMMENTS_API_VERSION_V3 = '7.0-preview.3';
-
-function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-
-  const errorObj = error as {
-    statusCode?: number;
-    response?: { status?: number };
-  };
-
-  return errorObj.statusCode === 404 || errorObj.response?.status === 404;
-}
 
 /**
  * Add a comment to a work item.
@@ -60,31 +51,11 @@ export async function addWorkItemComment(
   try {
     const witApi = await connection.getWorkItemTrackingApi();
 
-    let resolvedProjectId = projectId?.trim() || undefined;
-    if (!resolvedProjectId) {
-      try {
-        const workItem = await witApi.getWorkItem(workItemId, [
-          'System.TeamProject',
-        ]);
-        const teamProject: unknown = workItem?.fields?.['System.TeamProject'];
-        if (typeof teamProject !== 'string' || !teamProject) {
-          throw new AzureDevOpsResourceNotFoundError(
-            `Work item '${workItemId}' not found`,
-          );
-        }
-        resolvedProjectId = teamProject;
-      } catch (error) {
-        if (error instanceof AzureDevOpsError) {
-          throw error;
-        }
-        if (isNotFoundError(error)) {
-          throw new AzureDevOpsResourceNotFoundError(
-            `Work item '${workItemId}' not found`,
-          );
-        }
-        throw error;
-      }
-    }
+    const resolvedProjectId = await resolveWorkItemProjectId(
+      witApi,
+      workItemId,
+      projectId,
+    );
 
     let location: ApiResourceLocation | undefined;
     try {
