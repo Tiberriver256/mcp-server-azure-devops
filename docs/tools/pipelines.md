@@ -2,11 +2,11 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The `pipelines` Model Context Protocol (MCP) toolset exposes 12 tools for inspecting, troubleshooting, retrying, and triggering Azure DevOps pipelines. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
+The `pipelines` Model Context Protocol (MCP) toolset exposes 16 tools for inspecting, creating, renaming, troubleshooting, retrying, and triggering Azure DevOps pipelines. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 
-Use the `pipelines` toolset to discover pipelines, inspect runs, check pending approvals, download text artifacts, and read timelines or logs. You can also inspect build test results, trigger runs, and retry or cancel stages.
+Use the `pipelines` toolset to discover, create, rename, and inspect pipelines and view definition revisions. You can also inspect runs, build changes, pending approvals, text artifacts, timelines, and logs. In addition, the toolset supports build test results, triggering runs, and retrying or canceling stages.
 
 - [`list_pipelines`](#list_pipelines)
 - [`get_pipeline`](#get_pipeline)
@@ -20,6 +20,10 @@ Use the `pipelines` toolset to discover pipelines, inspect runs, check pending a
 - [`trigger_pipeline`](#trigger_pipeline)
 - [`get_build_test_results`](#get_build_test_results)
 - [`retry_pipeline_stage`](#retry_pipeline_stage)
+- [`get_build_changes`](#get_build_changes)
+- [`list_pipeline_revisions`](#list_pipeline_revisions)
+- [`create_pipeline`](#create_pipeline)
+- [`rename_pipeline`](#rename_pipeline)
 
 ## Referencing Pipelines and Runs by Name
 
@@ -550,5 +554,159 @@ Returns `{ buildId, stageRefName, state, forceRetryAllJobs, status: "accepted", 
   "stageRefName": "Test",
   "state": "retry",
   "forceRetryAllJobs": false
+}
+```
+
+### `get_build_changes`
+
+List commits or source changes associated with a build.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2019–2022
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `buildId` | integer | Yes | Positive numeric ID of the build or pipeline run. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `top` | integer | No | Maximum number of changes to return (`1` to `200`, default `50`). |
+| `continuationToken` | string | No | Continuation token from a previous page of build changes. |
+| `includeSourceChange` | boolean | No | Include the source commit even when no changes occurred since the previous build. |
+
+**Response**
+
+Returns structured JSON `{ projectId, buildId, count, continuationToken?, changes }` where each item includes `id`, `type`, `message`, `messageTruncated`, `author`, `timestamp`, `location`, and `displayUri`.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `buildId` is not a positive integer or `top` is outside `1` to `200`.
+- `AzureDevOpsAuthenticationError` (`401`) or `AzureDevOpsPermissionError` (`403`) when credentials lack `vso.build`.
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "buildId": 13590799,
+  "top": 25,
+  "includeSourceChange": true
+}
+```
+
+### `list_pipeline_revisions`
+
+List revision history for a pipeline or build definition.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2019–2022
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `pipelineId` | integer | Yes | Positive numeric ID of the pipeline or build definition. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `top` | integer | No | Maximum number of revisions to return (`1` to `200`, default `50`). |
+| `order` | enum | No | Sort order by revision number: `desc` (newest first, default) or `asc` (oldest first). |
+
+**Response**
+
+Returns structured JSON `{ projectId, pipelineId, order, totalCount, count, revisions }` where each entry includes `revision`, `name`, `changedDate`, `changedBy`, `changeType`, `comment`, and `definitionUrl`.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `pipelineId` is not a positive integer or `top` is outside `1` to `200`.
+- `AzureDevOpsAuthenticationError` (`401`) or `AzureDevOpsPermissionError` (`403`) when credentials lack `vso.build`.
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "pipelineId": 42,
+  "top": 20,
+  "order": "desc"
+}
+```
+
+### `create_pipeline`
+
+Create a new YAML pipeline using negotiated `POST /_apis/pipelines`.
+
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (returns `AzureDevOpsValidationError` on Server 2019 RTM `5.0`)
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | string | Yes | Name of the new YAML pipeline (no control or forbidden path characters). |
+| `yamlPath` | string | Yes | Path to the YAML file in the repository (rejects `..` traversal and control characters). |
+| `repositoryId` | string | Yes | Repository GUID or name. For `azureReposGit`, non-UUID names resolve automatically through the Git API. For external providers, pass `owner/repo`. |
+| `repositoryType` | enum | No | Repository provider: `azureReposGit` (default), `gitHub`, `gitHubEnterprise`, or `bitbucket`. |
+| `serviceConnectionId` | string | Conditional | Service connection UUID. Required when `repositoryType` is `gitHub`, `gitHubEnterprise`, or `bitbucket`. |
+| `folder` | string | No | Optional folder path normalized with a leading backslash (defaults to `\`). |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+
+**Response**
+
+Returns structured JSON `{ projectId, id, name, folder, revision?, url?, webUrl?, yamlPath, repositoryType, repositoryId, repositoryName? }`.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` on Azure DevOps Server 2019 RTM (`5.0`), or when `name`, `folder`, `yamlPath`, or `serviceConnectionId` fails validation.
+- `AzureDevOpsResourceNotFoundError` when an `azureReposGit` repository name cannot be found in the project.
+- `AzureDevOpsAuthenticationError` (`401`) or `AzureDevOpsPermissionError` (`403`) when credentials lack `vso.build_execute` (or `vso.code` for repository name resolution).
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "name": "Service CI",
+  "folder": "apps/service",
+  "yamlPath": "/azure-pipelines.yml",
+  "repositoryType": "azureReposGit",
+  "repositoryId": "my-service"
+}
+```
+
+### `rename_pipeline`
+
+Rename a pipeline or build definition and optionally move it to a new folder.
+
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2019–2022
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `pipelineId` | integer | Yes | Positive numeric ID of the pipeline or build definition. |
+| `newName` | string | Yes | New name for the pipeline (no control or forbidden path characters). |
+| `newFolder` | string | No | Optional new folder path normalized with a leading backslash. Preserves the current folder when omitted. |
+| `comment` | string | No | Optional revision comment recorded in the definition history. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+
+**Response**
+
+Returns structured JSON `{ projectId, pipelineId, previousName, name, previousFolder, folder, revision?, comment?, url?, webUrl? }`.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `pipelineId` is invalid or `newName` / `newFolder` contains forbidden characters.
+- `AzureDevOpsResourceNotFoundError` when the pipeline definition does not exist (`404`).
+- `AzureDevOpsAuthenticationError` (`401`) or `AzureDevOpsPermissionError` (`403`) when credentials lack `vso.build_execute`.
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "pipelineId": 42,
+  "newName": "Service CI v2",
+  "newFolder": "platform/ci",
+  "comment": "Move pipeline into platform folder"
 }
 ```

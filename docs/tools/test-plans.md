@@ -2,11 +2,11 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The `test-plans` Model Context Protocol (MCP) toolset exposes 10 tools for managing Azure Test Plans, suites, and test cases. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
+The `test-plans` Model Context Protocol (MCP) toolset exposes 11 tools for managing Azure Test Plans, suites, and test cases. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 
-Use the `test-plans` toolset to manage Azure DevOps Test Plans, Test Suites, suite memberships, and Test Case work items. The nine plan and suite tools require Azure DevOps Services or Azure DevOps Server 2020 or newer. Standalone `create_test_case` works on Azure DevOps Server 2019 or newer via the Work Item Tracking (WIT) API. Attaching a test case with `planId` and `suiteId` requires Server 2020 or newer.
+Use the `test-plans` toolset to manage Azure DevOps Test Plans, Test Suites, suite memberships, and Test Case work items. The nine plan and suite tools require Azure DevOps Services or Azure DevOps Server 2020 or newer. Standalone `create_test_case` and `update_test_case_steps` work on Azure DevOps Server 2019 or newer via the Work Item Tracking (WIT) API. Attaching a test case with `planId` and `suiteId` requires Server 2020 or newer.
 
 Reading test plans and suites requires Test Management Read (`vso.test`). Creating or modifying plans, suites, or memberships requires `vso.test_write` and a **Basic + Test Plans** or Visual Studio Enterprise license. Creating Test Case work items requires Work Items Read and Write (`vso.work_write`).
 
@@ -20,6 +20,7 @@ Reading test plans and suites requires Test Management Read (`vso.test`). Creati
 - [`add_test_cases_to_suite`](#add_test_cases_to_suite)
 - [`remove_test_cases_from_suite`](#remove_test_cases_from_suite)
 - [`create_test_case`](#create_test_case)
+- [`update_test_case_steps`](#update_test_case_steps)
 
 ## Tools
 
@@ -422,5 +423,52 @@ Returns `{ workItem, suiteAssignment? }`, where `workItem` is the created Test C
   "requirementId": 42,
   "planId": 10,
   "suiteId": 11
+}
+```
+
+### `update_test_case_steps`
+
+Replace or append `Microsoft.VSTS.TCM.Steps` XML and optional fields on an existing Test Case work item.
+
+- **Access**: Write (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`)
+- **Compatibility**: Azure DevOps Services and Azure DevOps Server 2019–2022
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `testCaseId` | integer | Yes | Positive numeric work item ID of the Test Case. |
+| `steps` | object[] | Conditional | Structured test steps (`1` to `200` items of `{ action, expectedResult? }`). Provide either `steps` or `stepsText`, not both. |
+| `stepsText` | string | Conditional | Formatted multi-line step text (one step per line, optional `1.` prefix, optional `\|` separator between action and expected result). Mutually exclusive with `steps`. |
+| `mode` | enum | No | Update mode: `replace` (default) or `append`. In `append` mode, the tool fetches the existing Test Case, verifies its type, parses existing `<step>` elements, appends new steps with sequential numbering, and guards the update with a JSON Patch `test /rev` check. |
+| `title` | string | No | Optional updated `System.Title`. |
+| `priority` | integer | No | Optional updated `Microsoft.VSTS.Common.Priority` (`1` to `4`). |
+| `state` | string | No | Optional updated `System.State`. |
+| `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+
+**Response**
+
+Returns structured JSON `{ projectId, testCaseId, mode, revision?, title?, priority?, state?, previousStepCount?, addedStepCount, stepCount, steps, stepsXml, url? }` where `steps` contains sequential 1-based `stepNumber` entries.
+
+**Error Cases**
+
+- `AzureDevOpsValidationError` when `steps` and `stepsText` are both provided or both omitted, or when step count exceeds `200`. Also fails when `priority` is outside `1` to `4` or the target work item is not a `Test Case` in `append` mode.
+- `AzureDevOpsResourceNotFoundError` when `testCaseId` does not exist (`404`).
+- `AzureDevOpsPermissionError` (`403`) when credentials lack `vso.work_write`.
+
+**Example**
+
+```json
+{
+  "projectId": "MyProject",
+  "testCaseId": 1042,
+  "mode": "append",
+  "steps": [
+    {
+      "action": "Click Sign Out",
+      "expectedResult": "The session ends and the login page appears"
+    }
+  ],
+  "priority": 1
 }
 ```

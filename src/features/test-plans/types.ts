@@ -138,4 +138,15 @@ export interface CreateTestCaseResponse {
   suiteAssignment?: TestCase[];
 }
 
+export interface UpdateTestCaseStepsOptions {
+  projectId?: string;
+  testCaseId: number;
+  steps?: TestCaseStepInput[];
+  stepsText?: string;
+  mode?: 'replace' | 'append';
+  title?: string;
+  priority?: number;
+  state?: string;
+}
+
 export type { TestCase, TestPlan, TestSuite };

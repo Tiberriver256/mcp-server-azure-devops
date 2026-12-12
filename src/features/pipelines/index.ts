@@ -37,6 +37,26 @@ export { getBuildTestResults } from './get-build-test-results/feature.ts';
 export { GetBuildTestResultsSchema } from './get-build-test-results/schema.ts';
 export { retryPipelineStage } from './retry-pipeline-stage/feature.ts';
 export { RetryPipelineStageSchema } from './retry-pipeline-stage/schema.ts';
+export { getBuildChanges } from './get-build-changes/feature.ts';
+export {
+  GetBuildChangesSchema,
+  GetBuildChangesOutputSchema,
+} from './get-build-changes/schema.ts';
+export { listPipelineRevisions } from './list-pipeline-revisions/feature.ts';
+export {
+  ListPipelineRevisionsSchema,
+  ListPipelineRevisionsOutputSchema,
+} from './list-pipeline-revisions/schema.ts';
+export { createPipeline } from './create-pipeline/feature.ts';
+export {
+  CreatePipelineSchema,
+  CreatePipelineOutputSchema,
+} from './create-pipeline/schema.ts';
+export { renamePipeline } from './rename-pipeline/feature.ts';
+export {
+  RenamePipelineSchema,
+  RenamePipelineOutputSchema,
+} from './rename-pipeline/schema.ts';
 export * from './run-reference.ts';
 
 import type { WebApi } from 'azure-devops-node-api';
@@ -65,6 +85,22 @@ import { GetPipelineLogSchema } from './get-pipeline-log/schema.ts';
 import { TriggerPipelineSchema } from './trigger-pipeline/schema.ts';
 import { GetBuildTestResultsSchema } from './get-build-test-results/schema.ts';
 import { RetryPipelineStageSchema } from './retry-pipeline-stage/schema.ts';
+import {
+  GetBuildChangesOutputSchema,
+  GetBuildChangesSchema,
+} from './get-build-changes/schema.ts';
+import {
+  ListPipelineRevisionsOutputSchema,
+  ListPipelineRevisionsSchema,
+} from './list-pipeline-revisions/schema.ts';
+import {
+  CreatePipelineOutputSchema,
+  CreatePipelineSchema,
+} from './create-pipeline/schema.ts';
+import {
+  RenamePipelineOutputSchema,
+  RenamePipelineSchema,
+} from './rename-pipeline/schema.ts';
 import { listPipelines } from './list-pipelines/feature.ts';
 import { getPipeline } from './get-pipeline/feature.ts';
 import { listPipelineRuns } from './list-pipeline-runs/feature.ts';
@@ -77,6 +113,10 @@ import { getPipelineLog } from './get-pipeline-log/feature.ts';
 import { triggerPipeline } from './trigger-pipeline/feature.ts';
 import { getBuildTestResults } from './get-build-test-results/feature.ts';
 import { retryPipelineStage } from './retry-pipeline-stage/feature.ts';
+import { getBuildChanges } from './get-build-changes/feature.ts';
+import { listPipelineRevisions } from './list-pipeline-revisions/feature.ts';
+import { createPipeline } from './create-pipeline/feature.ts';
+import { renamePipeline } from './rename-pipeline/feature.ts';
 import type { RunReferenceInput } from './run-reference.ts';
 import {
   resolvePipelineReference,
@@ -312,6 +352,82 @@ export const pipelinesFeature: FeatureModule = {
           connection,
           await withResolvedRun(ctx, connection, args),
         );
+      },
+    }),
+    defineTool({
+      name: 'get_build_changes',
+      description:
+        'List commits or source changes associated with a build (works across Azure DevOps Services and Server 2019-2022)',
+      schema: GetBuildChangesSchema,
+      outputSchema: GetBuildChangesOutputSchema,
+      readOnly: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        const result = await getBuildChanges(connection, {
+          projectId: ctx.resolveProjectId(args.projectId),
+          buildId: args.buildId,
+          top: args.top,
+          continuationToken: args.continuationToken,
+          includeSourceChange: args.includeSourceChange,
+        });
+        return jsonToolResult({ ...result });
+      },
+    }),
+    defineTool({
+      name: 'list_pipeline_revisions',
+      description:
+        'List revision history for a pipeline or build definition (works across Azure DevOps Services and Server 2019-2022)',
+      schema: ListPipelineRevisionsSchema,
+      outputSchema: ListPipelineRevisionsOutputSchema,
+      readOnly: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        const result = await listPipelineRevisions(connection, {
+          projectId: ctx.resolveProjectId(args.projectId),
+          pipelineId: args.pipelineId,
+          top: args.top,
+          order: args.order,
+        });
+        return jsonToolResult({ ...result });
+      },
+    }),
+    defineTool({
+      name: 'create_pipeline',
+      description:
+        'Create a new YAML pipeline (requires Azure DevOps Services or Server 2020+, and resolves Azure Repos Git names automatically)',
+      schema: CreatePipelineSchema,
+      outputSchema: CreatePipelineOutputSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: false,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const result = await createPipeline(ctx, args);
+        return jsonToolResult({ ...result });
+      },
+    }),
+    defineTool({
+      name: 'rename_pipeline',
+      description:
+        'Rename and/or move a pipeline or build definition to a new folder with an optional revision comment (works across Azure DevOps Services and Server 2019-2022)',
+      schema: RenamePipelineSchema,
+      outputSchema: RenamePipelineOutputSchema,
+      readOnly: false,
+      destructive: false,
+      idempotent: true,
+      openWorld: false,
+      handler: async (ctx, args) => {
+        const connection = await ctx.getWebApi();
+        const result = await renamePipeline(connection, {
+          projectId: ctx.resolveProjectId(args.projectId),
+          pipelineId: args.pipelineId,
+          newName: args.newName,
+          newFolder: args.newFolder,
+          comment: args.comment,
+        });
+        return jsonToolResult({ ...result });
       },
     }),
   ],

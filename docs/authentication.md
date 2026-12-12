@@ -61,6 +61,8 @@ The `work` toolset needs **Work Items (Read & Write)** for `reorder_backlog_work
 
 The `work-items` toolset also needs **Code (Read)** for `list_work_items_for_artifact` and `link_work_item_to_pr`. Both tools resolve repository names to project and repository Globally Unique Identifiers (GUIDs) through the Git API. Pass `projectGuid` and `repositoryGuid` to `link_work_item_to_pr` to skip that lookup.
 
+The `pipelines` toolset adds **Code (Read)** only when write tools are enabled, because `create_pipeline` resolves non-UUID Azure DevOps Git repository names through the Git API. Read-only mode needs only **Build (Read)** and **Test Management (Read)**.
+
 Select **Show all scopes** at the bottom of the Azure DevOps PAT form to reveal **Identity (Read)**, **User Profile (Read)**, **Wiki**, and **Analytics (Read)**.
 
 ### Configure PAT Authentication

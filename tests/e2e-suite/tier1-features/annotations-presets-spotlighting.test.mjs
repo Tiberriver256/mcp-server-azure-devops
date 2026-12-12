@@ -195,6 +195,9 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
       'get_work_items_batch',
       'list_work_items_for_artifact',
       'get_saved_query',
+      'list_prs_by_commits',
+      'get_build_changes',
+      'list_pipeline_revisions',
     ];
     for (const name of closedWorldReadOnlyTools) {
       const { annotations } = requireTool(tools, name);
@@ -212,6 +215,10 @@ describe('Tier 1 — Area 2: Full MCP ToolAnnotations & Workflow Presets (F6, F8
       ['update_work_items_batch', false],
       ['update_work_item_comment', true],
       ['link_work_item_to_pr', true],
+      ['update_pull_request_comment', true],
+      ['create_pipeline', false],
+      ['rename_pipeline', true],
+      ['update_test_case_steps', true],
     ];
     for (const [name, idempotent] of closedWorldWriteTools) {
       const { annotations } = requireTool(tools, name);

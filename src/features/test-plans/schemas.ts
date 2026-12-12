@@ -350,3 +350,92 @@ export const CreateTestCaseSchema = z
       });
     }
   });
+
+export const UpdateTestCaseStepsSchema = z
+  .object({
+    projectId: projectIdField,
+    testCaseId: positiveIntId.describe(
+      'The numeric work item ID of the Test Case to update',
+    ),
+    steps: z
+      .array(TestCaseStepSchema)
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        'Structured test steps (1-200 items of { action, expectedResult? }). Mutually exclusive with stepsText.',
+      ),
+    stepsText: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        'Formatted multi-line test steps (one step per line, optional "1." prefix, optional "|" separating action and expected result). Mutually exclusive with steps.',
+      ),
+    mode: z
+      .enum(['replace', 'append'])
+      .optional()
+      .default('replace')
+      .describe(
+        'Update mode: "replace" (default, overwrite all steps) or "append" (fetch existing Test Case steps, append new steps with sequential numbering, and guard with /rev concurrency check)',
+      ),
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe('Optional updated title (System.Title)'),
+    priority: z
+      .number()
+      .int()
+      .min(1)
+      .max(4)
+      .optional()
+      .describe('Optional updated priority (1-4)'),
+    state: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe('Optional updated state (System.State)'),
+  })
+  .superRefine((data, ctx) => {
+    const hasSteps = data.steps !== undefined;
+    const hasStepsText = data.stepsText !== undefined;
+    if (hasSteps && hasStepsText) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['steps'],
+        message: 'Provide either steps or stepsText, not both',
+      });
+    } else if (!hasSteps && !hasStepsText) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['steps'],
+        message: 'Either steps or stepsText is required',
+      });
+    }
+  });
+
+export const NumberedTestCaseStepOutputSchema = z.object({
+  stepNumber: z.number().int().positive(),
+  action: z.string(),
+  expectedResult: z.string().optional(),
+});
+
+export const UpdateTestCaseStepsOutputSchema = z.object({
+  projectId: z.string(),
+  testCaseId: z.number().int(),
+  mode: z.enum(['replace', 'append']),
+  revision: z.number().int().optional(),
+  title: z.string().optional(),
+  priority: z.number().int().optional(),
+  state: z.string().optional(),
+  previousStepCount: z.number().int().nonnegative().optional(),
+  addedStepCount: z.number().int().nonnegative(),
+  stepCount: z.number().int().nonnegative(),
+  steps: z.array(NumberedTestCaseStepOutputSchema),
+  stepsXml: z.string(),
+  url: z.string().optional(),
+});

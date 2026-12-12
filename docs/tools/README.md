@@ -2,9 +2,9 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **98 tools** across **13 toolsets** (**65 read-only** and **33 write**), plus `ado://` resources and events.
+The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **105 tools** across **13 toolsets** (**68 read-only** and **37 write**), plus `ado://` resources and events.
 
-Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 65 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
+Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 68 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
 
 Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) and wraps every `tools/call` text response in per-call 128-bit hexadecimal nonce delimiters. Tools that declare an MCP 2025-06-18 `outputSchema` also return a raw JSON object in `structuredContent` alongside the spotlighted text block. See [Prompt-Injection Spotlighting Format](../configuration.md#prompt-injection-spotlighting-format) for the exact wrapper format, `structuredContent` boundary, and opt-out flag.
 
@@ -18,10 +18,10 @@ Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTI
 | `repositories` | [Repositories](./repositories.md) | 11 | 9 read-only, 2 write | Git repositories, files, trees, branches, and commits |
 | `work-items` | [Work Items](./work-items.md) | 19 | 9 read-only, 10 write | Work items, types, form layouts, saved queries, links, pull request links, comments, revisions, batches, and attachments |
 | `search` | [Search](./search.md) | 3 | 3 read-only | Code, wiki, and work item search |
-| `pull-requests` | [Pull Requests](./pull-requests.md) | 13 | 6 read-only, 7 write | Pull requests, comments, reviews, votes, checks, and merges |
-| `pipelines` | [Pipelines](./pipelines.md) | 12 | 10 read-only, 2 write | Pipelines, runs, approvals, artifacts, timelines, logs, tests, and retries |
+| `pull-requests` | [Pull Requests](./pull-requests.md) | 15 | 7 read-only, 8 write | Pull requests, commit lookups, comments, reviews, votes, checks, and merges |
+| `pipelines` | [Pipelines](./pipelines.md) | 16 | 12 read-only, 4 write | Pipelines, creation, renaming, revisions, runs, build changes, approvals, artifacts, timelines, logs, tests, and retries |
 | `wikis` | [Wikis](./wiki.md) | 6 | 3 read-only, 3 write | Project wikis, code wikis, and wiki pages |
-| `test-plans` | [Test Plans](./test-plans.md) | 10 | 5 read-only, 5 write | Test plans, suites, and test cases |
+| `test-plans` | [Test Plans](./test-plans.md) | 11 | 5 read-only, 6 write | Test plans, suites, test cases, and test step updates |
 | `work` | [Work and Sprints](./work.md) | 13 | 9 read-only, 4 write | Iterations, team sprints, backlogs, capacity, and sprint planning |
 | `analytics` | [Analytics](./analytics.md) | 3 | 3 read-only | Open Data Protocol (OData) v4 schema, queries, and metrics |
 | `events` | [Events](./events.md) | 2 | 2 read-only | Event type catalog and bounded cursor polling |
@@ -105,6 +105,8 @@ Additional reference guides in this directory:
 - [`merge_pull_request`](./pull-requests.md#merge_pull_request) (`write`): Complete an active pull request or manage auto-complete settings.
 - [`vote_pull_request`](./pull-requests.md#vote_pull_request) (`write`): Cast or reset a reviewer vote on a pull request.
 - [`manage_pull_request_reviewers`](./pull-requests.md#manage_pull_request_reviewers) (`write`): List, add, update, or remove required and optional pull request reviewers.
+- [`list_prs_by_commits`](./pull-requests.md#list_prs_by_commits) (`read-only`): Find pull requests associated with one or more commit SHAs in a repository.
+- [`update_pull_request_comment`](./pull-requests.md#update_pull_request_comment) (`write`): Edit the markdown content of an existing pull request thread comment.
 
 ### Pipeline Tools (`pipelines`)
 
@@ -120,6 +122,10 @@ Additional reference guides in this directory:
 - [`trigger_pipeline`](./pipelines.md#trigger_pipeline) (`write`): Trigger a pipeline run with optional parameters, stages, and variables.
 - [`get_build_test_results`](./pipelines.md#get_build_test_results) (`read-only`): Retrieve test run summaries and failing test results with stack traces for a run.
 - [`retry_pipeline_stage`](./pipelines.md#retry_pipeline_stage) (`write`): Retry, cancel, or run a stage in a pipeline run on Azure DevOps Services or Server 2020+.
+- [`get_build_changes`](./pipelines.md#get_build_changes) (`read-only`): List commits or source changes associated with a build.
+- [`list_pipeline_revisions`](./pipelines.md#list_pipeline_revisions) (`read-only`): List revision history for a pipeline or build definition.
+- [`create_pipeline`](./pipelines.md#create_pipeline) (`write`): Create a new YAML pipeline on Azure DevOps Services or Server 2020+.
+- [`rename_pipeline`](./pipelines.md#rename_pipeline) (`write`): Rename and move a pipeline or build definition with an optional revision comment.
 
 ### Wiki Tools (`wikis`)
 
@@ -142,6 +148,7 @@ Additional reference guides in this directory:
 - [`add_test_cases_to_suite`](./test-plans.md#add_test_cases_to_suite) (`write`): Attach existing Test Case work items to a test suite.
 - [`remove_test_cases_from_suite`](./test-plans.md#remove_test_cases_from_suite) (`write`): Detach test cases from a static test suite without deleting the work items.
 - [`create_test_case`](./test-plans.md#create_test_case) (`write`): Create a Test Case work item with structured steps XML and optional suite attachment.
+- [`update_test_case_steps`](./test-plans.md#update_test_case_steps) (`write`): Replace or append `Microsoft.VSTS.TCM.Steps` XML and optional fields on an existing Test Case work item.
 
 ### Work and Sprint Tools (`work`)
 

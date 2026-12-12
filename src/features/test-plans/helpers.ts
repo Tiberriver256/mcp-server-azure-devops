@@ -10,11 +10,8 @@ import {
   AzureDevOpsValidationError,
 } from '../../shared/errors/index.ts';
 import { extractContinuationToken } from '../../shared/http/http-client.ts';
-import type {
-  SuiteExpandOption,
-  TestCaseStepInput,
-  TestSuiteTypeOption,
-} from './types.ts';
+import type { SuiteExpandOption, TestSuiteTypeOption } from './types.ts';
+export { formatTestStepsXml } from './test-case-steps-core.ts';
 
 export { extractContinuationToken };
 
@@ -89,50 +86,6 @@ export function mapSuiteType(suiteType: TestSuiteTypeOption): TestSuiteType {
  */
 export function deduplicateIds(ids: number[]): number[] {
   return Array.from(new Set(ids));
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
-/**
- * Encode structured test steps into Azure DevOps Microsoft.VSTS.TCM.Steps XML.
- * Step IDs must be sequential integers starting at 2 so Azure DevOps persists
- * step-level execution outcomes correctly.
- */
-export function formatTestStepsXml(steps: TestCaseStepInput[]): string {
-  if (steps.length === 0) {
-    return '<steps id="0" last="1"></steps>';
-  }
-
-  const lastId = steps.length + 1;
-  const stepElements = steps
-    .map((step, index) => {
-      const stepId = index + 2;
-      const trimmedExpected = step.expectedResult?.trim() ?? '';
-      const hasExpected = trimmedExpected !== '';
-      const stepType = hasExpected ? 'ValidateStep' : 'ActionStep';
-      const actionXml = escapeXml(`<P>${escapeXml(step.action)}</P>`);
-      const expectedXml = hasExpected
-        ? escapeXml(`<P>${escapeXml(trimmedExpected)}</P>`)
-        : '';
-
-      return (
-        `<step id="${stepId}" type="${stepType}">` +
-        `<parameterizedString isformatted="true">${actionXml}</parameterizedString>` +
-        `<parameterizedString isformatted="true">${expectedXml}</parameterizedString>` +
-        `<description/>` +
-        `</step>`
-      );
-    })
-    .join('');
-
-  return `<steps id="0" last="${lastId}">${stepElements}</steps>`;
 }
 
 interface TestPlanRestClientLike {

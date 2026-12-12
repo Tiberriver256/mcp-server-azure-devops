@@ -13,13 +13,13 @@
 
 ## Tool Reference and Resources
 
-- [docs/tools/README.md](docs/tools/README.md): Master catalog of all 98 tools across 13 toolsets with read-only and write classifications.
+- [docs/tools/README.md](docs/tools/README.md): Master catalog of all 105 tools across 13 toolsets with read-only and write classifications.
 - [docs/tools/core-navigation.md](docs/tools/core-navigation.md): Multi-tool navigation workflows across organizations, projects, repositories, and pull requests.
 - [docs/tools/resources.md](docs/tools/resources.md): Reference for all ten `ado://` resource URI templates, workflow prompts, argument completions, subscriptions, and SEP-3415 event feeds.
 - [docs/tools/analytics.md](docs/tools/analytics.md): Reference for Open Data Protocol (OData) analytics queries, schemas, presets, and the seven `[BLOCKED]` guardrails.
 - [docs/tools/events.md](docs/tools/events.md): Reference for the `events` toolset (`list_event_types`, `poll_events`), SEP-3415 protocol methods (`events/list`, `events/poll`, `events/stream`), and webhook feeds.
 - [docs/tools/organizations.md](docs/tools/organizations.md): Reference for listing accessible Azure DevOps Services organizations.
-- [docs/tools/pipelines.md](docs/tools/pipelines.md): Reference for pipeline discovery, runs, timelines, logs, artifacts, test results, stage retries, and triggers.
+- [docs/tools/pipelines.md](docs/tools/pipelines.md): Reference for pipeline discovery, creation, renaming, revisions, runs, build changes, timelines, logs, artifacts, test results, stage retries, and triggers.
 - [docs/tools/projects.md](docs/tools/projects.md): Reference for listing projects, inspecting project details, and listing teams.
 - [docs/tools/pull-requests.md](docs/tools/pull-requests.md): Reference for pull request lifecycle, diffs, policy checks, comments, reviewers, votes, and merges.
 - [docs/tools/repositories.md](docs/tools/repositories.md): Reference for Git repositories, branches, commits, file contents, trees, and programmatic commits.
