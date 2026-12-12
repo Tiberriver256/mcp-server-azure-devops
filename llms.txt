@@ -13,7 +13,7 @@
 
 ## Tool Reference and Resources
 
-- [docs/tools/README.md](docs/tools/README.md): Master catalog of all 83 tools across 13 toolsets with read-only and write classifications.
+- [docs/tools/README.md](docs/tools/README.md): Master catalog of all 92 tools across 13 toolsets with read-only and write classifications.
 - [docs/tools/core-navigation.md](docs/tools/core-navigation.md): Multi-tool navigation workflows across organizations, projects, repositories, and pull requests.
 - [docs/tools/resources.md](docs/tools/resources.md): Reference for all ten `ado://` resource URI templates, workflow prompts, argument completions, subscriptions, and SEP-3415 event feeds.
 - [docs/tools/analytics.md](docs/tools/analytics.md): Reference for Open Data Protocol (OData) analytics queries, schemas, presets, and the seven `[BLOCKED]` guardrails.

@@ -5,10 +5,8 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../../../shared/errors/index.ts';
-import {
-  getIterationWorkItems,
-  MAX_WORK_ITEM_HYDRATION_BATCH_SIZE,
-} from './feature.ts';
+import { MAX_WORK_ITEM_HYDRATION_BATCH_SIZE } from '../hydrate-work-items.ts';
+import { getIterationWorkItems } from './feature.ts';
 
 const SPRINT_2_UUID = '10000000-0000-4000-8000-000000000002';
 

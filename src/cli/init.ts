@@ -494,7 +494,7 @@ export async function runInitCli(
           choices: [
             {
               value: 'all',
-              label: 'All 83 tools across 13 toolsets',
+              label: 'All 92 tools across 13 toolsets',
               hint: 'default',
             },
             {

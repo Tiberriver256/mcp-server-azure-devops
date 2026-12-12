@@ -1,18 +1,16 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { TeamContext } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
-import type { WorkItem } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../../../shared/errors/index.ts';
 import { UUID_REGEX } from '../../../shared/session/identity-resolver.ts';
 import { mapWorkApiError } from '../errors.ts';
+import { hydrateWorkItems } from '../hydrate-work-items.ts';
 import type {
   GetIterationWorkItemsOptions,
   IterationWorkItemsResult,
 } from '../types.ts';
-
-export const MAX_WORK_ITEM_HYDRATION_BATCH_SIZE = 200;
 
 /**
  * Validate that an iterationId is a canonical UUID (GUID), failing fast with
@@ -80,41 +78,9 @@ export async function getIterationWorkItems(
       }
     }
 
-    let hydratedWorkItems: WorkItem[] | undefined;
-    if (includeWorkItemDetails) {
-      hydratedWorkItems = [];
-      if (workItemIds.length > 0) {
-        const witApi = await connection.getWorkItemTrackingApi();
-        const requestedFields =
-          fields && fields.length > 0 ? fields : undefined;
-
-        for (
-          let offset = 0;
-          offset < workItemIds.length;
-          offset += MAX_WORK_ITEM_HYDRATION_BATCH_SIZE
-        ) {
-          const batchIds = workItemIds.slice(
-            offset,
-            offset + MAX_WORK_ITEM_HYDRATION_BATCH_SIZE,
-          );
-          const batchItems = await witApi.getWorkItems(
-            batchIds,
-            requestedFields,
-            undefined,
-            undefined,
-            undefined,
-            projectId,
-          );
-          if (Array.isArray(batchItems)) {
-            for (const item of batchItems) {
-              if (item !== undefined) {
-                hydratedWorkItems.push(item);
-              }
-            }
-          }
-        }
-      }
-    }
+    const hydratedWorkItems = includeWorkItemDetails
+      ? await hydrateWorkItems(connection, workItemIds, projectId, fields)
+      : undefined;
 
     const result: IterationWorkItemsResult = {
       iterationId: normalizedIterationId,

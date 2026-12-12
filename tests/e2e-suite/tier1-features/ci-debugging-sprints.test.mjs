@@ -683,7 +683,7 @@ describe('Tier 1 — Area 6: CI Debugging Superpowers (F17, F18)', () => {
 });
 
 describe('Tier 1 — Area 7: Sprints / Iterations (work Toolset) (F19)', () => {
-  it('T5.7 [F19] work toolset registers all 4 read-only sprint tools (--toolsets work) with full ToolAnnotations', async (t) => {
+  it('T5.7 [F19] work toolset registers all 13 sprint, backlog, and capacity tools (--toolsets work) with exact ToolAnnotations', async (t) => {
     const addCleanup = registerCleanup(t);
     const mockAdo = await createMockAdoServer({ profile: 'services' });
     addCleanup(() => mockAdo.close());
@@ -698,15 +698,41 @@ describe('Tier 1 — Area 7: Sprints / Iterations (work Toolset) (F19)', () => {
     const { tools } = await client.listTools();
 
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [
+      'assign_iteration',
+      'create_iteration',
+      'get_backlog_work_items',
+      'get_iteration_capacities',
       'get_iteration_work_items',
+      'get_my_capacity',
+      'get_team_capacity',
       'get_team_settings',
+      'list_backlogs',
       'list_iterations',
       'list_team_iterations',
+      'reorder_backlog_work_items',
+      'update_team_capacity',
     ]);
+
+    const writeIdempotency = {
+      reorder_backlog_work_items: false,
+      update_team_capacity: true,
+      create_iteration: false,
+      assign_iteration: true,
+    };
+    const closedWorldTools = new Set([
+      'list_backlogs',
+      'get_backlog_work_items',
+      'get_my_capacity',
+      'get_team_capacity',
+      'get_iteration_capacities',
+      ...Object.keys(writeIdempotency),
+    ]);
+
     for (const tool of tools) {
+      const isWrite = tool.name in writeIdempotency;
       assert.equal(
         tool.annotations?.readOnlyHint,
-        true,
+        !isWrite,
         `${tool.name}.readOnlyHint`,
       );
       assert.equal(
@@ -716,13 +742,60 @@ describe('Tier 1 — Area 7: Sprints / Iterations (work Toolset) (F19)', () => {
       );
       assert.equal(
         tool.annotations?.idempotentHint,
-        true,
+        isWrite ? writeIdempotency[tool.name] : true,
         `${tool.name}.idempotentHint`,
       );
       assert.equal(
         tool.annotations?.openWorldHint,
-        true,
+        !closedWorldTools.has(tool.name),
         `${tool.name}.openWorldHint`,
+      );
+    }
+  });
+
+  it('T5.7b [F19] --read-only keeps the 9 read-only work tools and blocks the 4 write tools', async (t) => {
+    const addCleanup = registerCleanup(t);
+    const mockAdo = await createMockAdoServer({ profile: 'services' });
+    addCleanup(() => mockAdo.close());
+
+    const client = createStdioMcpClient({
+      args: ['--toolsets', 'work', '--read-only'],
+      env: makeStandardEnv(mockAdo),
+    });
+    addCleanup(() => client.close());
+
+    await client.initialize();
+    const { tools } = await client.listTools();
+    const names = tools.map((tool) => tool.name).sort();
+
+    assert.deepEqual(names, [
+      'get_backlog_work_items',
+      'get_iteration_capacities',
+      'get_iteration_work_items',
+      'get_my_capacity',
+      'get_team_capacity',
+      'get_team_settings',
+      'list_backlogs',
+      'list_iterations',
+      'list_team_iterations',
+    ]);
+    for (const blocked of [
+      'reorder_backlog_work_items',
+      'update_team_capacity',
+      'create_iteration',
+      'assign_iteration',
+    ]) {
+      assert.equal(
+        names.includes(blocked),
+        false,
+        `${blocked} must be blocked`,
+      );
+    }
+    for (const tool of tools) {
+      assert.equal(
+        tool.annotations?.readOnlyHint,
+        true,
+        `${tool.name}.readOnlyHint`,
       );
     }
   });
