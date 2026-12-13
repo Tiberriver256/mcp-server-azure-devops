@@ -180,6 +180,7 @@ export function normalizeCommitPullRequest(
   pr: GitPullRequest,
 ): CommitPullRequestSummary | null {
   if (
+    !pr ||
     typeof pr.pullRequestId !== 'number' ||
     !Number.isInteger(pr.pullRequestId) ||
     pr.pullRequestId <= 0
@@ -195,7 +196,7 @@ export function normalizeCommitPullRequest(
 
   return {
     pullRequestId: pr.pullRequestId,
-    ...(pr.title !== undefined ? { title: pr.title } : {}),
+    ...(typeof pr.title === 'string' ? { title: pr.title } : {}),
     status: normalizeStatus(pr.status),
     isDraft: pr.isDraft === true,
     ...(pr.repository?.id ? { repositoryId: pr.repository.id } : {}),
@@ -228,8 +229,11 @@ export function normalizePullRequestsByCommitsResult(
   const rawBucket = rawQuery?.results?.[0];
 
   const bucketByLowerCommit = new Map<string, GitPullRequest[]>();
-  if (rawBucket) {
+  if (rawBucket && typeof rawBucket === 'object') {
     for (const [key, prs] of Object.entries(rawBucket)) {
+      if (!Array.isArray(prs)) {
+        continue;
+      }
       const lowerKey = key.trim().toLowerCase();
       const existing = bucketByLowerCommit.get(lowerKey);
       if (existing) {

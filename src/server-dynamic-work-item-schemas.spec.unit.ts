@@ -456,4 +456,119 @@ void describe('Dynamic process-aware work item outputSchema in tools/list', () =
       await pair.close();
     }
   });
+
+  void it('does not poison workspace hint or dynamic tools cache when roots/list_changed fires while listRoots or getWorkItemTypes is in flight', async () => {
+    let activeRoot = 'file:///workspace/agile-repo';
+    let firstListRootsStartedResolve!: () => void;
+    const firstListRootsStarted = new Promise<void>((resolve) => {
+      firstListRootsStartedResolve = resolve;
+    });
+    let releaseFirstListRoots!: () => void;
+    const firstListRootsGate = new Promise<void>((resolve) => {
+      releaseFirstListRoots = resolve;
+    });
+    let listRootsCalls = 0;
+
+    let secondWitStartedResolve!: () => void;
+    const secondWitStarted = new Promise<void>((resolve) => {
+      secondWitStartedResolve = resolve;
+    });
+    let releaseSecondWit!: () => void;
+    const secondWitGate = new Promise<void>((resolve) => {
+      releaseSecondWit = resolve;
+    });
+    let witCallCount = 0;
+
+    const getWorkItemTypes = mock.fn(async (project: string) => {
+      witCallCount += 1;
+      if (witCallCount === 2) {
+        secondWitStartedResolve();
+        await secondWitGate;
+      }
+      return project === 'AgileProject'
+        ? [{ name: 'User Story', xmlForm: AGILE_STORY_XML }]
+        : [{ name: 'Product Backlog Item', xmlForm: SCRUM_PBI_XML }];
+    });
+
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getWorkItemTrackingApi: () => Promise.resolve({ getWorkItemTypes }),
+    } as unknown as WebApi;
+
+    const server = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'test-pat',
+        toolsets: ['work-items'],
+      },
+      {
+        webApiFactory: () => Promise.resolve(mockWebApi),
+        detectGitRemote: (cwd: string) =>
+          cwd.includes('agile-repo')
+            ? {
+                orgUrl: 'https://dev.azure.com/contoso',
+                project: 'AgileProject',
+                repository: 'agile-repo',
+                isCloud: true,
+              }
+            : {
+                orgUrl: 'https://dev.azure.com/contoso',
+                project: 'ScrumProject',
+                repository: 'scrum-repo',
+                isCloud: true,
+              },
+      },
+    );
+
+    const pair = await connectPair(server, { withRoots: true });
+    pair.client.setRequestHandler(ListRootsRequestSchema, async () => {
+      listRootsCalls += 1;
+      const snapshotRoot = activeRoot;
+      if (listRootsCalls === 1) {
+        firstListRootsStartedResolve();
+        await firstListRootsGate;
+      }
+      return { roots: [{ uri: snapshotRoot }] };
+    });
+
+    try {
+      // Case 1: roots/list_changed fires while server.listRoots() is in flight
+      const staleListPromise = pair.client.listTools();
+      await firstListRootsStarted;
+      activeRoot = 'file:///workspace/scrum-repo';
+      await pair.client.sendRootsListChanged();
+      await delay(20);
+      releaseFirstListRoots();
+      await staleListPromise;
+
+      // Next listTools must NOT see stale AgileProject from workspace hint cache
+      // Start Case 2: roots/list_changed fires while getWorkItemTypes('ScrumProject') is in flight
+      const inFlightScrumPromise = pair.client.listTools();
+      await secondWitStarted;
+      activeRoot = 'file:///workspace/agile-repo';
+      await pair.client.sendRootsListChanged();
+      await delay(20);
+      releaseSecondWit();
+      await inFlightScrumPromise;
+
+      // Subsequent listTools must fetch fresh AgileProject (not cached ScrumProject)
+      const freshList = ListToolsResultSchema.parse(
+        await pair.client.listTools(),
+      );
+      const gwi = freshList.tools.find((t) => t.name === 'get_work_item');
+      assert.ok(gwi?.outputSchema);
+      const props = (
+        gwi.outputSchema as unknown as {
+          properties: { fields: { properties: Record<string, unknown> } };
+        }
+      ).properties.fields.properties;
+      assert.ok(Object.hasOwn(props, 'Custom.ReleaseTrack'));
+      assert.strictEqual(Object.hasOwn(props, 'Custom.ScrumRisk'), false);
+      assert.strictEqual(listRootsCalls, 3);
+      assert.strictEqual(getWorkItemTypes.mock.callCount(), 3);
+    } finally {
+      await pair.close();
+    }
+  });
 });

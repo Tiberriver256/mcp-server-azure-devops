@@ -487,6 +487,7 @@ export function createAzureDevOpsServerFromModules(
   };
 
   const WORKSPACE_HINT_CACHE_KEY = 'workspace:roots-hint';
+  let rootsGeneration = 0;
   interface WorkspaceHintCacheEntry {
     readonly resolved: true;
     readonly hint: WorkspaceHint | undefined;
@@ -524,6 +525,7 @@ export function createAzureDevOpsServerFromModules(
       return rawCached.hint;
     }
 
+    const generation = rootsGeneration;
     let hint: WorkspaceHint | undefined;
     try {
       const rootsResult = await server.listRoots();
@@ -561,10 +563,12 @@ export function createAzureDevOpsServerFromModules(
       hint = undefined;
     }
 
-    session.sessionCache?.set(WORKSPACE_HINT_CACHE_KEY, {
-      resolved: true,
-      hint,
-    } satisfies WorkspaceHintCacheEntry);
+    if (generation === rootsGeneration) {
+      session.sessionCache?.set(WORKSPACE_HINT_CACHE_KEY, {
+        resolved: true,
+        hint,
+      } satisfies WorkspaceHintCacheEntry);
+    }
     return hint;
   };
 
@@ -781,6 +785,7 @@ export function createAzureDevOpsServerFromModules(
     'result' in value;
 
   server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
+    rootsGeneration += 1;
     session.sessionCache?.delete(WORKSPACE_HINT_CACHE_KEY);
     if (session.sessionCache) {
       for (const key of Array.from(session.sessionCache.keys())) {
@@ -896,6 +901,7 @@ export function createAzureDevOpsServerFromModules(
       return staticResult;
     }
 
+    const generation = rootsGeneration;
     const targetProject =
       session.config.defaultProject ?? (await resolveWorkspaceHint())?.project;
     if (!targetProject) {
@@ -942,7 +948,7 @@ export function createAzureDevOpsServerFromModules(
               : undefined,
           });
 
-          if (session.sessionCache) {
+          if (generation === rootsGeneration && session.sessionCache) {
             for (const entry of catalog.formLayouts) {
               const layoutKey = buildFormLayoutCacheKey(
                 dynamicOrgKey,
@@ -967,16 +973,20 @@ export function createAzureDevOpsServerFromModules(
         DYNAMIC_WORK_ITEM_SCHEMA_TIMEOUT_MS,
       );
 
-      session.sessionCache?.set(cacheKey, {
-        resolved: true,
-        result: enrichedResult,
-      } satisfies DynamicWorkItemToolsCacheEntry);
+      if (generation === rootsGeneration) {
+        session.sessionCache?.set(cacheKey, {
+          resolved: true,
+          result: enrichedResult,
+        } satisfies DynamicWorkItemToolsCacheEntry);
+      }
       return enrichedResult;
     } catch {
-      session.sessionCache?.set(cacheKey, {
-        resolved: true,
-        result: staticResult,
-      } satisfies DynamicWorkItemToolsCacheEntry);
+      if (generation === rootsGeneration) {
+        session.sessionCache?.set(cacheKey, {
+          resolved: true,
+          result: staticResult,
+        } satisfies DynamicWorkItemToolsCacheEntry);
+      }
       return staticResult;
     }
   });

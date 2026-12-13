@@ -473,4 +473,50 @@ void describe('form-layout pure core', () => {
       });
     });
   });
+
+  void describe('extractWorkItemTypeMetadata nullable fieldInstances', () => {
+    void it('handles null allowedValues, helpText, name, and referenceName without crashing', () => {
+      const metadata = extractWorkItemTypeMetadata({
+        name: 'Bug',
+        xmlForm:
+          '<FORM><WebLayout><Control FieldName="System.Title" /></WebLayout></FORM>',
+        fieldInstances: [
+          {
+            referenceName: 'System.Title',
+            name: 'Title',
+            allowedValues: null,
+            helpText: null,
+          },
+          {
+            referenceName: 'System.State',
+            name: null,
+            allowedValues: null,
+            helpText: null,
+          },
+          {
+            referenceName: null,
+            name: 'Ignored',
+          },
+        ],
+      });
+      const titleField = metadata.fields.find(
+        (f) => f.referenceName === 'System.Title',
+      );
+      assert.deepStrictEqual(titleField, {
+        referenceName: 'System.Title',
+        name: 'Title',
+        alwaysRequired: false,
+        visibleOnForm: true,
+      });
+      const stateField = metadata.fields.find(
+        (f) => f.referenceName === 'System.State',
+      );
+      assert.deepStrictEqual(stateField, {
+        referenceName: 'System.State',
+        name: 'System.State',
+        alwaysRequired: false,
+        visibleOnForm: false,
+      });
+    });
+  });
 });

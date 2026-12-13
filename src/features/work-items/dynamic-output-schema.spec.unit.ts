@@ -535,4 +535,46 @@ void describe('dynamic-output-schema unit tests', () => {
       /the active project \(2 active work item types\)/,
     );
   });
+
+  void it('maps isIdentity: true fields to object/string/null even when type is 0 or string', () => {
+    const catalog = buildProjectWorkItemFieldCatalog({
+      projectId: 'Contoso',
+      workItemTypes: [
+        {
+          name: 'User Story',
+          xmlForm: `<FORM><WebLayout><Control FieldName="System.AssignedTo" /><Control FieldName="Custom.Reviewer" /></WebLayout></FORM>`,
+          fieldInstances: [
+            { referenceName: 'System.AssignedTo', name: 'Assigned To' },
+            { referenceName: 'Custom.Reviewer', name: 'Reviewer' },
+          ],
+        },
+      ],
+      fieldDefinitions: [
+        {
+          referenceName: 'System.AssignedTo',
+          name: 'Assigned To',
+          type: 0,
+          isIdentity: true,
+        },
+        {
+          referenceName: 'Custom.Reviewer',
+          name: 'Reviewer',
+          type: 'string',
+          isIdentity: true,
+        },
+      ],
+    });
+
+    const byRef = new Map(catalog.fields.map((f) => [f.referenceName, f]));
+    assert.deepStrictEqual(byRef.get('System.AssignedTo')?.type, [
+      'object',
+      'string',
+      'null',
+    ]);
+    assert.deepStrictEqual(byRef.get('Custom.Reviewer')?.type, [
+      'object',
+      'string',
+      'null',
+    ]);
+  });
 });
