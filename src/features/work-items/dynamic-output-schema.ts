@@ -512,7 +512,7 @@ function buildDynamicFieldsSchema(
       : `${typeCount} active work item types`;
 
   return {
-    type: 'object',
+    type: ['object', 'null'],
     description: `Process-aware work item fields for ${projectLabel} (${typeSummary}). Additional hidden or cross-project fields are allowed.`,
     properties,
     additionalProperties: true,

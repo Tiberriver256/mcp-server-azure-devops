@@ -826,7 +826,7 @@ describe('Tier 1 — Area 4: Work Items, Comments, Revisions & Teams (F10, F11, 
     const getWorkItemTool = requireTool(dynamicTools, 'get_work_item');
     const fieldsSchema = getWorkItemTool.outputSchema?.properties?.fields;
     assert.ok(fieldsSchema, 'Expected get_work_item outputSchema.properties.fields');
-    assert.equal(fieldsSchema.type, 'object');
+    assert.deepEqual(fieldsSchema.type, ['object', 'null']);
     assert.equal(fieldsSchema.additionalProperties, true);
     assert.ok(
       fieldsSchema.properties?.['Microsoft.VSTS.Scheduling.StoryPoints'],
