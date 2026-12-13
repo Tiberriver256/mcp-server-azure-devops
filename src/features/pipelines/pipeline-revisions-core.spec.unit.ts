@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
+import type { BuildDefinitionRevision } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
+import { toOutputJsonSchema } from '../../shared/utils/to-json-schema.ts';
+import { ListPipelineRevisionsOutputSchema } from './list-pipeline-revisions/schema.ts';
 import {
   DEFAULT_PIPELINE_REVISIONS_TOP,
   MAX_PIPELINE_REVISIONS_TOP,
@@ -134,6 +138,29 @@ void describe('pipeline-revisions-core unit tests', () => {
         count: 0,
         revisions: [],
       });
+    });
+
+    void it('omits null nullable fields and null changedDate without crashing and satisfies AJV outputSchema', () => {
+      const rawWithNulls = [
+        {
+          revision: 4,
+          name: null,
+          comment: null,
+          changedDate: null,
+          changedBy: null,
+          changeType: null,
+          definitionUrl: null,
+        } as unknown as BuildDefinitionRevision,
+      ];
+      const res = normalizePipelineRevisions(rawWithNulls, {
+        projectId: 'MyProj',
+        pipelineId: 7,
+      });
+      assert.deepStrictEqual(res.revisions, [{ revision: 4 }]);
+      const validate = new AjvJsonSchemaValidator().getValidator(
+        toOutputJsonSchema(ListPipelineRevisionsOutputSchema),
+      );
+      assert.strictEqual(validate(res).valid, true);
     });
   });
 });

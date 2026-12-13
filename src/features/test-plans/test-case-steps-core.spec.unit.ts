@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 import {
   TEST_CASE_STEPS_MAX,
+  appendTestStepsXml,
   assertIsTestCaseWorkItem,
   buildUpdateTestCaseStepsPatch,
   escapeXml,
@@ -290,6 +291,89 @@ void describe('test-case-steps-core unit tests', () => {
         steps: [{ stepNumber: 1, action: 'Step 1' }],
         stepsXml: '<steps/>',
       });
+    });
+  });
+
+  void describe('appendTestStepsXml', () => {
+    void it('preserves <compref> Shared Steps and multi-paragraph HTML byte-for-byte with strictly increasing IDs and updated last', () => {
+      const existingXml =
+        '<steps id="0" last="3">' +
+        '<step id="2" type="ValidateStep">' +
+        '<parameterizedString isformatted="true">&lt;DIV&gt;&lt;P&gt;Line 1&lt;/P&gt;&lt;P&gt;Line 2&lt;/P&gt;&lt;/DIV&gt;</parameterizedString>' +
+        '<parameterizedString isformatted="true">&lt;P&gt;Expect A&lt;/P&gt;&lt;P&gt;Expect B&lt;/P&gt;</parameterizedString>' +
+        '<description/>' +
+        '</step>' +
+        '<compref id="3" ref="999"></compref>' +
+        '</steps>';
+
+      const appended = appendTestStepsXml(existingXml, [
+        { action: 'Verify logout', expectedResult: 'Session cleared' },
+        { action: 'Close browser' },
+      ]);
+
+      assert.ok(appended.startsWith('<steps id="0" last="5">'));
+      assert.ok(
+        appended.includes(
+          '&lt;DIV&gt;&lt;P&gt;Line 1&lt;/P&gt;&lt;P&gt;Line 2&lt;/P&gt;&lt;/DIV&gt;',
+        ),
+      );
+      assert.ok(appended.includes('<compref id="3" ref="999"></compref>'));
+      assert.ok(appended.includes('<step id="4" type="ValidateStep">'));
+      assert.ok(appended.includes('<step id="5" type="ActionStep">'));
+      assert.ok(appended.endsWith('</steps>'));
+    });
+
+    void it('handles empty, self-closing, missing-last, stale-last, unclosed, and non-steps XML inputs cleanly', () => {
+      // No new steps
+      assert.strictEqual(
+        appendTestStepsXml(undefined, []),
+        '<steps id="0" last="1"></steps>',
+      );
+      const untouched =
+        '<steps id="0" last="2"><compref id="2" ref="1"/></steps>';
+      assert.strictEqual(appendTestStepsXml(untouched, []), untouched);
+
+      // Empty existing XML
+      assert.strictEqual(
+        appendTestStepsXml('   ', [{ action: 'First' }]),
+        formatTestStepsXml([{ action: 'First' }]),
+      );
+
+      // Self-closing <steps id="0" last="0" />
+      const fromSelfClosing = appendTestStepsXml('<steps id="0" last="0" />', [
+        { action: 'Start' },
+      ]);
+      assert.ok(fromSelfClosing.startsWith('<steps id="0" last="2">'));
+      assert.ok(fromSelfClosing.includes('<step id="2" type="ActionStep">'));
+      assert.ok(fromSelfClosing.endsWith('</steps>'));
+
+      // Missing last attribute and compref ID higher than default 1
+      const fromMissingLast = appendTestStepsXml(
+        '<steps id="0"><compref id="7" ref="42"></compref><step id="2" type="ActionStep"></step></steps>',
+        [{ action: 'After compref' }],
+      );
+      assert.ok(fromMissingLast.startsWith('<steps id="0" last="8">'));
+      assert.ok(
+        fromMissingLast.includes('<compref id="7" ref="42"></compref>'),
+      );
+      assert.ok(fromMissingLast.includes('<step id="8" type="ActionStep">'));
+
+      // Unclosed <steps> tag
+      const fromUnclosed = appendTestStepsXml(
+        '<steps id="0" last="2"><compref id="2" ref="10"/>',
+        [{ action: 'Tail' }],
+      );
+      assert.ok(fromUnclosed.startsWith('<steps id="0" last="3">'));
+      assert.ok(fromUnclosed.includes('<compref id="2" ref="10"/>'));
+      assert.ok(fromUnclosed.includes('<step id="3" type="ActionStep">'));
+      assert.ok(fromUnclosed.endsWith('</steps>'));
+
+      // Degenerate non-<steps> XML falls back to formatTestStepsXml
+      const fromFallback = appendTestStepsXml('<other/>', [{ action: 'Only' }]);
+      assert.strictEqual(
+        fromFallback,
+        formatTestStepsXml([{ action: 'Only' }]),
+      );
     });
   });
 });

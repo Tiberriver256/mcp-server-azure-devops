@@ -118,7 +118,11 @@ function hasToJsonMethod(value: object): value is { toJSON(): unknown } {
   return 'toJSON' in value && typeof value.toJSON === 'function';
 }
 
-function normalizeJsonValue(value: unknown): unknown {
+function normalizeJsonValue(
+  value: unknown,
+  seen: Set<object> = new Set(),
+  skipToJson = false,
+): unknown {
   if (value === null) {
     return null;
   }
@@ -135,39 +139,48 @@ function normalizeJsonValue(value: unknown): unknown {
     return OMIT_JSON_VALUE;
   }
 
-  if (hasToJsonMethod(value)) {
-    return normalizeJsonValue(value.toJSON());
+  if (!skipToJson && hasToJsonMethod(value)) {
+    return normalizeJsonValue(value.toJSON(), seen, true);
   }
 
-  if (Array.isArray(value)) {
-    const out = new Array<unknown>(value.length);
-    for (let i = 0; i < value.length; i += 1) {
-      const normalized = normalizeJsonValue(value[i]);
-      out[i] = normalized === OMIT_JSON_VALUE ? null : normalized;
+  if (seen.has(value)) {
+    throw new TypeError('Converting circular structure to JSON');
+  }
+
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const out = new Array<unknown>(value.length);
+      for (let i = 0; i < value.length; i += 1) {
+        const normalized = normalizeJsonValue(value[i], seen);
+        out[i] = normalized === OMIT_JSON_VALUE ? null : normalized;
+      }
+      return out;
+    }
+
+    const out: Record<string, unknown> = {};
+    const entries: Array<[string, unknown]> = Object.entries(value);
+    for (let i = 0; i < entries.length; i += 1) {
+      const [key, propValue] = entries[i];
+      const normalized = normalizeJsonValue(propValue, seen);
+      if (normalized === OMIT_JSON_VALUE) {
+        continue;
+      }
+      if (key === '__proto__') {
+        Object.defineProperty(out, key, {
+          value: normalized,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      } else {
+        out[key] = normalized;
+      }
     }
     return out;
+  } finally {
+    seen.delete(value);
   }
-
-  const out: Record<string, unknown> = {};
-  const entries: Array<[string, unknown]> = Object.entries(value);
-  for (let i = 0; i < entries.length; i += 1) {
-    const [key, propValue] = entries[i];
-    const normalized = normalizeJsonValue(propValue);
-    if (normalized === OMIT_JSON_VALUE) {
-      continue;
-    }
-    if (key === '__proto__') {
-      Object.defineProperty(out, key, {
-        value: normalized,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-    } else {
-      out[key] = normalized;
-    }
-  }
-  return out;
 }
 
 function normalizeStructuredRecord(

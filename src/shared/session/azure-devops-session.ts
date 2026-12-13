@@ -49,6 +49,7 @@ export interface ResolvedAzureDevOpsConfig {
   readonly eventPollIntervalMs?: number;
   readonly eventBufferSize?: number;
   readonly transport?: 'stdio' | 'http';
+  readonly supportsTasks?: boolean;
 }
 
 export interface DetectedGitRemoteInfo {
@@ -187,6 +188,7 @@ export function resolveAzureDevOpsConfig(
       ? { eventBufferSize: config.eventBufferSize }
       : {}),
     transport: config.transport ?? 'stdio',
+    supportsTasks: config.supportsTasks !== false,
   };
 }
 

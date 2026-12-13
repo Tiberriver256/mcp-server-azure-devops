@@ -219,25 +219,55 @@ export function aggregateCapacityByActivity(
 }
 
 export function normalizeTeamCapacity(
-  raw: TeamCapacity | null | undefined,
+  raw:
+    | TeamCapacity
+    | {
+        readonly count?: number;
+        readonly value?: readonly TeamMemberCapacityIdentityRef[];
+      }
+    | readonly TeamMemberCapacityIdentityRef[]
+    | null
+    | undefined,
   iterationId: string,
 ): TeamCapacitySummary {
-  const teamMembers = (raw?.teamMembers ?? [])
+  const rawMembers: readonly TeamMemberCapacityIdentityRef[] = Array.isArray(
+    raw,
+  )
+    ? raw
+    : raw && 'teamMembers' in raw && Array.isArray(raw.teamMembers)
+      ? raw.teamMembers
+      : raw && 'value' in raw && Array.isArray(raw.value)
+        ? raw.value
+        : [];
+  const teamMembers = rawMembers
     .map(normalizeTeamMemberCapacity)
     .sort(compareMembers);
+  const serviceTotalCapacity =
+    raw &&
+    !Array.isArray(raw) &&
+    'totalCapacityPerDay' in raw &&
+    typeof raw.totalCapacityPerDay === 'number'
+      ? raw.totalCapacityPerDay
+      : undefined;
+  const serviceTotalDaysOff =
+    raw &&
+    !Array.isArray(raw) &&
+    'totalDaysOff' in raw &&
+    typeof raw.totalDaysOff === 'number'
+      ? raw.totalDaysOff
+      : 0;
   return {
     iterationId,
     memberCount: teamMembers.length,
     totalCapacityPerDay:
-      typeof raw?.totalCapacityPerDay === 'number'
-        ? raw.totalCapacityPerDay
-        : roundCapacity(
-            teamMembers.reduce(
-              (total, member) => total + member.totalCapacityPerDay,
-              0,
-            ),
-          ),
-    totalDaysOff: raw?.totalDaysOff ?? 0,
+      serviceTotalCapacity ??
+      roundCapacity(
+        teamMembers.reduce(
+          (total, member) => total + member.totalCapacityPerDay,
+          0,
+        ),
+      ),
+    totalDaysOff: serviceTotalDaysOff,
     capacityByActivity: aggregateCapacityByActivity(teamMembers),
     teamMembers,
   };

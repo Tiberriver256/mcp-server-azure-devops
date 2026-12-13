@@ -1,5 +1,8 @@
 import type { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsAuthenticationError,
+  AzureDevOpsError,
+} from '../../../shared/errors/index.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
@@ -29,6 +32,17 @@ export interface ListMyBranchesOptions {
 }
 
 const REPO_FANOUT_CONCURRENCY = 5;
+
+function isAbortError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
+    if (current.name === 'AbortError') {
+      return true;
+    }
+    current = current.cause;
+  }
+  return false;
+}
 
 /**
  * List Git branches created by the authenticated caller in one repository or
@@ -91,26 +105,46 @@ export async function listMyBranches(
       RepositoryBranchBatch
     >(plan.selected, REPO_FANOUT_CONCURRENCY, async (repo, index) => {
       throwIfAborted(execution?.signal);
-      const response = await listBranches(connection, {
-        projectId: options.projectId,
-        repositoryId: repo.id,
-        includeMyBranches: true,
-        filterContains: options.filterContains,
-        includeStatuses: options.includeStatuses,
-        includeStats: options.includeStats,
-        top: perRepoFetchTop,
-      });
-      await execution?.reportProgress?.(
-        index + 1,
-        plan.selected.length,
-        `Scanned repository ${repo.name} (${index + 1}/${plan.selected.length})`,
-      );
-      return {
-        repositoryId: repo.id,
-        repositoryName: repo.name,
-        branches: response.branches,
-        continuationToken: response.continuationToken,
-      };
+      try {
+        const response = await listBranches(connection, {
+          projectId: options.projectId,
+          repositoryId: repo.id,
+          includeMyBranches: true,
+          filterContains: options.filterContains,
+          includeStatuses: options.includeStatuses,
+          includeStats: options.includeStats,
+          top: perRepoFetchTop,
+        });
+        await execution?.reportProgress?.(
+          index + 1,
+          plan.selected.length,
+          `Scanned repository ${repo.name} (${index + 1}/${plan.selected.length})`,
+        );
+        return {
+          repositoryId: repo.id,
+          repositoryName: repo.name,
+          branches: response.branches,
+          continuationToken: response.continuationToken,
+        };
+      } catch (error) {
+        if (
+          execution?.signal?.aborted ||
+          isAbortError(error) ||
+          error instanceof AzureDevOpsAuthenticationError
+        ) {
+          throw error;
+        }
+        await execution?.reportProgress?.(
+          index + 1,
+          plan.selected.length,
+          `Skipped inaccessible repository ${repo.name} (${index + 1}/${plan.selected.length})`,
+        );
+        return {
+          repositoryId: repo.id,
+          repositoryName: repo.name,
+          branches: [],
+        };
+      }
     });
 
     return aggregateMyBranches({

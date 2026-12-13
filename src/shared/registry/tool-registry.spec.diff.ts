@@ -634,4 +634,72 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       /Do not know how to serialize a BigInt/,
     );
   });
+
+  void it('matches JSON.stringify on toJSON() returning this, primitives, nested objects, shared DAGs, and rejects circular references', () => {
+    const selfToJson = {
+      a: 1,
+      nested: { ok: true },
+      toJSON() {
+        return this;
+      },
+    };
+    const primitiveToJson = {
+      toJSON() {
+        return 'serialized-primitive';
+      },
+    };
+    const sharedLeaf = { id: 7, tag: 'shared' };
+    const dagPayload: Record<string, unknown> = {
+      selfRef: selfToJson,
+      prim: primitiveToJson,
+      first: sharedLeaf,
+      second: sharedLeaf,
+      arr: [sharedLeaf, sharedLeaf],
+    };
+
+    const serializedDag = JSON.stringify(dagPayload);
+    const oracle = JSON.parse(serializedDag) as Record<string, unknown>;
+    assert.deepStrictEqual(
+      jsonToolResult(dagPayload).structuredContent,
+      oracle,
+    );
+    assert.deepStrictEqual(
+      formatToolResult(dagPayload, { includeStructuredContent: true })
+        .structuredContent,
+      oracle,
+    );
+
+    // Top-level object whose toJSON() returns this
+    const topLevelSelf: Record<string, unknown> = {
+      x: 42,
+      toJSON() {
+        return this;
+      },
+    };
+    const serializedTopLevelSelf = JSON.stringify(topLevelSelf);
+    assert.deepStrictEqual(
+      jsonToolResult(topLevelSelf).structuredContent,
+      JSON.parse(serializedTopLevelSelf),
+    );
+
+    // Circular object reference throws TypeError matching JSON.stringify
+    const circularObj: Record<string, unknown> = { name: 'loop' };
+    circularObj.self = circularObj;
+    assert.throws(
+      () => jsonToolResult(circularObj),
+      (err: unknown) =>
+        err instanceof TypeError &&
+        /Converting circular structure to JSON/.test(err.message),
+    );
+
+    // Circular array reference throws TypeError matching JSON.stringify
+    const circularArr: unknown[] = [1];
+    circularArr.push(circularArr);
+    assert.throws(
+      () => jsonToolResult({ items: circularArr }),
+      (err: unknown) =>
+        err instanceof TypeError &&
+        /Converting circular structure to JSON/.test(err.message),
+    );
+  });
 });

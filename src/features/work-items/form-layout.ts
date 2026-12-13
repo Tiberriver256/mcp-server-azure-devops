@@ -265,7 +265,8 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
   const visibleFieldNames: string[] = [];
   const visibleSeenLower = new Set<string>();
   const hiddenControlByLower = new Map<string, string>();
-  const hiddenContainerStack: string[] = [];
+  const hiddenContainerStack: Array<{ readonly tag: string; depth: number }> =
+    [];
 
   const len = xml.length;
   let pos = 0;
@@ -325,11 +326,12 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
       }
       if (hiddenContainerStack.length > 0) {
         const localTagLower = xml.slice(localStart, nameEnd).toLowerCase();
-        if (
-          hiddenContainerStack[hiddenContainerStack.length - 1] ===
-          localTagLower
-        ) {
-          hiddenContainerStack.pop();
+        const top = hiddenContainerStack[hiddenContainerStack.length - 1];
+        if (top.tag === localTagLower) {
+          top.depth -= 1;
+          if (top.depth === 0) {
+            hiddenContainerStack.pop();
+          }
         }
       }
       pos = closeEnd + 1;
@@ -355,15 +357,14 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
     const isControl =
       localLen === 7 &&
       xml.slice(localStart, nameEnd).toLowerCase() === 'control';
-    if (nameEnd < attrEnd && (isControl || !isSelfClosing)) {
-      const { fieldName, isExplicitlyHidden } = scanControlAttributes(
-        xml,
-        nameEnd,
-        attrEnd,
-        isControl,
-      );
-
-      if (isControl) {
+    if (isControl) {
+      if (nameEnd < attrEnd) {
+        const { fieldName, isExplicitlyHidden } = scanControlAttributes(
+          xml,
+          nameEnd,
+          attrEnd,
+          true,
+        );
         if (fieldName.length > 0) {
           const lower = fieldName.toLowerCase();
           const hidden = isExplicitlyHidden || hiddenContainerStack.length > 0;
@@ -380,8 +381,25 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
             visibleFieldNames.push(fieldName);
           }
         }
-      } else if (isExplicitlyHidden) {
-        hiddenContainerStack.push(xml.slice(localStart, nameEnd).toLowerCase());
+      }
+    } else if (!isSelfClosing) {
+      const localTagLower = xml.slice(localStart, nameEnd).toLowerCase();
+      if (
+        hiddenContainerStack.length > 0 &&
+        hiddenContainerStack[hiddenContainerStack.length - 1].tag ===
+          localTagLower
+      ) {
+        hiddenContainerStack[hiddenContainerStack.length - 1].depth += 1;
+      } else if (nameEnd < attrEnd) {
+        const { isExplicitlyHidden } = scanControlAttributes(
+          xml,
+          nameEnd,
+          attrEnd,
+          false,
+        );
+        if (isExplicitlyHidden) {
+          hiddenContainerStack.push({ tag: localTagLower, depth: 1 });
+        }
       }
     }
 

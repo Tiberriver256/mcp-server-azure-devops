@@ -214,6 +214,18 @@ const SHARED_JSON_SCHEMA_VALIDATOR: JsonSchemaValidatorProvider = {
   },
 };
 
+const STATELESS_TASKS_UNSUPPORTED_MESSAGE =
+  'MCP Tasks are not supported in stateless HTTP mode; use stateful HTTP or stdio transport.';
+
+class StatelessTaskGuardServer extends Server {
+  protected override assertTaskHandlerCapability(_method: string): void {
+    throw new McpError(
+      ErrorCode.InvalidParams,
+      STATELESS_TASKS_UNSUPPORTED_MESSAGE,
+    );
+  }
+}
+
 const SERVER_TITLE = 'Azure DevOps MCP Server';
 const SERVER_DESCRIPTION =
   'Azure DevOps reference server for the Model Context Protocol (MCP)';
@@ -311,6 +323,8 @@ export function createAzureDevOpsServerFromModules(
     }
   };
 
+  const supportsTasks = session.config.supportsTasks !== false;
+
   let cachedListToolsResult: {
     tools: Array<{
       name: string;
@@ -318,7 +332,7 @@ export function createAzureDevOpsServerFromModules(
       description: string;
       inputSchema: Record<string, unknown>;
       outputSchema?: Record<string, unknown>;
-      execution: { taskSupport: 'optional' };
+      execution?: { taskSupport: 'optional' };
       annotations: ToolAnnotations;
     }>;
   } | null = null;
@@ -334,7 +348,9 @@ export function createAzureDevOpsServerFromModules(
             description: def.description,
             inputSchema: def.inputSchema,
             ...(def.outputSchema ? { outputSchema: def.outputSchema } : {}),
-            execution: { taskSupport: 'optional' as const },
+            ...(supportsTasks
+              ? { execution: { taskSupport: 'optional' as const } }
+              : {}),
             annotations: def.annotations,
           };
         }),
@@ -343,10 +359,32 @@ export function createAzureDevOpsServerFromModules(
     return cachedListToolsResult;
   };
 
+  interface TaskTerminalWaiter {
+    readonly promise: Promise<void>;
+    readonly resolve: () => void;
+  }
+
+  const createTaskTerminalWaiter = (): TaskTerminalWaiter => {
+    let resolveFn!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve;
+    });
+    return { promise, resolve: resolveFn };
+  };
+
   const sessionLogLevels = new Map<string, McpLogLevel>();
   let taskStoreState = createTaskStoreState<McpCallToolResult>();
   const taskControllers = new Map<string, AbortController>();
   const taskWaiters = new Map<string, Promise<void>>();
+  const taskTerminalWaiters = new Map<string, TaskTerminalWaiter>();
+
+  const settleTaskTerminalWaiter = (taskId: string): void => {
+    const terminalWaiter = taskTerminalWaiters.get(taskId);
+    if (terminalWaiter) {
+      taskTerminalWaiters.delete(taskId);
+      terminalWaiter.resolve();
+    }
+  };
 
   const pruneSessionTasks = (nowMs: number): void => {
     const pruned = pruneExpiredTasks(taskStoreState, nowMs);
@@ -355,6 +393,7 @@ export function createAzureDevOpsServerFromModules(
       taskControllers.get(expiredId)?.abort();
       taskControllers.delete(expiredId);
       taskWaiters.delete(expiredId);
+      settleTaskTerminalWaiter(expiredId);
     }
   };
 
@@ -375,7 +414,8 @@ export function createAzureDevOpsServerFromModules(
     },
   };
 
-  const server = new Server(
+  const ServerCtor = supportsTasks ? Server : StatelessTaskGuardServer;
+  const server = new ServerCtor(
     {
       name: 'azure-devops-mcp',
       title: SERVER_TITLE,
@@ -391,7 +431,7 @@ export function createAzureDevOpsServerFromModules(
             tools: {
               listChanged: true,
             },
-            tasks: taskCapabilities,
+            ...(supportsTasks ? { tasks: taskCapabilities } : {}),
             prompts: {
               listChanged: false,
             },
@@ -411,7 +451,7 @@ export function createAzureDevOpsServerFromModules(
             tools: {
               listChanged: true,
             },
-            tasks: taskCapabilities,
+            ...(supportsTasks ? { tasks: taskCapabilities } : {}),
             prompts: {
               listChanged: false,
             },
@@ -713,6 +753,10 @@ export function createAzureDevOpsServerFromModules(
     }
     taskControllers.clear();
     taskWaiters.clear();
+    for (const terminalWaiter of taskTerminalWaiters.values()) {
+      terminalWaiter.resolve();
+    }
+    taskTerminalWaiters.clear();
     taskStoreState = createTaskStoreState<McpCallToolResult>();
     sessionLogLevels.clear();
     session.sessionCache?.clear();
@@ -1354,92 +1398,129 @@ export function createAzureDevOpsServerFromModules(
     }
   };
 
-  server.setRequestHandler(GetTaskRequestSchema, (request) => {
-    const nowMs = Date.now();
-    pruneSessionTasks(nowMs);
-    const outcome = getTask(taskStoreState, request.params.taskId, nowMs);
-    if (!outcome.ok) {
-      toTaskProtocolError(outcome.error);
-    }
-    taskStoreState = outcome.value.state;
-    return toMcpTaskWire(outcome.value.record);
-  });
-
-  server.setRequestHandler(GetTaskPayloadRequestSchema, async (request) => {
-    const taskId = request.params.taskId;
-    const nowMs = Date.now();
-    pruneSessionTasks(nowMs);
-    let outcome = getTask(taskStoreState, taskId, nowMs);
-    if (!outcome.ok) {
-      toTaskProtocolError(outcome.error);
-    }
-    taskStoreState = outcome.value.state;
-
-    if (!isTerminalTaskStatus(outcome.value.record.status)) {
-      const waiter = taskWaiters.get(taskId);
-      if (waiter) {
-        await waiter;
-      }
-      const afterMs = Date.now();
-      pruneSessionTasks(afterMs);
-      outcome = getTask(taskStoreState, taskId, afterMs);
+  if (supportsTasks) {
+    server.setRequestHandler(GetTaskRequestSchema, (request) => {
+      const nowMs = Date.now();
+      pruneSessionTasks(nowMs);
+      const outcome = getTask(taskStoreState, request.params.taskId, nowMs);
       if (!outcome.ok) {
         toTaskProtocolError(outcome.error);
       }
       taskStoreState = outcome.value.state;
-    }
-
-    const record = outcome.value.record;
-    if (record.status === 'cancelled' || !record.result) {
-      throw new McpError(
-        ErrorCode.InvalidParams,
-        `Task '${taskId}' did not produce a result (status: ${record.status})`,
-      );
-    }
-
-    return {
-      ...record.result,
-      _meta: {
-        'io.modelcontextprotocol/related-task': { taskId },
-      },
-    };
-  });
-
-  server.setRequestHandler(ListTasksRequestSchema, (request) => {
-    const nowMs = Date.now();
-    pruneSessionTasks(nowMs);
-    const outcome = listTasksPage(taskStoreState, {
-      nowMs,
-      cursor: request.params?.cursor,
+      return toMcpTaskWire(outcome.value.record);
     });
-    if (!outcome.ok) {
-      toTaskProtocolError(outcome.error);
-    }
-    taskStoreState = outcome.value.state;
-    return {
-      tasks: [...outcome.value.tasks],
-      ...(outcome.value.nextCursor !== undefined
-        ? { nextCursor: outcome.value.nextCursor }
-        : {}),
-    };
-  });
 
-  server.setRequestHandler(CancelTaskRequestSchema, (request) => {
-    const taskId = request.params.taskId;
-    const nowMs = Date.now();
-    pruneSessionTasks(nowMs);
-    const outcome = cancelTask(taskStoreState, { taskId, nowMs });
-    if (!outcome.ok) {
-      toTaskProtocolError(outcome.error);
-    }
-    taskStoreState = outcome.value.state;
-    const controller = taskControllers.get(taskId);
-    if (controller) {
-      controller.abort();
-      taskControllers.delete(taskId);
-    }
-    return toMcpTaskWire(outcome.value.record);
-  });
+    server.setRequestHandler(
+      GetTaskPayloadRequestSchema,
+      async (request, extra) => {
+        const taskId = request.params.taskId;
+        const nowMs = Date.now();
+        pruneSessionTasks(nowMs);
+        let outcome = getTask(taskStoreState, taskId, nowMs);
+        if (!outcome.ok) {
+          toTaskProtocolError(outcome.error);
+        }
+        taskStoreState = outcome.value.state;
+
+        if (!isTerminalTaskStatus(outcome.value.record.status)) {
+          const terminalWaiter = taskTerminalWaiters.get(taskId);
+          if (terminalWaiter) {
+            const signal = extra?.signal;
+            if (signal?.aborted) {
+              throw new McpError(
+                ErrorCode.InvalidRequest,
+                `Request to await task '${taskId}' result was aborted`,
+              );
+            }
+            if (signal) {
+              let onAbort: (() => void) | undefined;
+              try {
+                await Promise.race([
+                  terminalWaiter.promise,
+                  new Promise<never>((_resolve, reject) => {
+                    onAbort = () => {
+                      reject(
+                        new McpError(
+                          ErrorCode.InvalidRequest,
+                          `Request to await task '${taskId}' result was aborted`,
+                        ),
+                      );
+                    };
+                    signal.addEventListener('abort', onAbort, { once: true });
+                  }),
+                ]);
+              } finally {
+                if (onAbort) {
+                  signal.removeEventListener('abort', onAbort);
+                }
+              }
+            } else {
+              await terminalWaiter.promise;
+            }
+          }
+          const afterMs = Date.now();
+          pruneSessionTasks(afterMs);
+          outcome = getTask(taskStoreState, taskId, afterMs);
+          if (!outcome.ok) {
+            toTaskProtocolError(outcome.error);
+          }
+          taskStoreState = outcome.value.state;
+        }
+
+        const record = outcome.value.record;
+        if (record.status === 'cancelled' || !record.result) {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Task '${taskId}' did not produce a result (status: ${record.status})`,
+          );
+        }
+
+        return {
+          ...record.result,
+          _meta: {
+            'io.modelcontextprotocol/related-task': { taskId },
+          },
+        };
+      },
+    );
+
+    server.setRequestHandler(ListTasksRequestSchema, (request) => {
+      const nowMs = Date.now();
+      pruneSessionTasks(nowMs);
+      const outcome = listTasksPage(taskStoreState, {
+        nowMs,
+        cursor: request.params?.cursor,
+      });
+      if (!outcome.ok) {
+        toTaskProtocolError(outcome.error);
+      }
+      taskStoreState = outcome.value.state;
+      return {
+        tasks: [...outcome.value.tasks],
+        ...(outcome.value.nextCursor !== undefined
+          ? { nextCursor: outcome.value.nextCursor }
+          : {}),
+      };
+    });
+
+    server.setRequestHandler(CancelTaskRequestSchema, (request) => {
+      const taskId = request.params.taskId;
+      const nowMs = Date.now();
+      pruneSessionTasks(nowMs);
+      const outcome = cancelTask(taskStoreState, { taskId, nowMs });
+      if (!outcome.ok) {
+        toTaskProtocolError(outcome.error);
+      }
+      taskStoreState = outcome.value.state;
+      const controller = taskControllers.get(taskId);
+      if (controller) {
+        controller.abort();
+        taskControllers.delete(taskId);
+      }
+      settleTaskTerminalWaiter(taskId);
+      return toMcpTaskWire(outcome.value.record);
+    });
+  }
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const requestSessionId = extra?.sessionId;
@@ -1458,6 +1539,12 @@ export function createAzureDevOpsServerFromModules(
         : undefined;
 
     if (request.params.task !== undefined) {
+      if (!supportsTasks) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          STATELESS_TASKS_UNSUPPORTED_MESSAGE,
+        );
+      }
       const nowMs = Date.now();
       pruneSessionTasks(nowMs);
       const taskId = randomUUID();
@@ -1474,6 +1561,7 @@ export function createAzureDevOpsServerFromModules(
 
       const controller = new AbortController();
       taskControllers.set(taskId, controller);
+      taskTerminalWaiters.set(taskId, createTaskTerminalWaiter());
 
       const runPromise = (async () => {
         try {
@@ -1489,19 +1577,23 @@ export function createAzureDevOpsServerFromModules(
           );
           if (!controller.signal.aborted) {
             const doneMs = Date.now();
-            const completed = completeTask(taskStoreState, {
-              taskId,
-              status: result.isError ? 'failed' : 'completed',
-              result,
-              nowMs: doneMs,
-            });
-            if (completed.ok) {
-              taskStoreState = completed.value.state;
+            pruneSessionTasks(doneMs);
+            if (!controller.signal.aborted) {
+              const completed = completeTask(taskStoreState, {
+                taskId,
+                status: result.isError ? 'failed' : 'completed',
+                result,
+                nowMs: doneMs,
+              });
+              if (completed.ok) {
+                taskStoreState = completed.value.state;
+              }
             }
           }
         } finally {
           taskControllers.delete(taskId);
           taskWaiters.delete(taskId);
+          settleTaskTerminalWaiter(taskId);
         }
       })();
       taskWaiters.set(taskId, runPromise);

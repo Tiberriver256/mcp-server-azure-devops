@@ -171,6 +171,25 @@ void describe('pr-comment-core unit tests', () => {
         },
       );
       assert.strictEqual(noType.commentType, undefined);
+
+      const nullDates = normalizeUpdatedPrComment(
+        {
+          publishedDate: null as unknown as Date,
+          lastUpdatedDate: null as unknown as Date,
+          lastContentUpdatedDate: null as unknown as Date,
+        },
+        {
+          projectId: 'P',
+          repositoryId: 'R',
+          pullRequestId: 1,
+          threadId: 2,
+          commentId: 3,
+          fallbackContent: 'x',
+        },
+      );
+      assert.strictEqual(nullDates.publishedDate, undefined);
+      assert.strictEqual(nullDates.lastUpdatedDate, undefined);
+      assert.strictEqual(nullDates.lastContentUpdatedDate, undefined);
     });
   });
 });

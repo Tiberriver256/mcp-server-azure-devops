@@ -72,12 +72,18 @@ export function validatePipelineRevisionsInput(input: {
   };
 }
 
-function toIsoDateString(value: Date | string | undefined): string | undefined {
+function isDate(value: unknown): value is Date {
+  return Object.prototype.toString.call(value) === '[object Date]';
+}
+
+function toIsoDateString(
+  value: Date | string | null | undefined,
+): string | undefined {
   if (typeof value === 'string') {
     const trimmed = value.trim();
     return trimmed.length > 0 ? trimmed : undefined;
   }
-  if (value !== undefined) {
+  if (isDate(value)) {
     return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
   }
   return undefined;
@@ -138,11 +144,11 @@ export function normalizePipelineRevisions(
     const changeType = normalizeChangeType(rev.changeType);
     normalized.push({
       revision: rev.revision,
-      ...(rev.name !== undefined ? { name: rev.name } : {}),
+      ...(typeof rev.name === 'string' ? { name: rev.name } : {}),
       ...(changedDate ? { changedDate } : {}),
       ...(changedBy ? { changedBy } : {}),
       ...(changeType ? { changeType } : {}),
-      ...(rev.comment !== undefined ? { comment: rev.comment } : {}),
+      ...(typeof rev.comment === 'string' ? { comment: rev.comment } : {}),
       ...(rev.definitionUrl ? { definitionUrl: rev.definitionUrl } : {}),
     });
   }

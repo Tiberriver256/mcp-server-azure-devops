@@ -69,11 +69,14 @@ function oracleNormalize(item: QueryItemLike): Record<string, unknown> {
   }
   for (const key of ['createdDate', 'lastModifiedDate'] as const) {
     const value = item[key];
-    if (value !== undefined) {
-      out[key] =
-        typeof value === 'string'
-          ? value
-          : new Date(value.getTime()).toISOString();
+    if (typeof value === 'string') {
+      out[key] = value;
+    } else if (
+      value !== null &&
+      value !== undefined &&
+      !Number.isNaN(value.getTime())
+    ) {
+      out[key] = new Date(value.getTime()).toISOString();
     }
   }
   if (item.children !== undefined) {

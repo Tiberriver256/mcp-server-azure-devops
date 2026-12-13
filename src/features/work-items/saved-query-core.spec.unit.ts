@@ -174,13 +174,20 @@ void describe('saved-query-core normalizeQueryItem', () => {
     );
   });
 
-  void it('converts Date and string dates to ISO strings', () => {
+  void it('converts Date and string dates to ISO strings and safely omits null or invalid dates', () => {
     const normalized = normalizeQueryItem({
       createdDate: new Date('2024-03-04T05:06:07.000Z'),
       lastModifiedDate: 'already-a-string',
     });
     assert.equal(normalized.createdDate, '2024-03-04T05:06:07.000Z');
     assert.equal(normalized.lastModifiedDate, 'already-a-string');
+
+    const withNullAndInvalid = normalizeQueryItem({
+      createdDate: null,
+      lastModifiedDate: new Date('invalid'),
+    });
+    assert.equal(withNullAndInvalid.createdDate, undefined);
+    assert.equal(withNullAndInvalid.lastModifiedDate, undefined);
   });
 
   void it('maps known query types to names', () => {

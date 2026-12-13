@@ -68,7 +68,7 @@ function oracleParseXmlForm(xmlForm: string): {
     const visible: string[] = [];
     const visibleLower = new Set<string>();
     const hiddenMap = new Map<string, string>();
-    const hiddenStack: string[] = [];
+    const hiddenStack: Array<{ tag: string; depth: number }> = [];
 
     let m: RegExpExecArray | null;
     while ((m = tagRe.exec(withoutCdata)) !== null) {
@@ -81,11 +81,14 @@ function oracleParseXmlForm(xmlForm: string): {
         : fullName.toLowerCase();
 
       if (isClose) {
-        if (
-          hiddenStack.length > 0 &&
-          hiddenStack[hiddenStack.length - 1] === localName
-        ) {
-          hiddenStack.pop();
+        if (hiddenStack.length > 0) {
+          const top = hiddenStack[hiddenStack.length - 1];
+          if (top.tag === localName) {
+            top.depth -= 1;
+            if (top.depth === 0) {
+              hiddenStack.pop();
+            }
+          }
         }
         continue;
       }
@@ -114,8 +117,15 @@ function oracleParseXmlForm(xmlForm: string): {
             visible.push(fieldName);
           }
         }
-      } else if (!isSelfClose && explicitHidden) {
-        hiddenStack.push(localName);
+      } else if (!isSelfClose) {
+        if (
+          hiddenStack.length > 0 &&
+          hiddenStack[hiddenStack.length - 1].tag === localName
+        ) {
+          hiddenStack[hiddenStack.length - 1].depth += 1;
+        } else if (explicitHidden) {
+          hiddenStack.push({ tag: localName, depth: 1 });
+        }
       }
     }
 
@@ -158,6 +168,7 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
             visible: fc.constantFrom(undefined, 'true', 'false', 'False'),
             singleQuote: fc.boolean(),
             inHiddenGroup: fc.boolean(),
+            nestedSameTagDepth: fc.integer({ min: 0, max: 3 }),
           }),
           { minLength: 0, maxLength: 10 },
         ),
@@ -175,14 +186,19 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
           visible?: string;
           singleQuote?: boolean;
           inHiddenGroup?: boolean;
+          nestedSameTagDepth?: number;
         }) => {
           const q = c.singleQuote ? "'" : '"';
           const vis =
             c.visible !== undefined ? ` Visible=${q}${c.visible}${q}` : '';
           const tag = `<Control Type=${q}FieldControl${q} FieldName=${q}${c.fieldName}${q}${vis} />`;
-          return c.inHiddenGroup
-            ? `<Group Visible="false">${tag}</Group>`
-            : tag;
+          if (!c.inHiddenGroup) {
+            return tag;
+          }
+          const depth = c.nestedSameTagDepth ?? 0;
+          const innerOpen = '<Group>'.repeat(depth);
+          const innerClose = '</Group>'.repeat(depth);
+          return `<Group Visible="false">${innerOpen}<Control FieldName="Custom.InnerHidden" />${innerClose}${tag}</Group>`;
         };
         const webSection = includeWebLayout
           ? `<WebLayout><Page Label="Details">${webControls.map(renderCtrl).join('')}</Page></WebLayout>`
