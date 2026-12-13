@@ -6,14 +6,14 @@ import { z } from 'zod';
  */
 
 export const WikiOutputSchema = z.looseObject({
-  id: z.string().optional(),
-  name: z.string().optional(),
-  type: z.union([z.string(), z.number()]).optional(),
-  projectId: z.string().optional(),
-  repositoryId: z.string().optional(),
-  mappedPath: z.string().optional(),
-  url: z.string().optional(),
-  remoteUrl: z.string().optional(),
+  id: z.string().nullable().optional(),
+  name: z.string().nullable().optional(),
+  type: z.union([z.string(), z.number()]).nullable().optional(),
+  projectId: z.string().nullable().optional(),
+  repositoryId: z.string().nullable().optional(),
+  mappedPath: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  remoteUrl: z.string().nullable().optional(),
 });
 
 export const GetWikisOutputSchema = z.object({
@@ -28,14 +28,14 @@ export const GetWikiPageOutputSchema = z.object({
 });
 
 export const WikiPageOutputSchema = z.looseObject({
-  id: z.number().int().optional(),
-  path: z.string().optional(),
-  content: z.string().optional(),
-  gitItemPath: z.string().optional(),
-  url: z.string().optional(),
-  remoteUrl: z.string().optional(),
-  order: z.number().int().optional(),
-  isParentPage: z.boolean().optional(),
+  id: z.number().int().nullable().optional(),
+  path: z.string().nullable().optional(),
+  content: z.string().nullable().optional(),
+  gitItemPath: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  remoteUrl: z.string().nullable().optional(),
+  order: z.number().int().nullable().optional(),
+  isParentPage: z.boolean().nullable().optional(),
 });
 
 export const ListWikiPagesOutputSchema = z.object({

@@ -133,25 +133,32 @@ export function resolveRefsRequestUrl(
     : requestUrl;
 }
 
-function normalizeBranchRef(ref: GitRef): BranchInfo {
-  const refName = ref.name ?? '';
+function isPlainObject<T extends object>(
+  value: T | null | undefined,
+): value is T {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isHeadRef(ref: GitRef): ref is GitRef & { name: string } {
+  return typeof ref.name === 'string' && REFS_HEADS_PREFIX.test(ref.name);
+}
+
+function normalizeBranchRef(ref: GitRef & { name: string }): BranchInfo {
+  const refName = ref.name;
   const name = refName.replace(REFS_HEADS_PREFIX, '');
   return {
     name,
     refName,
-    ...(ref.objectId !== undefined ? { objectId: ref.objectId } : {}),
-    ...(ref.creator !== undefined ? { creator: ref.creator } : {}),
+    ...(typeof ref.objectId === 'string' ? { objectId: ref.objectId } : {}),
+    ...(isPlainObject(ref.creator) ? { creator: ref.creator } : {}),
     isLocked: Boolean(ref.isLocked),
-    ...(ref.isLockedBy !== undefined ? { isLockedBy: ref.isLockedBy } : {}),
-    ...(ref.statuses !== undefined ? { statuses: ref.statuses } : {}),
+    ...(isPlainObject(ref.isLockedBy) ? { isLockedBy: ref.isLockedBy } : {}),
+    ...(Array.isArray(ref.statuses) ? { statuses: ref.statuses } : {}),
   };
 }
 
 export function mapBranchRefs(refs: readonly GitRef[]): BranchInfo[] {
-  const headRefs = refs.filter(
-    (ref) => typeof ref.name === 'string' && REFS_HEADS_PREFIX.test(ref.name),
-  );
-  return headRefs.map(normalizeBranchRef);
+  return refs.filter(isHeadRef).map(normalizeBranchRef);
 }
 
 export function enrichBranchesWithStats(
@@ -177,14 +184,16 @@ export function enrichBranchesWithStats(
     }
     return {
       ...branch,
-      ...(stat.aheadCount !== undefined ? { aheadCount: stat.aheadCount } : {}),
-      ...(stat.behindCount !== undefined
+      ...(typeof stat.aheadCount === 'number'
+        ? { aheadCount: stat.aheadCount }
+        : {}),
+      ...(typeof stat.behindCount === 'number'
         ? { behindCount: stat.behindCount }
         : {}),
-      ...(stat.isBaseVersion !== undefined
+      ...(typeof stat.isBaseVersion === 'boolean'
         ? { isBaseVersion: stat.isBaseVersion }
         : {}),
-      ...(stat.commit !== undefined ? { commit: stat.commit } : {}),
+      ...(isPlainObject(stat.commit) ? { commit: stat.commit } : {}),
     };
   });
 }

@@ -702,4 +702,196 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
         /Converting circular structure to JSON/.test(err.message),
     );
   });
+
+  void it('accepts Azure DevOps nullable payloads in AJV outputSchema validation for pipelines, test-plans, and raw REST tools', () => {
+    const registeredRegistry = getRegisteredToolRegistry();
+    const byName = new Map(
+      TOOLSET_NAMES.flatMap((ts) => registeredRegistry[ts]).map((tool) => [
+        tool.name,
+        tool,
+      ]),
+    );
+    const ajvValidator = new AjvJsonSchemaValidator();
+
+    const assertValidPayload = (
+      toolName: string,
+      payload: Record<string, unknown>,
+    ) => {
+      const tool = byName.get(toolName);
+      assert.ok(tool !== undefined, `Missing tool ${toolName}`);
+      const outputSchema = tool.toDefinition().outputSchema;
+      assert.ok(
+        outputSchema !== undefined,
+        `Missing outputSchema on ${toolName}`,
+      );
+      const validate = ajvValidator.getValidator(outputSchema);
+      const result = validate(payload);
+      assert.strictEqual(
+        result.valid,
+        true,
+        `${toolName} AJV validation failed: ${result.errorMessage ?? ''}`,
+      );
+    };
+
+    // Bug 1: in-progress pipeline runs emit null result and finishedDate
+    const inProgressRun = {
+      id: 10,
+      name: '20261212.1',
+      state: 'inProgress',
+      result: null,
+      createdDate: '2026-12-12T00:00:00Z',
+      finishedDate: null,
+      url: null,
+      pipeline: null,
+      resources: null,
+      artifacts: null,
+    };
+    assertValidPayload('get_pipeline_run', inProgressRun);
+    assertValidPayload('trigger_pipeline', inProgressRun);
+
+    // Bug 2: static and root test suites emit null parentSuite, queryString, requirementId
+    const rootSuite = {
+      id: 100,
+      name: 'Root Suite',
+      suiteType: 'staticTestSuite',
+      plan: { id: 1, name: 'Release Plan' },
+      parentSuite: null,
+      queryString: null,
+      requirementId: null,
+      defaultConfigurations: null,
+      url: null,
+    };
+    const staticSuite = {
+      id: 101,
+      name: 'Smoke Suite',
+      suiteType: 2,
+      plan: { id: 1, name: 'Release Plan' },
+      parentSuite: { id: 100, name: 'Root Suite' },
+      queryString: null,
+      requirementId: null,
+    };
+    assertValidPayload('create_test_suite', staticSuite);
+    assertValidPayload('list_test_suites', {
+      suites: [rootSuite, staticSuite],
+      value: [rootSuite, staticSuite],
+      count: 2,
+      continuationToken: null,
+    });
+
+    const testPlanWithNulls = {
+      id: 1,
+      name: 'Release Plan',
+      description: null,
+      state: null,
+      areaPath: null,
+      iteration: null,
+      startDate: null,
+      endDate: null,
+      owner: null,
+      rootSuite: null,
+      url: null,
+    };
+    assertValidPayload('create_test_plan', testPlanWithNulls);
+    assertValidPayload('list_test_plans', {
+      plans: [testPlanWithNulls],
+      count: 1,
+      continuationToken: null,
+    });
+
+    // Systemic sweep: raw Azure DevOps C# null fields across toolsets
+    assertValidPayload('get_project', {
+      id: 'proj-1',
+      name: 'Demo',
+      description: null,
+      url: null,
+      state: null,
+      revision: null,
+      visibility: null,
+      lastUpdateTime: null,
+    });
+    assertValidPayload('get_repository', {
+      id: 'repo-1',
+      name: 'empty-repo',
+      defaultBranch: null,
+      remoteUrl: null,
+      webUrl: null,
+      url: null,
+      project: null,
+      size: null,
+      isDisabled: null,
+    });
+    assertValidPayload('list_pull_requests', {
+      count: 1,
+      hasMoreResults: false,
+      value: [
+        {
+          pullRequestId: 7,
+          title: 'Draft PR',
+          description: null,
+          status: 'active',
+          sourceRefName: 'refs/heads/feat',
+          targetRefName: 'refs/heads/main',
+          createdBy: null,
+          reviewers: null,
+          repository: null,
+          url: null,
+          closedDate: null,
+          completionOptions: null,
+          mergeStatus: null,
+          lastMergeCommit: null,
+        },
+      ],
+    });
+    assertValidPayload('get_work_item_comments', {
+      totalCount: 1,
+      count: 1,
+      continuationToken: null,
+      nextPage: null,
+      url: null,
+      comments: [
+        {
+          id: 5,
+          text: 'Hello',
+          renderedText: null,
+          createdBy: { id: 'u1', displayName: null, uniqueName: null },
+          modifiedBy: null,
+          modifiedDate: null,
+          isDeleted: null,
+        },
+      ],
+    });
+    assertValidPayload('get_wikis', {
+      count: 1,
+      items: [
+        {
+          id: 'wiki-1',
+          name: 'Demo.wiki',
+          type: 'projectWiki',
+          mappedPath: null,
+          remoteUrl: null,
+          url: null,
+        },
+      ],
+    });
+    assertValidPayload('search_code', {
+      count: 0,
+      results: [],
+      infoCode: null,
+      facets: null,
+    });
+    assertValidPayload('list_iterations', {
+      id: 1,
+      name: 'Sprint 1',
+      attributes: null,
+      children: null,
+      hasChildren: null,
+    });
+    assertValidPayload('get_team_settings', {
+      backlogIteration: null,
+      defaultIteration: null,
+      workingDays: null,
+      bugsBehavior: null,
+      areaPaths: null,
+    });
+  });
 });

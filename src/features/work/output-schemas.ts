@@ -31,10 +31,10 @@ export const BacklogWorkItemReferenceOutputSchema = z.object({
 });
 
 export const HydratedWorkItemOutputSchema = z.looseObject({
-  id: z.number().optional(),
-  rev: z.number().optional(),
-  url: z.string().optional(),
-  fields: z.record(z.string(), z.unknown()).optional(),
+  id: z.number().nullable().optional(),
+  rev: z.number().nullable().optional(),
+  url: z.string().nullable().optional(),
+  fields: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const GetBacklogWorkItemsOutputSchema = z.object({
@@ -160,13 +160,13 @@ export const AssignIterationOutputSchema = z.object({
 });
 
 export const ListIterationsOutputSchema = z.looseObject({
-  id: z.number().int().optional(),
-  identifier: z.string().optional(),
-  name: z.string().optional(),
-  path: z.string().optional(),
-  hasChildren: z.boolean().optional(),
-  attributes: z.record(z.string(), z.unknown()).optional(),
-  children: z.array(z.record(z.string(), z.unknown())).optional(),
+  id: z.number().int().nullable().optional(),
+  identifier: z.string().nullable().optional(),
+  name: z.string().nullable().optional(),
+  path: z.string().nullable().optional(),
+  hasChildren: z.boolean().nullable().optional(),
+  attributes: z.record(z.string(), z.unknown()).nullable().optional(),
+  children: z.array(z.record(z.string(), z.unknown())).nullable().optional(),
 });
 
 export const ListTeamIterationsOutputSchema = z.object({
@@ -175,16 +175,19 @@ export const ListTeamIterationsOutputSchema = z.object({
 });
 
 export const GetTeamSettingsOutputSchema = z.looseObject({
-  backlogIteration: z.record(z.string(), z.unknown()).optional(),
-  defaultIteration: z.record(z.string(), z.unknown()).optional(),
-  workingDays: z.array(z.string()).optional(),
-  bugsBehavior: z.union([z.string(), z.number()]).optional(),
-  areaPaths: z.record(z.string(), z.unknown()).optional(),
+  backlogIteration: z.record(z.string(), z.unknown()).nullable().optional(),
+  defaultIteration: z.record(z.string(), z.unknown()).nullable().optional(),
+  workingDays: z.array(z.string()).nullable().optional(),
+  bugsBehavior: z.union([z.string(), z.number()]).nullable().optional(),
+  areaPaths: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const GetIterationWorkItemsOutputSchema = z.looseObject({
-  workItemRelations: z.array(z.record(z.string(), z.unknown())).optional(),
-  workItemIds: z.array(z.number().int()).optional(),
-  workItems: z.array(HydratedWorkItemOutputSchema).optional(),
+  workItemRelations: z
+    .array(z.record(z.string(), z.unknown()))
+    .nullable()
+    .optional(),
+  workItemIds: z.array(z.number().int()).nullable().optional(),
+  workItems: z.array(HydratedWorkItemOutputSchema).nullable().optional(),
   count: z.number().int().nonnegative().optional(),
 });

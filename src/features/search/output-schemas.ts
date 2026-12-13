@@ -8,20 +8,20 @@ import { z } from 'zod';
 export const SearchCodeOutputSchema = z.looseObject({
   count: z.number().int().nonnegative(),
   results: z.array(z.record(z.string(), z.unknown())),
-  infoCode: z.number().optional(),
+  infoCode: z.number().nullable().optional(),
   facets: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const SearchWikiOutputSchema = z.looseObject({
   count: z.number().int().nonnegative(),
   results: z.array(z.record(z.string(), z.unknown())),
-  infoCode: z.number().optional(),
+  infoCode: z.number().nullable().optional(),
   facets: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const SearchWorkItemsOutputSchema = z.looseObject({
   count: z.number().int().nonnegative(),
   results: z.array(z.record(z.string(), z.unknown())),
-  infoCode: z.number().optional(),
+  infoCode: z.number().nullable().optional(),
   facets: z.record(z.string(), z.unknown()).nullable().optional(),
 });
