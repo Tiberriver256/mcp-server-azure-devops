@@ -230,6 +230,130 @@ void describe('dynamic-output-schema differential contract tests', () => {
       }).valid,
       true,
     );
+
+    // All 6 enriched tools must accept fields: null while still validating field types on non-null objects
+    const createValidator = validators.get('create_work_item');
+    const updateValidator = validators.get('update_work_item');
+    assert.ok(createValidator);
+    assert.ok(updateValidator);
+
+    for (const [toolName, validator, nullPayload, badTypePayload] of [
+      [
+        'get_work_item',
+        getWorkItemValidator,
+        {
+          id: 42,
+          fields: null,
+          hiddenFieldCount: 0,
+          hiddenFieldNames: [],
+        },
+        {
+          id: 42,
+          fields: { 'Microsoft.VSTS.Common.Priority': 'not-a-number' },
+          hiddenFieldCount: 0,
+          hiddenFieldNames: [],
+        },
+      ],
+      [
+        'create_work_item',
+        createValidator,
+        { id: 42, fields: null },
+        {
+          id: 42,
+          fields: { 'Microsoft.VSTS.Common.Priority': 'not-a-number' },
+        },
+      ],
+      [
+        'update_work_item',
+        updateValidator,
+        { id: 42, fields: null },
+        {
+          id: 42,
+          fields: { 'Microsoft.VSTS.Common.Priority': 'not-a-number' },
+        },
+      ],
+      [
+        'list_work_items',
+        listValidator,
+        { items: [{ id: 42, fields: null }], count: 1 },
+        {
+          items: [
+            {
+              id: 42,
+              fields: { 'Microsoft.VSTS.Common.Priority': 'not-a-number' },
+            },
+          ],
+          count: 1,
+        },
+      ],
+      [
+        'get_work_items_batch',
+        batchGetValidator,
+        {
+          items: [{ id: 42, fields: null }],
+          count: 1,
+          requestedCount: 1,
+          missingIds: [],
+        },
+        {
+          items: [
+            {
+              id: 42,
+              fields: { 'Microsoft.VSTS.Common.Priority': 'not-a-number' },
+            },
+          ],
+          count: 1,
+          requestedCount: 1,
+          missingIds: [],
+        },
+      ],
+      [
+        'update_work_items_batch',
+        batchUpdateValidator,
+        {
+          total: 1,
+          succeededCount: 1,
+          failedCount: 0,
+          skippedCount: 0,
+          results: [
+            {
+              workItemId: 42,
+              status: 'succeeded',
+              workItem: { id: 42, fields: null },
+            },
+          ],
+        },
+        {
+          total: 1,
+          succeededCount: 1,
+          failedCount: 0,
+          skippedCount: 0,
+          results: [
+            {
+              workItemId: 42,
+              status: 'succeeded',
+              workItem: {
+                id: 42,
+                fields: { 'Microsoft.VSTS.Common.Priority': 'not-a-number' },
+              },
+            },
+          ],
+        },
+      ],
+    ] as const) {
+      const nullCheck = validator(nullPayload);
+      assert.strictEqual(
+        nullCheck.valid,
+        true,
+        `${toolName} rejected fields: null (${nullCheck.valid ? '' : nullCheck.errorMessage})`,
+      );
+      const badTypeCheck = validator(badTypePayload);
+      assert.strictEqual(
+        badTypeCheck.valid,
+        false,
+        `${toolName} accepted non-numeric Priority on non-null fields`,
+      );
+    }
   });
 
   void it('validates live IdentityRef objects under AjvJsonSchemaValidator when witApi.getFields returns type: 0 or string with isIdentity: true', () => {

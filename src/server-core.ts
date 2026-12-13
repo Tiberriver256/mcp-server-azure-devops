@@ -1361,22 +1361,26 @@ export function createAzureDevOpsServerFromModules(
         const firstBlock = rawResult.content[0];
         const resultText =
           firstBlock && firstBlock.type === 'text' ? firstBlock.text : '';
-        const resourceLinks = deriveToolResourceLinks({
-          toolName,
-          rawArgs,
-          resultText,
-          structuredContent: rawResult.structuredContent,
-          organization:
-            session.baseUrls.organization ?? session.baseUrls.collection,
-          defaultProject:
-            session.config.defaultProject ?? workspaceHint?.project,
-          eventsEnabled,
-        });
-        if (resourceLinks.length > 0) {
-          result = {
-            ...rawResult,
-            content: [...rawResult.content, ...resourceLinks],
-          };
+        try {
+          const resourceLinks = deriveToolResourceLinks({
+            toolName,
+            rawArgs,
+            resultText,
+            structuredContent: rawResult.structuredContent,
+            organization:
+              session.baseUrls.organization ?? session.baseUrls.collection,
+            defaultProject:
+              session.config.defaultProject ?? workspaceHint?.project,
+            eventsEnabled,
+          });
+          if (resourceLinks.length > 0) {
+            result = {
+              ...rawResult,
+              content: [...rawResult.content, ...resourceLinks],
+            };
+          }
+        } catch {
+          // Optional resource_link enrichment must never fail an already-succeeded tool call.
         }
       }
 

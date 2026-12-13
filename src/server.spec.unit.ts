@@ -886,4 +886,82 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
       'WEF_12345_Kanban.Column',
     ]);
   });
+
+  void it('keeps succeeded tool calls successful when resource_link derivation encounters malformed inputs', async () => {
+    const getItemContent = mock.fn(() =>
+      Promise.resolve(Readable.from(['export const ok = true;\n'])),
+    );
+    const getItems = mock.fn(() => Promise.resolve([]));
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/test-org',
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getItemContent,
+          getItems,
+        }),
+      ),
+    } as unknown as WebApi;
+    const server = createAzureDevOpsServer(
+      { ...baseConfig, toolsets: ['repositories'] },
+      { webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)) },
+    );
+    const callHandler = getHandler(
+      server,
+      CallToolRequestSchema.shape.method.value,
+    );
+
+    const slashBranchResult = (await callHandler(
+      {
+        method: 'tools/call',
+        params: {
+          name: 'get_file_content',
+          arguments: {
+            projectId: 'demo-project',
+            repositoryId: 'demo-repo',
+            path: '/src/index.ts',
+            version: '/',
+            versionType: 'branch',
+          },
+        },
+      },
+      {},
+    )) as {
+      isError?: boolean;
+      content: Array<{ type: string; text?: string }>;
+      structuredContent?: Record<string, unknown>;
+    };
+    assert.notStrictEqual(slashBranchResult.isError, true);
+    assert.strictEqual(slashBranchResult.content.length, 1);
+    assert.strictEqual(slashBranchResult.content[0].type, 'text');
+    assert.strictEqual(
+      slashBranchResult.structuredContent?.content,
+      'export const ok = true;\n',
+    );
+
+    const loneSurrogateResult = (await callHandler(
+      {
+        method: 'tools/call',
+        params: {
+          name: 'get_file_content',
+          arguments: {
+            projectId: 'demo-project',
+            repositoryId: '\uD800',
+            path: '/src/index.ts',
+          },
+        },
+      },
+      {},
+    )) as {
+      isError?: boolean;
+      content: Array<{ type: string; text?: string }>;
+      structuredContent?: Record<string, unknown>;
+    };
+    assert.notStrictEqual(loneSurrogateResult.isError, true);
+    assert.strictEqual(loneSurrogateResult.content.length, 1);
+    assert.strictEqual(loneSurrogateResult.content[0].type, 'text');
+    assert.strictEqual(
+      loneSurrogateResult.structuredContent?.content,
+      'export const ok = true;\n',
+    );
+  });
 });

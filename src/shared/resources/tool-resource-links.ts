@@ -151,31 +151,39 @@ function buildVerifiedRepoLink(
   spec: ParsedAdoResourceUri,
   name: string,
   mimeType: string,
-): ToolResourceLink {
-  const uri = buildAdoResourceUri(spec);
-  parseAdoResourceUri(uri);
-  const safeName = sanitizeLinkName(name);
-  return {
-    type: 'resource_link',
-    uri,
-    name: safeName,
-    mimeType,
-  };
+): ToolResourceLink | undefined {
+  try {
+    const uri = buildAdoResourceUri(spec);
+    parseAdoResourceUri(uri);
+    const safeName = sanitizeLinkName(name);
+    return {
+      type: 'resource_link',
+      uri,
+      name: safeName,
+      mimeType,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 function buildVerifiedEventLink(
   spec: ParsedAdoEventResourceUri,
   name: string,
-): ToolResourceLink {
-  const uri = buildAdoEventResourceUri(spec);
-  parseAdoEventResourceUri(uri);
-  const safeName = sanitizeLinkName(name);
-  return {
-    type: 'resource_link',
-    uri,
-    name: safeName,
-    mimeType: 'application/json',
-  };
+): ToolResourceLink | undefined {
+  try {
+    const uri = buildAdoEventResourceUri(spec);
+    parseAdoEventResourceUri(uri);
+    const safeName = sanitizeLinkName(name);
+    return {
+      type: 'resource_link',
+      uri,
+      name: safeName,
+      mimeType: 'application/json',
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 function resolveFileRef(args: Record<string, unknown>): AdoResourceRef {
@@ -216,13 +224,12 @@ function deriveFileContentLinks(
   const resultJson = structuredContent ?? parseResultJson(resultText);
   const isDirectory = resultJson?.isDirectory === true;
   const mimeType = isDirectory ? 'application/json' : getMimeType(path);
-  return [
-    buildVerifiedRepoLink(
-      { organization: org, project, repository, path, ref },
-      `${repository}${path}`,
-      mimeType,
-    ),
-  ];
+  const link = buildVerifiedRepoLink(
+    { organization: org, project, repository, path, ref },
+    `${repository}${path}`,
+    mimeType,
+  );
+  return link ? [link] : [];
 }
 
 function deriveWikiPageLinks(
@@ -239,19 +246,18 @@ function deriveWikiPageLinks(
   }
 
   const path = normalizePath(rawPagePath);
-  return [
-    buildVerifiedRepoLink(
-      {
-        organization: org,
-        project,
-        repository: wikiId,
-        path,
-        ref: { kind: 'default' },
-      },
-      `${wikiId}${path}`,
-      'text/markdown',
-    ),
-  ];
+  const link = buildVerifiedRepoLink(
+    {
+      organization: org,
+      project,
+      repository: wikiId,
+      path,
+      ref: { kind: 'default' },
+    },
+    `${wikiId}${path}`,
+    'text/markdown',
+  );
+  return link ? [link] : [];
 }
 
 function derivePullRequestLinks(
@@ -289,32 +295,34 @@ function derivePullRequestLinks(
     asNonEmptyString(repoObj?.name) ?? asNonEmptyString(repoObj?.id),
   );
   if (repository) {
-    links.push(
-      buildVerifiedRepoLink(
-        {
-          organization: org,
-          project,
-          repository,
-          path: '/',
-          ref: { kind: 'pullrequest', pullRequestId },
-        },
-        `Pull Request #${pullRequestId}`,
-        'application/json',
-      ),
+    const repoLink = buildVerifiedRepoLink(
+      {
+        organization: org,
+        project,
+        repository,
+        path: '/',
+        ref: { kind: 'pullrequest', pullRequestId },
+      },
+      `Pull Request #${pullRequestId}`,
+      'application/json',
     );
+    if (repoLink) {
+      links.push(repoLink);
+    }
   }
 
   if (eventsEnabled) {
-    links.push(
-      buildVerifiedEventLink(
-        {
-          organization: org,
-          project,
-          target: { kind: 'pull-request', pullRequestId },
-        },
-        `Pull Request #${pullRequestId} Events`,
-      ),
+    const eventLink = buildVerifiedEventLink(
+      {
+        organization: org,
+        project,
+        target: { kind: 'pull-request', pullRequestId },
+      },
+      `Pull Request #${pullRequestId} Events`,
     );
+    if (eventLink) {
+      links.push(eventLink);
+    }
   }
 
   return links;
@@ -347,16 +355,15 @@ function deriveWorkItemLinks(
     return [];
   }
 
-  return [
-    buildVerifiedEventLink(
-      {
-        organization: org,
-        project,
-        target: { kind: 'work-item', workItemId },
-      },
-      `Work Item #${workItemId} Events`,
-    ),
-  ];
+  const link = buildVerifiedEventLink(
+    {
+      organization: org,
+      project,
+      target: { kind: 'work-item', workItemId },
+    },
+    `Work Item #${workItemId} Events`,
+  );
+  return link ? [link] : [];
 }
 
 function derivePipelineRunLinks(
@@ -379,16 +386,15 @@ function derivePipelineRunLinks(
     return [];
   }
 
-  return [
-    buildVerifiedEventLink(
-      {
-        organization: org,
-        project,
-        target: { kind: 'pipeline', runId },
-      },
-      `Pipeline Run #${runId} Events`,
-    ),
-  ];
+  const link = buildVerifiedEventLink(
+    {
+      organization: org,
+      project,
+      target: { kind: 'pipeline', runId },
+    },
+    `Pipeline Run #${runId} Events`,
+  );
+  return link ? [link] : [];
 }
 
 /**

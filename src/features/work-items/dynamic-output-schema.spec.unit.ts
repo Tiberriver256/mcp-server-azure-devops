@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import {
   DEFAULT_MAX_DYNAMIC_FIELDS,
   DYNAMIC_WORK_ITEM_SCHEMA_TOOL_NAMES,
@@ -456,7 +457,7 @@ void describe('dynamic-output-schema unit tests', () => {
         properties: { fields: Record<string, unknown> };
       }
     ).properties.fields;
-    assert.strictEqual(getFields.type, 'object');
+    assert.deepStrictEqual(getFields.type, ['object', 'null']);
     assert.strictEqual(getFields.additionalProperties, true);
     assert.match(String(getFields.description), /1 active work item type/);
     assert.ok(
@@ -576,5 +577,209 @@ void describe('dynamic-output-schema unit tests', () => {
       'string',
       'null',
     ]);
+  });
+
+  void it('emits nullable fields schema on all 6 enriched tools and validates fields: null while enforcing field types on objects', () => {
+    const catalog = buildProjectWorkItemFieldCatalog({
+      projectId: 'Contoso',
+      workItemTypes: [
+        {
+          name: 'User Story',
+          xmlForm: `<FORM><WebLayout><Control FieldName="System.Title" /><Control FieldName="Microsoft.VSTS.Common.Priority" /></WebLayout></FORM>`,
+        },
+      ],
+      fieldDefinitions: [
+        { referenceName: 'System.Title', name: 'Title', type: 0 },
+        {
+          referenceName: 'Microsoft.VSTS.Common.Priority',
+          name: 'Priority',
+          type: 1,
+        },
+      ],
+    });
+
+    const staticTools: McpListedToolLike[] = workItemsFeature.tools.map(
+      (tool) => {
+        const def = tool.toDefinition();
+        return {
+          name: def.name,
+          description: def.description,
+          inputSchema: def.inputSchema,
+          outputSchema: def.outputSchema,
+        };
+      },
+    );
+    const enriched = applyDynamicWorkItemOutputSchemas(staticTools, catalog);
+    const byName = new Map(enriched.map((t) => [t.name, t]));
+    const ajv = new AjvJsonSchemaValidator();
+
+    const cases: Array<{
+      name: string;
+      nullPayload: Record<string, unknown>;
+      validObjectPayload: Record<string, unknown>;
+      invalidObjectPayload: Record<string, unknown>;
+    }> = [
+      {
+        name: 'get_work_item',
+        nullPayload: {
+          id: 1,
+          fields: null,
+          hiddenFieldCount: 0,
+          hiddenFieldNames: [],
+        },
+        validObjectPayload: {
+          id: 1,
+          fields: { 'Microsoft.VSTS.Common.Priority': 2 },
+          hiddenFieldCount: 0,
+          hiddenFieldNames: [],
+        },
+        invalidObjectPayload: {
+          id: 1,
+          fields: { 'Microsoft.VSTS.Common.Priority': 'high' },
+          hiddenFieldCount: 0,
+          hiddenFieldNames: [],
+        },
+      },
+      {
+        name: 'create_work_item',
+        nullPayload: { id: 2, fields: null },
+        validObjectPayload: {
+          id: 2,
+          fields: { 'Microsoft.VSTS.Common.Priority': 1 },
+        },
+        invalidObjectPayload: {
+          id: 2,
+          fields: { 'Microsoft.VSTS.Common.Priority': 'high' },
+        },
+      },
+      {
+        name: 'update_work_item',
+        nullPayload: { id: 3, fields: null },
+        validObjectPayload: {
+          id: 3,
+          fields: { 'Microsoft.VSTS.Common.Priority': 3 },
+        },
+        invalidObjectPayload: {
+          id: 3,
+          fields: { 'Microsoft.VSTS.Common.Priority': 'high' },
+        },
+      },
+      {
+        name: 'list_work_items',
+        nullPayload: { items: [{ id: 4, fields: null }], count: 1 },
+        validObjectPayload: {
+          items: [{ id: 4, fields: { 'Microsoft.VSTS.Common.Priority': 2 } }],
+          count: 1,
+        },
+        invalidObjectPayload: {
+          items: [
+            { id: 4, fields: { 'Microsoft.VSTS.Common.Priority': 'high' } },
+          ],
+          count: 1,
+        },
+      },
+      {
+        name: 'get_work_items_batch',
+        nullPayload: {
+          items: [{ id: 5, fields: null }],
+          count: 1,
+          requestedCount: 1,
+          missingIds: [],
+        },
+        validObjectPayload: {
+          items: [{ id: 5, fields: { 'Microsoft.VSTS.Common.Priority': 2 } }],
+          count: 1,
+          requestedCount: 1,
+          missingIds: [],
+        },
+        invalidObjectPayload: {
+          items: [
+            { id: 5, fields: { 'Microsoft.VSTS.Common.Priority': 'high' } },
+          ],
+          count: 1,
+          requestedCount: 1,
+          missingIds: [],
+        },
+      },
+      {
+        name: 'update_work_items_batch',
+        nullPayload: {
+          total: 1,
+          succeededCount: 1,
+          failedCount: 0,
+          skippedCount: 0,
+          results: [
+            {
+              workItemId: 6,
+              status: 'succeeded',
+              workItem: { id: 6, fields: null },
+            },
+          ],
+        },
+        validObjectPayload: {
+          total: 1,
+          succeededCount: 1,
+          failedCount: 0,
+          skippedCount: 0,
+          results: [
+            {
+              workItemId: 6,
+              status: 'succeeded',
+              workItem: {
+                id: 6,
+                fields: { 'Microsoft.VSTS.Common.Priority': 4 },
+              },
+            },
+          ],
+        },
+        invalidObjectPayload: {
+          total: 1,
+          succeededCount: 1,
+          failedCount: 0,
+          skippedCount: 0,
+          results: [
+            {
+              workItemId: 6,
+              status: 'succeeded',
+              workItem: {
+                id: 6,
+                fields: { 'Microsoft.VSTS.Common.Priority': 'high' },
+              },
+            },
+          ],
+        },
+      },
+    ];
+
+    assert.strictEqual(cases.length, DYNAMIC_WORK_ITEM_SCHEMA_TOOL_NAMES.size);
+    for (const testCase of cases) {
+      const tool = byName.get(testCase.name);
+      assert.ok(
+        tool?.outputSchema,
+        `missing outputSchema for ${testCase.name}`,
+      );
+      const validate = ajv.getValidator(tool.outputSchema);
+
+      const nullResult = validate(testCase.nullPayload);
+      assert.strictEqual(
+        nullResult.valid,
+        true,
+        `${testCase.name} should accept fields: null (${nullResult.valid ? '' : nullResult.errorMessage})`,
+      );
+
+      const validObjResult = validate(testCase.validObjectPayload);
+      assert.strictEqual(
+        validObjResult.valid,
+        true,
+        `${testCase.name} should accept typed fields (${validObjResult.valid ? '' : validObjResult.errorMessage})`,
+      );
+
+      const invalidObjResult = validate(testCase.invalidObjectPayload);
+      assert.strictEqual(
+        invalidObjResult.valid,
+        false,
+        `${testCase.name} should reject invalid field type on non-null fields`,
+      );
+    }
   });
 });

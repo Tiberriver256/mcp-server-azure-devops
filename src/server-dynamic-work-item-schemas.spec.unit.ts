@@ -201,7 +201,7 @@ void describe('Dynamic process-aware work item outputSchema in tools/list', () =
         }
       ).properties.fields;
 
-      assert.strictEqual(fieldsSchema.type, 'object');
+      assert.deepStrictEqual(fieldsSchema.type, ['object', 'null']);
       assert.strictEqual(fieldsSchema.additionalProperties, true);
       assert.deepStrictEqual(
         fieldsSchema.properties['Microsoft.VSTS.Scheduling.StoryPoints']?.type,

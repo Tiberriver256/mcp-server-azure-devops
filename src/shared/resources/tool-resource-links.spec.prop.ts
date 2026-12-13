@@ -510,4 +510,69 @@ void describe('tool-resource-links properties and unit coverage', () => {
       { numRuns: 100 },
     );
   });
+
+  void it('never throws on malformed inputs such as lone UTF-16 surrogates or slash-only branch versions', () => {
+    const malformedStringArb = fc.oneof(
+      fc.constant('\uD800'),
+      fc.constant('\uDFFF'),
+      fc.constant('/'),
+      fc.constant('///'),
+      fc.constant('..'),
+      fc.constant('a/\uD800/b'),
+      fc.string({ unit: 'binary-ascii', maxLength: 24 }),
+    );
+    const toolArb = fc.constantFrom(
+      'get_file_content',
+      'get_wiki_page',
+      'get_pull_request',
+      'get_work_item',
+      'get_pipeline_run',
+    );
+    fc.assert(
+      fc.property(
+        toolArb,
+        malformedStringArb,
+        malformedStringArb,
+        malformedStringArb,
+        malformedStringArb,
+        fc.constantFrom('branch', 'commit', 'tag'),
+        fc.boolean(),
+        (toolName, org, project, repo, version, versionType, eventsEnabled) => {
+          const links = deriveToolResourceLinks({
+            toolName,
+            rawArgs: {
+              organizationId: org,
+              projectId: project,
+              repositoryId: repo,
+              wikiId: repo,
+              pagePath: version,
+              path: version,
+              version,
+              versionType,
+              pullRequestId: 12,
+              workItemId: 34,
+              runId: 56,
+            },
+            resultText: JSON.stringify({
+              id: 34,
+              pullRequestId: 12,
+              repository: { name: repo, project: { name: project } },
+              fields: { 'System.TeamProject': project },
+            }),
+            eventsEnabled,
+          });
+          assert.ok(Array.isArray(links));
+          for (const link of links) {
+            assert.strictEqual(link.type, 'resource_link');
+            if (link.uri.includes('/events/')) {
+              parseAdoEventResourceUri(link.uri);
+            } else {
+              parseAdoResourceUri(link.uri);
+            }
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
 });
