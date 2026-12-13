@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.8](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.7...mcp-server-azure-devops-v0.2.8) (2026-12-13)
+
+
+### Features
+
+* **mcp:** add outputSchema, structuredContent, and form-aware work item field projection ([#476](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/476)) ([f27b52c](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/f27b52c0695f09fa43afcf097dc68aafa435ef66))
+* **mcp:** add server metadata, tool titles, resource links, RFC 9728 OAuth metadata, MCP logging, and progress/cancellation ([#473](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/473)) ([aee2c26](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/aee2c26198a1605cc058926cb38260b0fea9bc30))
+* **mcp:** add workflow prompts, argument completions, and roots/list workspace hints ([#478](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/478)) ([342b531](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/342b531cec4b34f7061ee07279a373cc73dee081))
+* **mcp:** roll out outputSchema to all 105 tools, add MCP Tasks, and fix Node 26 glob flake ([#488](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/488)) ([91f369b](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/91f369b04efc1fdb3642a4105d24666338231997))
+* **tools:** add 7 PR, pipeline, and test case parity tools ([#486](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/486)) ([06195d8](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/06195d84afa86f73dad1088d771714b1e2486e2a))
+* **tools:** add five user-centric daily-driver my-* tools ([#480](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/480)) ([90bd21c](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/90bd21c186c7721f1f6ee32b31565294ea15d8b4))
+* **work-items:** add batch, comment update, artifact lookup, PR link, saved query tools ([#484](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/484)) ([7ad2033](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/7ad20330eda9ecbb6e0c37d5fa93433c78558836))
+* **work-items:** synthesize dynamic process-aware outputSchema in tools/list ([#492](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/492)) ([edb2aef](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/edb2aef9a39b7ec4f6b4da0364d94445341ed79a))
+* **work:** add backlog, team capacity, and iteration tools ([#482](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/482)) ([2869ca8](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/2869ca88b2b25e79371aba2fd88b938ba687e1da))
+
+
+### Bug Fixes
+
+* allow null dynamic work-item fields and guard resource link derivation ([#496](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/496)) ([d099ad2](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/d099ad246ee15f98f9d85c0883cc2e82861b64c6))
+* resolve 12 release 0.2.8 bugs across tasks, schemas, xml, dates, and fan-out ([#493](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/493)) ([617dfd5](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/617dfd592737a1ba540ea462863304cbf79fc709))
+* resolve 3 round-3 release 0.2.8 outputSchema bugs and nullable sweep ([#495](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/495)) ([716cb24](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/716cb24afc8203a20baac19620a3dffaef1a45b1))
+* resolve 6 round-2 release 0.2.8 bugs across schemas, races, redaction, and null guards ([#494](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/494)) ([3795901](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/3795901f27794a14e9a3e364438f88f43a6fbfc6))
+
+
+### Performance Improvements
+
+* **mcp:** two rounds of CPU, heap, startup, and dispatch optimization ([#490](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/490)) ([6b155cb](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/6b155cb5a1b9b679a005c32fc452875903a0fde1))
+
 ## [0.2.7](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.6...mcp-server-azure-devops-v0.2.7) (2026-12-12)
 
 
