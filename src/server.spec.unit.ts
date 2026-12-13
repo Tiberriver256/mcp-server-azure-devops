@@ -36,6 +36,7 @@ void describe('createAzureDevOpsServer deep seam tests', () => {
     authMethod: AuthenticationMethod.PersonalAccessToken,
     personalAccessToken: 'super-secret-pat-value',
     defaultProject: 'demo-project',
+    dynamicWorkItemSchemas: false,
   };
 
   function getHandler(

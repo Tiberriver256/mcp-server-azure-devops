@@ -134,6 +134,15 @@ export const SELF_DOCUMENTING_ENV_SPECS: readonly EnvOptionSpec[] = [
       'Keep true unless a trusted local client cannot parse Spotlighting wrappers.',
     ],
   },
+  {
+    key: 'AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS',
+    defaultValue: 'true',
+    section: 'Tool Filtering and Security',
+    commentLines: [
+      'Synthesizes process-aware work item outputSchema fields in tools/list when a project is known.',
+      'Set to false for air-gapped or zero-network-call tools/list startup.',
+    ],
+  },
 
   // Logging
   {

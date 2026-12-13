@@ -69,6 +69,7 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/features/wikis/output-schemas.ts',
   'src/features/work-items/batch-work-items-core.ts',
   'src/features/work-items/comment-update-core.ts',
+  'src/features/work-items/dynamic-output-schema.ts',
   'src/features/work-items/form-layout.ts',
   'src/features/work-items/list-my-work-items/my-work-items-query.ts',
   'src/features/work-items/list-work-items/query-result.ts',

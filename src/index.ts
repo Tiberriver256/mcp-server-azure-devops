@@ -83,6 +83,11 @@ export function getRuntimeConfig(
     'AZURE_DEVOPS_SPOTLIGHTING',
   );
   const spotlighting = cli.spotlighting ?? spotlightingEnv ?? true;
+  const dynamicWorkItemSchemasEnv = parseBooleanOption(
+    env.AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS,
+    'AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS',
+  );
+  const dynamicWorkItemSchemas = dynamicWorkItemSchemasEnv ?? true;
 
   logInfo(`Azure DevOps MCP Server starting (org=${orgDisplay})`, env);
 
@@ -99,6 +104,7 @@ export function getRuntimeConfig(
   disabledTools: ${disabledTools ? disabledTools.join(',') : 'none'}
   readOnly: ${readOnly === true ? 'true' : 'false'}
   spotlighting: ${spotlighting ? 'true' : 'false'}
+  dynamicWorkItemSchemas: ${dynamicWorkItemSchemas ? 'true' : 'false'}
   eventPollIntervalMs: ${runtime.eventPollIntervalMs}
   eventBufferSize: ${runtime.eventBufferSize}`,
     resolveLogLevel(env) === 'debug',
@@ -116,6 +122,7 @@ export function getRuntimeConfig(
       disabledTools,
       readOnly,
       spotlighting,
+      dynamicWorkItemSchemas,
       eventPollIntervalMs: runtime.eventPollIntervalMs,
       eventBufferSize: runtime.eventBufferSize,
       transport: runtime.transport,

@@ -2,6 +2,7 @@ export * from './schemas.ts';
 export * from './output-schemas.ts';
 export * from './types.ts';
 export * from './form-layout.ts';
+export * from './dynamic-output-schema.ts';
 export { listWorkItems } from './list-work-items/feature.ts';
 export { listMyWorkItems } from './list-my-work-items/feature.ts';
 export { getWorkItem } from './get-work-item/feature.ts';

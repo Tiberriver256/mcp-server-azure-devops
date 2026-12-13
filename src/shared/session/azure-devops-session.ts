@@ -45,6 +45,7 @@ export interface ResolvedAzureDevOpsConfig {
   readonly disabledTools?: readonly string[];
   readonly readOnly: boolean;
   readonly spotlighting: boolean;
+  readonly dynamicWorkItemSchemas?: boolean;
   readonly eventPollIntervalMs?: number;
   readonly eventBufferSize?: number;
   readonly transport?: 'stdio' | 'http';
@@ -178,6 +179,7 @@ export function resolveAzureDevOpsConfig(
     disabledTools: config.disabledTools ? [...config.disabledTools] : undefined,
     readOnly: config.readOnly === true,
     spotlighting: config.spotlighting !== false,
+    dynamicWorkItemSchemas: config.dynamicWorkItemSchemas !== false,
     ...(config.eventPollIntervalMs !== undefined
       ? { eventPollIntervalMs: config.eventPollIntervalMs }
       : {}),
@@ -434,6 +436,9 @@ export function createSessionFromEnv(
       personalAccessToken,
       defaultProject,
       apiVersion,
+      ...(overrides.dynamicWorkItemSchemas !== undefined
+        ? { dynamicWorkItemSchemas: overrides.dynamicWorkItemSchemas }
+        : {}),
     },
     deps,
   );

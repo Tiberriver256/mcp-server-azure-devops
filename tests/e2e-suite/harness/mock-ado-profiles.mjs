@@ -434,6 +434,15 @@ export function buildOptionsCatalog(profileInput, baseUrl = '', area) {
       false,
     ),
     loc(
+      'b51fd764-e5c2-4b9b-aaf7-3395cf4bdd94',
+      'wit',
+      'fields',
+      '{project}/_apis/wit/fields/{fieldNameOrRefName}',
+      2,
+      v,
+      false,
+    ),
+    loc(
       'e07b5fa4-1499-494d-a496-64b860fd64ff',
       'wit',
       'attachments',

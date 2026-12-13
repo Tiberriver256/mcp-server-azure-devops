@@ -116,6 +116,12 @@ import {
   toMcpTaskWire,
 } from './shared/tasks/task-store-core.ts';
 import type { TaskStoreError } from './shared/tasks/task-store-core.ts';
+import {
+  DYNAMIC_WORK_ITEM_SCHEMA_TOOL_NAMES,
+  applyDynamicWorkItemOutputSchemas,
+  buildProjectWorkItemFieldCatalog,
+} from './features/work-items/dynamic-output-schema.ts';
+import { buildFormLayoutCacheKey } from './features/work-items/form-layout.ts';
 
 export type AzureDevOpsServer = Server;
 
@@ -161,6 +167,29 @@ const LoggingSetLevelRequestSchema = z.object({
 
 const EVENTS_DISABLED_MESSAGE =
   "Events functionality is disabled because the 'events' toolset is not enabled";
+
+const DYNAMIC_WORK_ITEM_SCHEMA_TIMEOUT_MS = 2_000;
+const DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX = 'dynamicWorkItemTools:';
+
+async function withStrictTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Dynamic work item schema lookup timed out'));
+    }, timeoutMs);
+  });
+  promise.catch(() => {});
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 const EVENT_TEMPLATE_URIS = new Set(
   ADO_EVENT_RESOURCE_TEMPLATES.map((template) => template.uriTemplate),
@@ -272,6 +301,10 @@ export function createAzureDevOpsServerFromModules(
     enabledToolMap.has(toolName),
   );
 
+  const hasDynamicWorkItemSchemaTargets = toolCatalog.tools.some((tool) =>
+    DYNAMIC_WORK_ITEM_SCHEMA_TOOL_NAMES.has(tool.name),
+  );
+
   const assertEventsEnabled = (): void => {
     if (!eventsEnabled) {
       throw new McpError(ErrorCode.InvalidRequest, EVENTS_DISABLED_MESSAGE);
@@ -355,7 +388,9 @@ export function createAzureDevOpsServerFromModules(
       jsonSchemaValidator: SHARED_JSON_SCHEMA_VALIDATOR,
       capabilities: eventsEnabled
         ? {
-            tools: {},
+            tools: {
+              listChanged: true,
+            },
             tasks: taskCapabilities,
             prompts: {
               listChanged: false,
@@ -373,7 +408,9 @@ export function createAzureDevOpsServerFromModules(
             },
           }
         : {
-            tools: {},
+            tools: {
+              listChanged: true,
+            },
             tasks: taskCapabilities,
             prompts: {
               listChanged: false,
@@ -685,8 +722,36 @@ export function createAzureDevOpsServerFromModules(
     }
   };
 
+  interface DynamicWorkItemToolsCacheEntry {
+    readonly resolved: true;
+    readonly result: ReturnType<typeof getListToolsResult>;
+  }
+
+  const isDynamicWorkItemToolsCacheEntry = (
+    value: unknown,
+  ): value is DynamicWorkItemToolsCacheEntry =>
+    typeof value === 'object' &&
+    value !== null &&
+    'resolved' in value &&
+    value.resolved === true &&
+    'result' in value;
+
   server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
     session.sessionCache?.delete(WORKSPACE_HINT_CACHE_KEY);
+    if (session.sessionCache) {
+      for (const key of Array.from(session.sessionCache.keys())) {
+        if (key.startsWith(DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX)) {
+          session.sessionCache.delete(key);
+        }
+      }
+    }
+    if (
+      session.config.dynamicWorkItemSchemas !== false &&
+      hasDynamicWorkItemSchemaTargets &&
+      server.transport
+    ) {
+      void server.sendToolListChanged().catch(() => {});
+    }
   });
 
   server.setRequestHandler(ListPromptsRequestSchema, () => {
@@ -778,8 +843,98 @@ export function createAzureDevOpsServerFromModules(
     }
   });
 
-  server.setRequestHandler(ListToolsRequestSchema, () => {
-    return getListToolsResult();
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const staticResult = getListToolsResult();
+    if (
+      session.config.dynamicWorkItemSchemas === false ||
+      !hasDynamicWorkItemSchemaTargets
+    ) {
+      return staticResult;
+    }
+
+    const targetProject =
+      session.config.defaultProject ?? (await resolveWorkspaceHint())?.project;
+    if (!targetProject) {
+      return staticResult;
+    }
+
+    const dynamicOrgKey =
+      session.baseUrls.organization ?? session.baseUrls.collection ?? 'default';
+    const cacheKey = `${DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX}${dynamicOrgKey.trim().toLowerCase()}\0${targetProject.trim().toLowerCase()}`;
+    const cached = session.sessionCache?.get(cacheKey);
+    if (isDynamicWorkItemToolsCacheEntry(cached)) {
+      return cached.result;
+    }
+
+    try {
+      const enrichedResult = await withStrictTimeout(
+        (async () => {
+          const connection = await session.getWebApi();
+          const witApi = await connection.getWorkItemTrackingApi();
+          if (typeof witApi.getWorkItemTypes !== 'function') {
+            return staticResult;
+          }
+
+          const workItemTypesPromise = witApi.getWorkItemTypes(targetProject);
+          const fieldDefinitionsPromise =
+            typeof witApi.getFields === 'function'
+              ? witApi.getFields(targetProject).catch(() => undefined)
+              : Promise.resolve(undefined);
+
+          const [workItemTypes, fieldDefinitions] = await Promise.all([
+            workItemTypesPromise,
+            fieldDefinitionsPromise,
+          ]);
+
+          if (!Array.isArray(workItemTypes) || workItemTypes.length === 0) {
+            return staticResult;
+          }
+
+          const catalog = buildProjectWorkItemFieldCatalog({
+            projectId: targetProject,
+            workItemTypes,
+            fieldDefinitions: Array.isArray(fieldDefinitions)
+              ? fieldDefinitions
+              : undefined,
+          });
+
+          if (session.sessionCache) {
+            for (const entry of catalog.formLayouts) {
+              const layoutKey = buildFormLayoutCacheKey(
+                dynamicOrgKey,
+                targetProject,
+                entry.workItemTypeName,
+              );
+              session.sessionCache.set(layoutKey, entry.layout);
+            }
+          }
+
+          if (catalog.fields.length === 0) {
+            return staticResult;
+          }
+
+          return {
+            tools: applyDynamicWorkItemOutputSchemas(
+              staticResult.tools,
+              catalog,
+            ),
+          };
+        })(),
+        DYNAMIC_WORK_ITEM_SCHEMA_TIMEOUT_MS,
+      );
+
+      session.sessionCache?.set(cacheKey, {
+        resolved: true,
+        result: enrichedResult,
+      } satisfies DynamicWorkItemToolsCacheEntry);
+      return enrichedResult;
+    } catch {
+      session.sessionCache?.set(cacheKey, {
+        resolved: true,
+        result: staticResult,
+      } satisfies DynamicWorkItemToolsCacheEntry);
+      return staticResult;
+    }
   });
 
   server.setRequestHandler(ListResourcesRequestSchema, () => {
