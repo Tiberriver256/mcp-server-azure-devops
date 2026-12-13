@@ -216,6 +216,7 @@ async function runColdChild(mode) {
     defaultProject: 'BenchProject',
     toolsets: mode === 'pr-review' ? ['pr-review'] : undefined,
     spotlighting: true,
+    dynamicWorkItemSchemas: false,
     transport: 'stdio',
   };
 
@@ -326,6 +327,7 @@ async function benchHotToolsList(runs, callsPerRun = 500) {
     personalAccessToken: 'bench-pat-token',
     defaultProject: 'BenchProject',
     spotlighting: true,
+    dynamicWorkItemSchemas: false,
     transport: 'stdio',
   };
 
@@ -429,6 +431,7 @@ async function benchHotToolsCall(runs, callsPerRun = 2000) {
     personalAccessToken: 'bench-pat-token',
     defaultProject: 'BenchProject',
     spotlighting: true,
+    dynamicWorkItemSchemas: false,
     transport: 'stdio',
   };
 

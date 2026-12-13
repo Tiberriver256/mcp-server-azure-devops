@@ -12,6 +12,8 @@ The `list_work_items_for_artifact` and `link_work_item_to_pr` tools resolve repo
 
 All 19 tools declare an MCP 2025-06-18 object-rooted `outputSchema` in `tools/list` and return `structuredContent` alongside backwards-compatible `content[0].text` JSON. For list tools (`list_work_items` and `get_work_item_revisions`), `structuredContent` wraps items in an object while `content[0].text` keeps the legacy array or revision JSON format.
 
+When a project is known and `AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS` is `true`, `tools/list` synthesizes process-aware `fields` schemas for work item tools. This applies to `get_work_item`, `list_work_items`, `get_work_items_batch`, `create_work_item`, `update_work_item`, and `update_work_items_batch`. The schema lists form-visible fields with titles, safe JSON types, and allowed-value examples. It excludes hidden or internal fields (`WEF_*`, `System.Watermark`, `Visible="false"`) and keeps `additionalProperties: true`. The server also pre-warms `get_work_item` form-layout caches and falls back to the static schema on timeout or error. When `notifications/roots/list_changed` changes the active project, the server invalidates its cache and sends `notifications/tools/list_changed`.
+
 Under Streamable HTTP transport, the server blocks `create_work_item_attachment` and `get_work_item_attachment` through `HTTP_LOCKED_OUT_TOOLS` because both tools access the local filesystem. The server also marks `get_work_item_attachment` as a write tool (`readOnlyHint: false`), so `--read-only` excludes it because it writes downloaded files to local disk.
 
 - [`list_work_items`](#list_work_items)

@@ -808,4 +808,70 @@ describe('Tier 1 — Area 4: Work Items, Comments, Revisions & Teams (F10, F11, 
       'Expected Server 2019 RTM request to omit $expandIdentity',
     );
   });
+
+  it('T3.9 tools/list synthesizes dynamic process-aware work item outputSchema from mock project work item types and falls back when disabled', async (t) => {
+    const addCleanup = registerCleanup(t);
+    const mockAdo = await createMockAdoServer({ profile: 'services' });
+    addCleanup(() => mockAdo.close());
+
+    const dynamicClient = createStdioMcpClient({
+      env: makeStandardEnv(mockAdo, {
+        AZURE_DEVOPS_DEFAULT_PROJECT: 'DemoProject',
+      }),
+    });
+    addCleanup(() => dynamicClient.close());
+
+    await dynamicClient.initialize();
+    const { tools: dynamicTools } = await dynamicClient.listTools();
+    const getWorkItemTool = requireTool(dynamicTools, 'get_work_item');
+    const fieldsSchema = getWorkItemTool.outputSchema?.properties?.fields;
+    assert.ok(fieldsSchema, 'Expected get_work_item outputSchema.properties.fields');
+    assert.equal(fieldsSchema.type, 'object');
+    assert.equal(fieldsSchema.additionalProperties, true);
+    assert.ok(
+      fieldsSchema.properties?.['Microsoft.VSTS.Scheduling.StoryPoints'],
+      'Expected form-visible StoryPoints field in dynamic outputSchema',
+    );
+    assert.deepEqual(
+      fieldsSchema.properties['Microsoft.VSTS.Scheduling.StoryPoints'].type,
+      ['number', 'null'],
+    );
+    assert.equal(
+      Object.hasOwn(fieldsSchema.properties ?? {}, 'Custom.InternalFlag'),
+      false,
+      'Hidden Visible="false" field must be excluded from dynamic outputSchema',
+    );
+    assert.equal(
+      Object.hasOwn(fieldsSchema.properties ?? {}, 'System.Watermark'),
+      false,
+      'Internal System.Watermark field must be excluded from dynamic outputSchema',
+    );
+
+    // Verify static fallback when AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS=false
+    mockAdo.clearRequests();
+    const staticClient = createStdioMcpClient({
+      env: makeStandardEnv(mockAdo, {
+        AZURE_DEVOPS_DEFAULT_PROJECT: 'DemoProject',
+        AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS: 'false',
+      }),
+    });
+    addCleanup(() => staticClient.close());
+
+    await staticClient.initialize();
+    const { tools: staticTools } = await staticClient.listTools();
+    const staticGetWorkItem = requireTool(staticTools, 'get_work_item');
+    assert.equal(
+      Object.hasOwn(
+        staticGetWorkItem.outputSchema?.properties?.fields ?? {},
+        'properties',
+      ),
+      false,
+      'Expected static outputSchema when AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS=false',
+    );
+    assert.equal(
+      mockAdo.requests.length,
+      0,
+      'Expected zero Azure DevOps HTTP requests when dynamic schemas are disabled',
+    );
+  });
 });

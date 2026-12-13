@@ -24,6 +24,8 @@ The server advertises all **ten** templates through MCP `resources/templates/lis
 | --- | --- | --- | --- |
 | Work Item Type | `ado://{organization}/{project}/work-item-types/{type}` | `application/json` | Work item type form layout and field metadata (visible, required, and hidden fields) |
 
+When `AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS` is `true`, `tools/list` uses these project form layouts to enrich work item `outputSchema` definitions and pre-warm session caches.
+
 ### Event Feed Templates
 
 All four event feed resources return `application/json` payloads from the server `EventEngine` ring buffer.

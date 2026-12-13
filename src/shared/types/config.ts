@@ -70,6 +70,14 @@ export interface AzureDevOpsConfig {
   eventBufferSize?: number;
 
   /**
+   * When true (default), `tools/list` synthesizes process-aware `outputSchema`
+   * field definitions for work item tools from the active project's work item
+   * types and pre-warms per-type form-layout caches.
+   * @default true
+   */
+  dynamicWorkItemSchemas?: boolean;
+
+  /**
    * Active MCP transport mode. Used to restrict local-only capabilities such as
    * `roots/list` workspace inference strictly to stdio sessions.
    * @default 'stdio'

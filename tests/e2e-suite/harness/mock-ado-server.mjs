@@ -4173,11 +4173,133 @@ export async function createMockAdoServer(options = {}) {
       }
 
       // Work item types & fields
+      if (method === 'GET' && restLower[1] === 'fields') {
+        const projectFields = [
+          { referenceName: 'System.Id', name: 'ID', type: 'integer' },
+          { referenceName: 'System.Title', name: 'Title', type: 'string' },
+          { referenceName: 'System.State', name: 'State', type: 'string' },
+          {
+            referenceName: 'System.AssignedTo',
+            name: 'Assigned To',
+            type: 'identity',
+          },
+          {
+            referenceName: 'System.AreaPath',
+            name: 'Area Path',
+            type: 'treePath',
+          },
+          {
+            referenceName: 'System.IterationPath',
+            name: 'Iteration Path',
+            type: 'treePath',
+          },
+          { referenceName: 'System.Tags', name: 'Tags', type: 'plainText' },
+          {
+            referenceName: 'System.Description',
+            name: 'Description',
+            type: 'html',
+          },
+          {
+            referenceName: 'Microsoft.VSTS.Common.Priority',
+            name: 'Priority',
+            type: 'integer',
+          },
+          {
+            referenceName: 'Microsoft.VSTS.Scheduling.StoryPoints',
+            name: 'Story Points',
+            type: 'double',
+          },
+          {
+            referenceName: 'System.History',
+            name: 'History',
+            type: 'history',
+          },
+          {
+            referenceName: 'Custom.InternalFlag',
+            name: 'Internal Flag',
+            type: 'boolean',
+          },
+          {
+            referenceName: 'System.Watermark',
+            name: 'Watermark',
+            type: 'integer',
+          },
+        ];
+        return sendJson(res, 200, {
+          count: projectFields.length,
+          value: projectFields,
+        });
+      }
+
       if (method === 'GET' && restLower[1] === 'workitemtypes') {
+        const buildDetailedWorkItemType = (matched) => ({
+          name: matched.name,
+          referenceName: `Microsoft.VSTS.WorkItemTypes.${matched.name.replace(/\s+/g, '')}`,
+          description: matched.description,
+          xmlForm:
+            '<FORM><WebLayout><SystemControls>' +
+            '<Control Type="FieldControl" FieldName="System.Title" />' +
+            '<Control Type="FieldControl" FieldName="System.State" />' +
+            '<Control Type="FieldControl" FieldName="System.AssignedTo" />' +
+            '<Control Type="WorkItemClassificationControl" FieldName="System.AreaPath" />' +
+            '<Control Type="WorkItemClassificationControl" FieldName="System.IterationPath" />' +
+            '<Control Type="FieldControl" FieldName="System.Tags" />' +
+            '</SystemControls><Page Label="Details"><Section><Group Label="Description">' +
+            '<Control Type="HtmlFieldControl" FieldName="System.Description" />' +
+            '<Control Type="FieldControl" FieldName="Microsoft.VSTS.Common.Priority" />' +
+            '<Control Type="FieldControl" FieldName="Microsoft.VSTS.Scheduling.StoryPoints" />' +
+            '<Control Type="FieldControl" FieldName="System.History" />' +
+            '<Control Type="FieldControl" FieldName="Custom.InternalFlag" Visible="false" />' +
+            '</Group></Section></Page></WebLayout></FORM>',
+          fieldInstances: [
+            {
+              name: 'Title',
+              referenceName: 'System.Title',
+              alwaysRequired: true,
+            },
+            {
+              name: 'State',
+              referenceName: 'System.State',
+              alwaysRequired: true,
+            },
+            {
+              name: 'Assigned To',
+              referenceName: 'System.AssignedTo',
+              alwaysRequired: false,
+            },
+            {
+              name: 'Description',
+              referenceName: 'System.Description',
+              alwaysRequired: false,
+            },
+            {
+              name: 'Priority',
+              referenceName: 'Microsoft.VSTS.Common.Priority',
+              alwaysRequired: false,
+            },
+            {
+              name: 'Story Points',
+              referenceName: 'Microsoft.VSTS.Scheduling.StoryPoints',
+              alwaysRequired: false,
+            },
+            {
+              name: 'Internal Flag',
+              referenceName: 'Custom.InternalFlag',
+              alwaysRequired: false,
+            },
+            {
+              name: 'Watermark',
+              referenceName: 'System.Watermark',
+              alwaysRequired: false,
+            },
+          ],
+        });
+
         if (restSegments.length === 2) {
+          const detailed = state.workItemTypes.map(buildDetailedWorkItemType);
           return sendJson(res, 200, {
-            count: state.workItemTypes.length,
-            value: state.workItemTypes,
+            count: detailed.length,
+            value: detailed,
           });
         }
         if (restSegments.length === 3) {
@@ -4190,68 +4312,7 @@ export async function createMockAdoServer(options = {}) {
               message: `TF401232: Work item type '${requestedType}' does not exist.`,
             });
           }
-          return sendJson(res, 200, {
-            name: matched.name,
-            referenceName: `Microsoft.VSTS.WorkItemTypes.${matched.name.replace(/\s+/g, '')}`,
-            description: matched.description,
-            xmlForm:
-              '<FORM><WebLayout><SystemControls>' +
-              '<Control Type="FieldControl" FieldName="System.Title" />' +
-              '<Control Type="FieldControl" FieldName="System.State" />' +
-              '<Control Type="FieldControl" FieldName="System.AssignedTo" />' +
-              '<Control Type="WorkItemClassificationControl" FieldName="System.AreaPath" />' +
-              '<Control Type="WorkItemClassificationControl" FieldName="System.IterationPath" />' +
-              '<Control Type="FieldControl" FieldName="System.Tags" />' +
-              '</SystemControls><Page Label="Details"><Section><Group Label="Description">' +
-              '<Control Type="HtmlFieldControl" FieldName="System.Description" />' +
-              '<Control Type="FieldControl" FieldName="Microsoft.VSTS.Common.Priority" />' +
-              '<Control Type="FieldControl" FieldName="Microsoft.VSTS.Scheduling.StoryPoints" />' +
-              '<Control Type="FieldControl" FieldName="System.History" />' +
-              '<Control Type="FieldControl" FieldName="Custom.InternalFlag" Visible="false" />' +
-              '</Group></Section></Page></WebLayout></FORM>',
-            fieldInstances: [
-              {
-                name: 'Title',
-                referenceName: 'System.Title',
-                alwaysRequired: true,
-              },
-              {
-                name: 'State',
-                referenceName: 'System.State',
-                alwaysRequired: true,
-              },
-              {
-                name: 'Assigned To',
-                referenceName: 'System.AssignedTo',
-                alwaysRequired: false,
-              },
-              {
-                name: 'Description',
-                referenceName: 'System.Description',
-                alwaysRequired: false,
-              },
-              {
-                name: 'Priority',
-                referenceName: 'Microsoft.VSTS.Common.Priority',
-                alwaysRequired: false,
-              },
-              {
-                name: 'Story Points',
-                referenceName: 'Microsoft.VSTS.Scheduling.StoryPoints',
-                alwaysRequired: false,
-              },
-              {
-                name: 'Internal Flag',
-                referenceName: 'Custom.InternalFlag',
-                alwaysRequired: false,
-              },
-              {
-                name: 'Watermark',
-                referenceName: 'System.Watermark',
-                alwaysRequired: false,
-              },
-            ],
-          });
+          return sendJson(res, 200, buildDetailedWorkItemType(matched));
         }
         if (restLower[3] === 'fields') {
           const fields = [

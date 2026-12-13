@@ -51,6 +51,7 @@ If `AZURE_DEVOPS_DEFAULT_PROJECT` is unset on a `stdio` session and the client a
 | `AZURE_DEVOPS_DISABLED_TOOLS` | CSV string | None | Exact registered tool names (unknown names log a warning) | Optional |
 | `AZURE_DEVOPS_READ_ONLY` | Boolean | `false` | `true` or `false` (blocks all write tools fail-closed) | Optional |
 | `AZURE_DEVOPS_SPOTLIGHTING` | Boolean | `true` | `true` or `false` (wraps tool text in 128-bit nonce delimiters) | Optional |
+| `AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS` | Boolean | `true` | `true` or `false` (synthesizes process-aware work item `outputSchema` fields in `tools/list` when a project is known) | Optional |
 
 ### Logging
 
