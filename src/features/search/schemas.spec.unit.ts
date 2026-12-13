@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
+import { toOutputJsonSchema } from '../../shared/utils/to-json-schema.ts';
+import {
+  SearchCodeOutputSchema,
+  SearchWikiOutputSchema,
+  SearchWorkItemsOutputSchema,
+} from './output-schemas.ts';
 import { SearchCodeSchema } from './schemas.ts';
 
 void describe('search schemas', () => {
@@ -38,6 +45,26 @@ void describe('search schemas', () => {
       });
 
       assert.strictEqual(parsed.organizationId, undefined);
+    });
+  });
+
+  void describe('search outputSchemas', () => {
+    void it('validates facets: null via AJV across SearchCodeOutputSchema, SearchWikiOutputSchema, and SearchWorkItemsOutputSchema', () => {
+      const ajv = new AjvJsonSchemaValidator();
+      const payload = {
+        count: 1,
+        results: [{ name: 'README.md' }],
+        infoCode: 0,
+        facets: null,
+      };
+      for (const schema of [
+        SearchCodeOutputSchema,
+        SearchWikiOutputSchema,
+        SearchWorkItemsOutputSchema,
+      ]) {
+        const validate = ajv.getValidator(toOutputJsonSchema(schema));
+        assert.strictEqual(validate(payload).valid, true);
+      }
     });
   });
 });

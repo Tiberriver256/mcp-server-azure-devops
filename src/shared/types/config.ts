@@ -83,4 +83,12 @@ export interface AzureDevOpsConfig {
    * @default 'stdio'
    */
   transport?: 'stdio' | 'http';
+
+  /**
+   * When true (default), the server advertises MCP Tasks (`capabilities.tasks`,
+   * `execution.taskSupport`) and handles `tasks/*` requests. Set to `false` in
+   * stateless HTTP mode where per-request server instances close immediately.
+   * @default true
+   */
+  supportsTasks?: boolean;
 }

@@ -260,6 +260,27 @@ void describe('normalizeTeamCapacity', () => {
     });
     assert.strictEqual(normalizeTeamCapacity(null, 'x').memberCount, 0);
   });
+
+  void it('normalizes Server 2019/2020 { count, value } and raw array payloads identically to Cloud { teamMembers }', () => {
+    const bob = {
+      teamMember: { id: 'u-bob', displayName: 'Bob' },
+      activities: [{ name: 'Development', capacityPerDay: 5 }],
+    };
+    const cloud = normalizeTeamCapacity(
+      { teamMembers: [bob, ADA] },
+      'iter-server',
+    );
+    const server2019 = normalizeTeamCapacity(
+      { count: 2, value: [bob, ADA] },
+      'iter-server',
+    );
+    const rawArray = normalizeTeamCapacity([bob, ADA], 'iter-server');
+
+    assert.deepStrictEqual(server2019, cloud);
+    assert.deepStrictEqual(rawArray, cloud);
+    assert.strictEqual(server2019.memberCount, 2);
+    assert.strictEqual(server2019.totalCapacityPerDay, 12.3);
+  });
 });
 
 void describe('normalizeIterationCapacity', () => {

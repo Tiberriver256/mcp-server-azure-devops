@@ -34,6 +34,7 @@ export function createHttpServerFactory(
     personalAccessToken,
     disabledTools,
     sessionId,
+    supportsTasks,
     authProvider,
     user,
   }) => {
@@ -49,6 +50,7 @@ export function createHttpServerFactory(
       const server = createServer(
         buildEffectiveHttpSessionConfig(config, {
           disabledTools: [...disabledTools, ...ENTRA_OBO_DISABLED_TOOLS],
+          supportsTasks,
         }),
         { eventEngine: requestEventEngine, sessionId, authProvider },
       );
@@ -58,6 +60,7 @@ export function createHttpServerFactory(
     const effectiveConfig = buildEffectiveHttpSessionConfig(config, {
       personalAccessToken,
       disabledTools,
+      supportsTasks,
     });
     const isolatedEventEngine =
       runtime.allowPerRequestPat && personalAccessToken

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
 import type { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsAuthenticationError,
+  AzureDevOpsError,
+} from '../../../shared/errors/index.ts';
 import { listMyBranches } from './feature.ts';
 
 void describe('listMyBranches handler unit tests', () => {
@@ -85,6 +88,83 @@ void describe('listMyBranches handler unit tests', () => {
     await assert.rejects(
       () => listMyBranches(connection, { projectId: 'Demo' }),
       AzureDevOpsError,
+    );
+  });
+
+  void it('skips inaccessible repositories (403/404) during fan-out while returning branches from accessible repos', async () => {
+    const getRepositories = mock.fn(() =>
+      Promise.resolve([
+        { id: 'r1', name: 'alpha' },
+        { id: 'r2', name: 'restricted-repo' },
+        { id: 'r3', name: 'gamma' },
+      ]),
+    );
+    const getRefs = mock.fn((repoId: string) => {
+      if (repoId === 'r2') {
+        return Promise.reject(
+          Object.assign(new Error('TF401027: Access denied'), {
+            statusCode: 403,
+          }),
+        );
+      }
+      return Promise.resolve([
+        {
+          name: `refs/heads/feat/${repoId}`,
+          objectId: `sha-${repoId}`,
+          isLocked: false,
+        },
+      ]);
+    });
+    const connection = {
+      getGitApi: mock.fn(() => Promise.resolve({ getRepositories, getRefs })),
+    } as unknown as WebApi;
+
+    const result = await listMyBranches(connection, { projectId: 'Demo' });
+    assert.strictEqual(result.scannedRepositories, 3);
+    assert.deepStrictEqual(
+      result.branches.map((b) => `${b.repositoryName}:${b.name}`),
+      ['alpha:feat/r1', 'gamma:feat/r3'],
+    );
+  });
+
+  void it('propagates AzureDevOpsAuthenticationError and AbortError during fan-out', async () => {
+    const getRepositories = mock.fn(() =>
+      Promise.resolve([
+        { id: 'r1', name: 'alpha' },
+        { id: 'r2', name: 'beta' },
+      ]),
+    );
+
+    // 1. Authentication error propagates
+    const authConn = {
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getRepositories,
+          getRefs: mock.fn(() =>
+            Promise.reject(new AzureDevOpsAuthenticationError('401 expired')),
+          ),
+        }),
+      ),
+    } as unknown as WebApi;
+    await assert.rejects(
+      () => listMyBranches(authConn, { projectId: 'Demo' }),
+      AzureDevOpsAuthenticationError,
+    );
+
+    // 2. AbortError propagates
+    const abortErr = new Error('The operation was aborted');
+    abortErr.name = 'AbortError';
+    const abortConn = {
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getRepositories,
+          getRefs: mock.fn(() => Promise.reject(abortErr)),
+        }),
+      ),
+    } as unknown as WebApi;
+    await assert.rejects(
+      () => listMyBranches(abortConn, { projectId: 'Demo' }),
+      /aborted/,
     );
   });
 });

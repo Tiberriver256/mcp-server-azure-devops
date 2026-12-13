@@ -99,6 +99,49 @@ void describe('updateTestCaseSteps handler unit tests', () => {
     ]);
   });
 
+  void it('preserves <compref> Shared Steps and multi-paragraph HTML verbatim when appending', async () => {
+    const existingXml =
+      '<steps id="0" last="3">' +
+      '<step id="2" type="ActionStep">' +
+      '<parameterizedString isformatted="true">&lt;P&gt;Para 1&lt;/P&gt;&lt;P&gt;Para 2&lt;/P&gt;</parameterizedString>' +
+      '<parameterizedString isformatted="true"></parameterizedString><description/>' +
+      '</step>' +
+      '<compref id="3" ref="999"></compref>' +
+      '</steps>';
+    const getWorkItem = mock.fn(async () => ({
+      id: 42,
+      rev: 5,
+      fields: {
+        'System.WorkItemType': 'Test Case',
+        'Microsoft.VSTS.TCM.Steps': existingXml,
+      },
+    }));
+    const updateWorkItem = mock.fn(async (..._args: unknown[]) => ({
+      id: 42,
+      rev: 6,
+      fields: { 'System.Title': 'Shared Steps TC' },
+    }));
+    const connection = {
+      getWorkItemTrackingApi: async () => ({ getWorkItem, updateWorkItem }),
+    } as unknown as WebApi;
+
+    const result = await updateTestCaseSteps(connection, {
+      projectId: 'MyProj',
+      testCaseId: 42,
+      mode: 'append',
+      steps: [{ action: 'New final step', expectedResult: 'Done' }],
+    });
+
+    assert.ok(result.stepsXml.includes('<compref id="3" ref="999"></compref>'));
+    assert.ok(
+      result.stepsXml.includes(
+        '&lt;P&gt;Para 1&lt;/P&gt;&lt;P&gt;Para 2&lt;/P&gt;',
+      ),
+    );
+    assert.ok(result.stepsXml.startsWith('<steps id="0" last="4">'));
+    assert.ok(result.stepsXml.includes('<step id="4" type="ValidateStep">'));
+  });
+
   void it('rejects non-Test-Case work items in append mode and handles not-found', async () => {
     const connectionWrongType = {
       getWorkItemTrackingApi: async () => ({

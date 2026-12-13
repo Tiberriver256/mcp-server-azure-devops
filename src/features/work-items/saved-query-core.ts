@@ -102,8 +102,8 @@ export interface QueryItemLike {
   readonly sourceClauses?: unknown;
   readonly targetClauses?: unknown;
   readonly linkClauses?: unknown;
-  readonly createdDate?: Date | string;
-  readonly lastModifiedDate?: Date | string;
+  readonly createdDate?: Date | string | null;
+  readonly lastModifiedDate?: Date | string | null;
   readonly children?: readonly QueryItemLike[];
 }
 
@@ -128,8 +128,18 @@ export interface SavedQueryItem {
   children?: SavedQueryItem[];
 }
 
-function toIso(value: Date | string): string {
-  return typeof value === 'string' ? value : value.toISOString();
+function isDate(value: unknown): value is Date {
+  return Object.prototype.toString.call(value) === '[object Date]';
+}
+
+function toIso(value: Date | string | null | undefined): string | undefined {
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (isDate(value)) {
+    return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
+  }
+  return undefined;
 }
 
 /**
@@ -137,6 +147,8 @@ function toIso(value: Date | string): string {
  * enums become names, dates become ISO strings, and unset fields are dropped.
  */
 export function normalizeQueryItem(item: QueryItemLike): SavedQueryItem {
+  const createdDate = toIso(item.createdDate);
+  const lastModifiedDate = toIso(item.lastModifiedDate);
   return {
     isFolder: item.isFolder === true,
     ...(item.id === undefined ? {} : { id: item.id }),
@@ -186,12 +198,8 @@ export function normalizeQueryItem(item: QueryItemLike): SavedQueryItem {
     ...(item.linkClauses === undefined
       ? {}
       : { linkClauses: item.linkClauses }),
-    ...(item.createdDate === undefined
-      ? {}
-      : { createdDate: toIso(item.createdDate) }),
-    ...(item.lastModifiedDate === undefined
-      ? {}
-      : { lastModifiedDate: toIso(item.lastModifiedDate) }),
+    ...(createdDate === undefined ? {} : { createdDate }),
+    ...(lastModifiedDate === undefined ? {} : { lastModifiedDate }),
     ...(item.children === undefined
       ? {}
       : { children: item.children.map(normalizeQueryItem) }),

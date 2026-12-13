@@ -60,6 +60,8 @@ export interface HttpServerFactoryOverrides {
   personalAccessToken?: string;
   disabledTools: string[];
   sessionId?: string;
+  /** Whether MCP Tasks are supported for this server instance (false in stateless HTTP). */
+  supportsTasks?: boolean;
   /** Azure DevOps credential bound to the authenticated caller (entra-obo). */
   authProvider?: AuthProvider;
   /** The authenticated caller (entra-obo), for audit logging. */
@@ -529,6 +531,7 @@ export async function startStreamableHttpServer(
       const created = await options.createServer({
         personalAccessToken,
         disabledTools: [...HTTP_LOCKED_OUT_TOOLS],
+        supportsTasks: false,
         ...(caller
           ? { authProvider: caller.authProvider, user: caller.user }
           : {}),
@@ -684,6 +687,7 @@ export async function startStreamableHttpServer(
           personalAccessToken: incomingPat,
           disabledTools: [...HTTP_LOCKED_OUT_TOOLS],
           sessionId,
+          supportsTasks: true,
         });
 
         if (draining) {

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 import type { Mock } from 'node:test';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { WebApi } from 'azure-devops-node-api';
+import { AuthenticationMethod } from '../../../shared/auth/index.ts';
+import { createAzureDevOpsSession } from '../../../shared/session/azure-devops-session.ts';
+import { pipelinesFeature } from '../index.ts';
 import { getPipelineLog } from './feature.ts';
 import {
   AzureDevOpsAuthenticationError,
@@ -159,5 +163,105 @@ void describe('getPipelineLog unit', () => {
         }),
       AzureDevOpsError,
     );
+  });
+
+  void it('emits AJV-valid structuredContent for get_pipeline_log in both plain and json modes including empty logs', async () => {
+    const tool = pipelinesFeature.tools.find(
+      (t) => t.name === 'get_pipeline_log',
+    );
+    assert.ok(tool !== undefined);
+    const outputSchema = tool.toDefinition().outputSchema;
+    assert.ok(outputSchema !== undefined);
+    const validate = new AjvJsonSchemaValidator().getValidator(outputSchema);
+
+    const ctx = createAzureDevOpsSession(
+      {
+        organizationUrl: 'https://dev.azure.com/test-org',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'pat',
+        defaultProject: 'test-project',
+      },
+      { webApiFactory: () => Promise.resolve(mockConnection) },
+    );
+
+    // 1. Plain mode with multiple lines
+    mockGetBuildLogLines.mock.mockImplementation(() =>
+      Promise.resolve(['line 1', 'line 2']),
+    );
+    const plainRes = await tool.execute(ctx, {
+      runId: 101,
+      logId: 7,
+      format: 'plain',
+    });
+    assert.strictEqual(plainRes.content[0].text, 'line 1\nline 2');
+    assert.deepStrictEqual(plainRes.structuredContent, {
+      logId: 7,
+      content: 'line 1\nline 2',
+      lineCount: 2,
+    });
+    assert.strictEqual(validate(plainRes.structuredContent).valid, true);
+
+    // 2. Plain mode with empty log
+    mockGetBuildLogLines.mock.mockImplementation(() => Promise.resolve([]));
+    const emptyPlainRes = await tool.execute(ctx, {
+      runId: 101,
+      logId: 8,
+      format: 'plain',
+    });
+    assert.strictEqual(emptyPlainRes.content[0].text, '');
+    assert.deepStrictEqual(emptyPlainRes.structuredContent, {
+      logId: 8,
+      content: '',
+      lineCount: 0,
+    });
+    assert.strictEqual(validate(emptyPlainRes.structuredContent).valid, true);
+
+    // 3. JSON mode with lines
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.resolve({
+        statusCode: 200,
+        result: { count: 2, value: ['alpha', 'beta'] },
+        headers: {},
+      }),
+    );
+    const jsonRes = await tool.execute(ctx, {
+      runId: 101,
+      logId: 9,
+      format: 'json',
+    });
+    assert.deepStrictEqual(JSON.parse(jsonRes.content[0].text), {
+      count: 2,
+      value: ['alpha', 'beta'],
+    });
+    assert.deepStrictEqual(jsonRes.structuredContent, {
+      count: 2,
+      value: ['alpha', 'beta'],
+      logId: 9,
+      content: 'alpha\nbeta',
+      lineCount: 2,
+    });
+    assert.strictEqual(validate(jsonRes.structuredContent).valid, true);
+
+    // 4. JSON mode with empty value array
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.resolve({
+        statusCode: 200,
+        result: { count: 0, value: [] },
+        headers: {},
+      }),
+    );
+    const emptyJsonRes = await tool.execute(ctx, {
+      runId: 101,
+      logId: 10,
+      format: 'json',
+    });
+    assert.deepStrictEqual(emptyJsonRes.structuredContent, {
+      count: 0,
+      value: [],
+      logId: 10,
+      content: '',
+      lineCount: 0,
+    });
+    assert.strictEqual(validate(emptyJsonRes.structuredContent).valid, true);
   });
 });

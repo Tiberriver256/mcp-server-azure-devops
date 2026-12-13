@@ -70,12 +70,18 @@ export function validatePrCommentEditInput(input: {
   };
 }
 
-function toIsoDateString(value: Date | string | undefined): string | undefined {
+function isDate(value: unknown): value is Date {
+  return Object.prototype.toString.call(value) === '[object Date]';
+}
+
+function toIsoDateString(
+  value: Date | string | null | undefined,
+): string | undefined {
   if (typeof value === 'string') {
     const trimmed = value.trim();
     return trimmed.length > 0 ? trimmed : undefined;
   }
-  if (value !== undefined) {
+  if (isDate(value)) {
     return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
   }
   return undefined;

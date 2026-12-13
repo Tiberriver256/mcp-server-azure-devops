@@ -346,6 +346,36 @@ void describe('form-layout pure core', () => {
         fields: [],
       });
     });
+
+    void it('keeps hidden scope across nested same-tag containers and handles bare <Control/> tags', () => {
+      const xml = [
+        '<FORM><WebLayout><Page Label="Main">',
+        '<Control/>',
+        '<Control FieldName="System.Title" />',
+        '<Group Visible="false">',
+        '  <Group>',
+        '    <Group Label="Deep">',
+        '      <Control FieldName="Custom.DeepHidden" />',
+        '    </Group>',
+        '    <Control FieldName="Custom.MidHidden" />',
+        '  </Group>',
+        '  <Control FieldName="Custom.OuterHiddenAfterNestedClose" />',
+        '</Group>',
+        '<Control FieldName="System.State" />',
+        '</Page></WebLayout></FORM>',
+      ].join('');
+
+      const parsed = parseXmlFormLayout(xml);
+      assert.deepStrictEqual(parsed.visibleFieldNames, [
+        'System.Title',
+        'System.State',
+      ]);
+      assert.deepStrictEqual(parsed.hiddenControlFieldNames, [
+        'Custom.DeepHidden',
+        'Custom.MidHidden',
+        'Custom.OuterHiddenAfterNestedClose',
+      ]);
+    });
   });
 
   void describe('projectWorkItemFields', () => {

@@ -42,6 +42,9 @@ const PARAM_STRING_RE =
   /<parameterizedString\b[^>]*>([\s\S]*?)<\/parameterizedString>/gi;
 const LEADING_STEP_NUMBER_RE = /^\d+[.)]\s+/;
 const OUTER_WRAPPER_TAG_RE = /^<(?:p|div)\b[^>]*>([\s\S]*)<\/(?:p|div)>$/i;
+const STEPS_OPEN_TAG_RE = /<steps\b([^>]*)>/i;
+const LAST_ATTR_RE = /\blast\s*=\s*["'](\d+)["']/i;
+const NODE_ID_RE = /<(?:step|compref)\b[^>]*\bid\s*=\s*["'](\d+)["']/gi;
 
 /**
  * Escape XML special characters using `replaceAll` (CodeQL-safe).
@@ -68,6 +71,24 @@ export function unescapeXml(value: string): string {
     .replaceAll('&amp;', '&');
 }
 
+function formatStepElement(step: TestCaseStepData, stepId: number): string {
+  const trimmedExpected = step.expectedResult?.trim() ?? '';
+  const hasExpected = trimmedExpected !== '';
+  const stepType = hasExpected ? 'ValidateStep' : 'ActionStep';
+  const actionXml = escapeXml(`<P>${escapeXml(step.action)}</P>`);
+  const expectedXml = hasExpected
+    ? escapeXml(`<P>${escapeXml(trimmedExpected)}</P>`)
+    : '';
+
+  return (
+    `<step id="${stepId}" type="${stepType}">` +
+    `<parameterizedString isformatted="true">${actionXml}</parameterizedString>` +
+    `<parameterizedString isformatted="true">${expectedXml}</parameterizedString>` +
+    `<description/>` +
+    `</step>`
+  );
+}
+
 /**
  * Encode structured test steps into Azure DevOps `Microsoft.VSTS.TCM.Steps` XML.
  * Step IDs are sequential integers starting at 2 so Azure DevOps persists
@@ -80,27 +101,96 @@ export function formatTestStepsXml(steps: readonly TestCaseStepData[]): string {
 
   const lastId = steps.length + 1;
   const stepElements = steps
-    .map((step, index) => {
-      const stepId = index + 2;
-      const trimmedExpected = step.expectedResult?.trim() ?? '';
-      const hasExpected = trimmedExpected !== '';
-      const stepType = hasExpected ? 'ValidateStep' : 'ActionStep';
-      const actionXml = escapeXml(`<P>${escapeXml(step.action)}</P>`);
-      const expectedXml = hasExpected
-        ? escapeXml(`<P>${escapeXml(trimmedExpected)}</P>`)
-        : '';
-
-      return (
-        `<step id="${stepId}" type="${stepType}">` +
-        `<parameterizedString isformatted="true">${actionXml}</parameterizedString>` +
-        `<parameterizedString isformatted="true">${expectedXml}</parameterizedString>` +
-        `<description/>` +
-        `</step>`
-      );
-    })
+    .map((step, index) => formatStepElement(step, index + 2))
     .join('');
 
   return `<steps id="0" last="${lastId}">${stepElements}</steps>`;
+}
+
+/**
+ * Losslessly splice new `<step>` elements into existing `Microsoft.VSTS.TCM.Steps`
+ * XML without parsing or re-encoding existing `<step>` or `<compref>` (Shared Steps)
+ * nodes, preserving multi-paragraph HTML, nested tags, and attributes byte-for-byte.
+ */
+export function appendTestStepsXml(
+  existingXml: string | undefined,
+  newSteps: readonly TestCaseStepData[],
+): string {
+  if (newSteps.length === 0) {
+    return existingXml && existingXml.trim().length > 0
+      ? existingXml
+      : '<steps id="0" last="1"></steps>';
+  }
+
+  if (!existingXml || existingXml.trim().length === 0) {
+    return formatTestStepsXml(newSteps);
+  }
+
+  const openMatch = STEPS_OPEN_TAG_RE.exec(existingXml);
+  if (!openMatch) {
+    return formatTestStepsXml([...parseTestStepsXml(existingXml), ...newSteps]);
+  }
+
+  const rawAttrs = openMatch[1];
+  const trimmedRightAttrs = rawAttrs.trimEnd();
+  const isSelfClosing = trimmedRightAttrs.endsWith('/');
+  const cleanAttrs = isSelfClosing
+    ? trimmedRightAttrs.slice(0, -1).trimEnd()
+    : rawAttrs;
+
+  const lastMatch = LAST_ATTR_RE.exec(cleanAttrs);
+  let maxId = Math.max(lastMatch ? Number.parseInt(lastMatch[1], 10) : 1, 1);
+
+  NODE_ID_RE.lastIndex = 0;
+  let idMatch = NODE_ID_RE.exec(existingXml);
+  while (idMatch !== null) {
+    const parsedId = Number.parseInt(idMatch[1], 10);
+    if (parsedId > maxId) {
+      maxId = parsedId;
+    }
+    idMatch = NODE_ID_RE.exec(existingXml);
+  }
+
+  const appendedXml = newSteps
+    .map((step, index) => formatStepElement(step, maxId + 1 + index))
+    .join('');
+  const newLast = maxId + newSteps.length;
+
+  const updatedAttrs = LAST_ATTR_RE.test(cleanAttrs)
+    ? cleanAttrs.replace(LAST_ATTR_RE, `last="${newLast}"`)
+    : `${cleanAttrs} last="${newLast}"`;
+  const updatedOpenTag = `<steps${updatedAttrs}>`;
+  const openStart = openMatch.index;
+  const openEnd = openStart + openMatch[0].length;
+
+  if (isSelfClosing) {
+    return (
+      existingXml.slice(0, openStart) +
+      updatedOpenTag +
+      appendedXml +
+      '</steps>' +
+      existingXml.slice(openEnd)
+    );
+  }
+
+  const closeIdx = existingXml.toLowerCase().lastIndexOf('</steps>');
+  if (closeIdx === -1) {
+    return (
+      existingXml.slice(0, openStart) +
+      updatedOpenTag +
+      existingXml.slice(openEnd) +
+      appendedXml +
+      '</steps>'
+    );
+  }
+
+  return (
+    existingXml.slice(0, openStart) +
+    updatedOpenTag +
+    existingXml.slice(openEnd, closeIdx) +
+    appendedXml +
+    existingXml.slice(closeIdx)
+  );
 }
 
 function decodeParameterizedString(rawInner: string): string {

@@ -39,7 +39,7 @@ export function buildEffectiveHttpSessionConfig(
   config: AzureDevOpsConfig,
   overrides: Pick<
     HttpServerFactoryOverrides,
-    'personalAccessToken' | 'disabledTools'
+    'personalAccessToken' | 'disabledTools' | 'supportsTasks'
   >,
 ): AzureDevOpsConfig {
   const mergedDisabled = Array.from(
@@ -48,6 +48,9 @@ export function buildEffectiveHttpSessionConfig(
   return {
     ...config,
     transport: 'http',
+    ...(overrides.supportsTasks !== undefined
+      ? { supportsTasks: overrides.supportsTasks }
+      : {}),
     ...(overrides.personalAccessToken
       ? {
           authMethod: AuthenticationMethod.PersonalAccessToken,

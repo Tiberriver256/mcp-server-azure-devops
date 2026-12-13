@@ -160,6 +160,17 @@ void describe('pr-commits-core unit tests', () => {
         pullRequestId: 10,
       });
       assert.strictEqual(undefStatus?.status, 'unknown');
+
+      const nullDates = normalizeCommitPullRequest({
+        pullRequestId: 11,
+        creationDate: null as unknown as Date,
+        closedDate: null as unknown as Date,
+      });
+      assert.deepStrictEqual(nullDates, {
+        pullRequestId: 11,
+        status: 'unknown',
+        isDraft: false,
+      });
     });
   });
 

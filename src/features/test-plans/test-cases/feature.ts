@@ -24,6 +24,7 @@ import {
   SUITE_TEST_CASES_LOCATION_ID,
 } from '../helpers.ts';
 import {
+  appendTestStepsXml,
   assertIsTestCaseWorkItem,
   buildUpdateTestCaseStepsPatch,
   mergeTestCaseSteps,
@@ -476,6 +477,7 @@ export async function updateTestCaseSteps(
     const witApi = await connection.getWorkItemTrackingApi();
 
     let existingSteps: TestCaseStepData[] = [];
+    let existingXml: string | undefined;
     let previousStepCount: number | undefined;
     let expectedRevision: number | undefined;
 
@@ -501,9 +503,9 @@ export async function updateTestCaseSteps(
 
       const rawExistingXml: unknown =
         existing.fields?.['Microsoft.VSTS.TCM.Steps'];
-      existingSteps = parseTestStepsXml(
-        typeof rawExistingXml === 'string' ? rawExistingXml : undefined,
-      );
+      existingXml =
+        typeof rawExistingXml === 'string' ? rawExistingXml : undefined;
+      existingSteps = parseTestStepsXml(existingXml);
       previousStepCount = existingSteps.length;
       if (typeof existing.rev === 'number') {
         expectedRevision = existing.rev;
@@ -511,7 +513,10 @@ export async function updateTestCaseSteps(
     }
 
     const finalSteps = mergeTestCaseSteps(existingSteps, incomingSteps, mode);
-    const stepsXml = formatTestStepsXml(finalSteps);
+    const stepsXml =
+      mode === 'append'
+        ? appendTestStepsXml(existingXml, incomingSteps)
+        : formatTestStepsXml(finalSteps);
     const patchDocument = buildUpdateTestCaseStepsPatch({
       stepsXml,
       expectedRevision,

@@ -9,19 +9,19 @@ export const SearchCodeOutputSchema = z.looseObject({
   count: z.number().int().nonnegative(),
   results: z.array(z.record(z.string(), z.unknown())),
   infoCode: z.number().optional(),
-  facets: z.record(z.string(), z.unknown()).optional(),
+  facets: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const SearchWikiOutputSchema = z.looseObject({
   count: z.number().int().nonnegative(),
   results: z.array(z.record(z.string(), z.unknown())),
   infoCode: z.number().optional(),
-  facets: z.record(z.string(), z.unknown()).optional(),
+  facets: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const SearchWorkItemsOutputSchema = z.looseObject({
   count: z.number().int().nonnegative(),
   results: z.array(z.record(z.string(), z.unknown())),
   infoCode: z.number().optional(),
-  facets: z.record(z.string(), z.unknown()).optional(),
+  facets: z.record(z.string(), z.unknown()).nullable().optional(),
 });

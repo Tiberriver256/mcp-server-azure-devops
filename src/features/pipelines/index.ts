@@ -65,6 +65,7 @@ import { AzureDevOpsValidationError } from '../../shared/errors/index.ts';
 import {
   defineTool,
   jsonToolResult,
+  textToolResult,
 } from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
@@ -321,10 +322,39 @@ export const pipelinesFeature: FeatureModule = {
       readOnly: true,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
-        return await getPipelineLog(
+        const result = await getPipelineLog(
           connection,
           await withResolvedRun(ctx, connection, args),
           ctx,
+        );
+        if (typeof result === 'string') {
+          return textToolResult(
+            {
+              logId: args.logId,
+              content: result,
+              lineCount: result.length === 0 ? 0 : result.split('\n').length,
+            },
+            result,
+          );
+        }
+        const recordResult: Record<string, unknown> =
+          typeof result === 'object' &&
+          result !== null &&
+          !Array.isArray(result)
+            ? Object.fromEntries(Object.entries(result))
+            : {};
+        const rawLines = recordResult.value;
+        const lines = Array.isArray(rawLines)
+          ? rawLines.filter((line): line is string => typeof line === 'string')
+          : [];
+        return jsonToolResult(
+          {
+            ...recordResult,
+            logId: args.logId,
+            content: lines.join('\n'),
+            lineCount: lines.length,
+          },
+          result,
         );
       },
     }),
