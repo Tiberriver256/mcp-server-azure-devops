@@ -6,7 +6,10 @@ import {
   parseAdoEventResourceUri,
   parseAdoResourceUri,
 } from './ado-resource-uri.ts';
-import { deriveToolResourceLinks } from './tool-resource-links.ts';
+import {
+  deriveToolResourceLinks,
+  sanitizeLinkName,
+} from './tool-resource-links.ts';
 
 const safeOrgArb = fc.stringMatching(/^[a-z0-9][a-z0-9-]{0,16}$/);
 const safeSegmentArb = fc
@@ -384,6 +387,30 @@ void describe('tool-resource-links properties and unit coverage', () => {
     );
     assert.ok(sanitizedNameLinks[0].name.includes('[REDACTED]'));
 
+    // Control-byte smuggling inside secret patterns must still be redacted in resource_link.name
+    const smuggledBearerLinks = deriveToolResourceLinks({
+      toolName: 'get_file_content',
+      rawArgs: {
+        repositoryId: 'repo',
+        path: '/Bearer \u0000supersecrettoken1234567890.txt',
+      },
+      resultText: '{}',
+      organization: 'org',
+      defaultProject: 'proj',
+    });
+    assert.strictEqual(smuggledBearerLinks.length, 1);
+    assert.strictEqual(
+      smuggledBearerLinks[0].name.includes('supersecrettoken1234567890'),
+      false,
+    );
+    assert.ok(smuggledBearerLinks[0].name.includes('[REDACTED]'));
+
+    const smuggledUrlName = sanitizeLinkName(
+      'ht\u0000tps://user:secretpat@dev.azure.com/org',
+    );
+    assert.strictEqual(smuggledUrlName.includes('secretpat'), false);
+    assert.ok(smuggledUrlName.includes('[REDACTED]'));
+
     // Pull request with repository.id fallback and project.id fallback (and no repository -> event link only)
     const prIdFallback = deriveToolResourceLinks({
       toolName: 'get_pull_request',
@@ -448,5 +475,39 @@ void describe('tool-resource-links properties and unit coverage', () => {
       project: 'My Project',
       target: { kind: 'feed' },
     });
+  });
+
+  void it('never leaks control-byte-smuggled Bearer tokens or URL credentials in resource_link.name', () => {
+    const tokenSecretArb = fc.stringMatching(/^[A-Za-z0-9._-]{20,36}$/);
+    const ctrlByteArb = fc.constantFrom('\u0000', '\u0007', '\u001b', '\u007f');
+    fc.assert(
+      fc.property(
+        safeOrgArb,
+        safeSegmentArb,
+        safeSegmentArb,
+        tokenSecretArb,
+        ctrlByteArb,
+        (org, project, repo, secret, ctrl) => {
+          const bearerLinks = deriveToolResourceLinks({
+            toolName: 'get_file_content',
+            rawArgs: {
+              organizationId: org,
+              projectId: project,
+              repositoryId: repo,
+              path: `/Bearer ${ctrl}${secret}.txt`,
+            },
+            resultText: '{}',
+          });
+          assert.strictEqual(bearerLinks.length, 1);
+          assert.strictEqual(bearerLinks[0].name.includes(secret), false);
+
+          const urlName = sanitizeLinkName(
+            `ht${ctrl}tps://user:${secret}@dev.azure.com/org`,
+          );
+          assert.strictEqual(urlName.includes(secret), false);
+        },
+      ),
+      { numRuns: 100 },
+    );
   });
 });

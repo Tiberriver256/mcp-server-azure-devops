@@ -231,4 +231,77 @@ void describe('dynamic-output-schema differential contract tests', () => {
       true,
     );
   });
+
+  void it('validates live IdentityRef objects under AjvJsonSchemaValidator when witApi.getFields returns type: 0 or string with isIdentity: true', () => {
+    const catalog = buildProjectWorkItemFieldCatalog({
+      projectId: 'Contoso',
+      workItemTypes: [
+        {
+          name: 'User Story',
+          xmlForm: `<FORM><WebLayout><Control FieldName="System.Title" /><Control FieldName="System.AssignedTo" /><Control FieldName="Custom.Reviewer" /></WebLayout></FORM>`,
+          fieldInstances: [
+            { referenceName: 'System.AssignedTo', name: 'Assigned To' },
+            { referenceName: 'Custom.Reviewer', name: 'Reviewer' },
+          ],
+        },
+      ],
+      fieldDefinitions: [
+        {
+          referenceName: 'System.AssignedTo',
+          name: 'Assigned To',
+          type: 0,
+          isIdentity: true,
+        },
+        {
+          referenceName: 'Custom.Reviewer',
+          name: 'Reviewer',
+          type: 'string',
+          isIdentity: true,
+        },
+      ],
+    });
+
+    const getWorkItemTool = workItemsFeature.tools
+      .map((tool) => tool.toDefinition())
+      .find((def) => def.name === 'get_work_item');
+    assert.ok(getWorkItemTool?.outputSchema);
+
+    const [enriched] = applyDynamicWorkItemOutputSchemas(
+      [
+        {
+          name: getWorkItemTool.name,
+          outputSchema: getWorkItemTool.outputSchema,
+        },
+      ],
+      catalog,
+    );
+    assert.ok(enriched.outputSchema);
+
+    const validate = new AjvJsonSchemaValidator().getValidator(
+      enriched.outputSchema,
+    );
+    const result = validate({
+      id: 101,
+      fields: {
+        'System.Title': 'IdentityRef validation',
+        'System.AssignedTo': {
+          displayName: 'Ada Lovelace',
+          uniqueName: 'ada@contoso.com',
+          id: '00000000-0000-0000-0000-000000000001',
+        },
+        'Custom.Reviewer': {
+          displayName: 'Grace Hopper',
+          uniqueName: 'grace@contoso.com',
+          id: '00000000-0000-0000-0000-000000000002',
+        },
+      },
+      hiddenFieldCount: 0,
+      hiddenFieldNames: [],
+    });
+    assert.strictEqual(
+      result.valid,
+      true,
+      result.valid ? '' : result.errorMessage,
+    );
+  });
 });

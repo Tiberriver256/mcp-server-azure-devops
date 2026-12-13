@@ -267,6 +267,49 @@ void describe('saved-query-core normalizeQueryItem', () => {
     assert.equal('id' in normalized, false);
     assert.equal('children' in normalized, false);
   });
+
+  void it('safely omits null values across all nullable QueryHierarchyItem fields and preserves string queryType', () => {
+    const normalized = normalizeQueryItem({
+      id: null,
+      name: null,
+      path: null,
+      isFolder: null,
+      isPublic: null,
+      isInvalidSyntax: null,
+      hasChildren: null,
+      queryType: null,
+      wiql: null,
+      columns: null,
+      sortColumns: null,
+      clauses: null,
+      sourceClauses: null,
+      targetClauses: null,
+      linkClauses: null,
+      createdDate: null,
+      lastModifiedDate: null,
+      children: null,
+    });
+    assert.deepEqual(normalized, { isFolder: false });
+
+    const withNestedNulls = normalizeQueryItem({
+      queryType: 'flat',
+      columns: [null, { referenceName: null }, { referenceName: 'System.Id' }],
+      sortColumns: [
+        null,
+        { field: null, descending: true },
+        { field: { referenceName: null } },
+        { field: { referenceName: 'System.Title' }, descending: null },
+      ],
+      children: [null, { id: 'child-1', name: null }],
+    });
+    assert.deepEqual(withNestedNulls, {
+      isFolder: false,
+      queryType: 'flat',
+      columns: ['System.Id'],
+      sortColumns: [{ field: 'System.Title', descending: false }],
+      children: [{ isFolder: false, id: 'child-1' }],
+    });
+  });
 });
 
 void describe('saved-query-core planQueryExecution', () => {

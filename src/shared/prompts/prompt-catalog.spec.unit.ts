@@ -167,6 +167,22 @@ void describe('prompt-catalog unit tests', () => {
     assert.strictEqual(sanitized.includes('\u0085'), false);
     assert.ok(sanitized.includes('line1\tcol2\nline2'));
     assert.ok(sanitized.includes('[REDACTED]'));
+
+    // Control-byte smuggling inside secret tokens or URL schemes must still be redacted
+    const smuggledBearer = sanitizePromptValue(
+      'Bearer \u0000supersecrettoken1234567890',
+    );
+    assert.strictEqual(
+      smuggledBearer.includes('supersecrettoken1234567890'),
+      false,
+    );
+    assert.ok(smuggledBearer.includes('[REDACTED]'));
+
+    const smuggledUrl = sanitizePromptValue(
+      'ht\u0000tps://user:secretpat@dev.azure.com/org',
+    );
+    assert.strictEqual(smuggledUrl.includes('secretpat'), false);
+    assert.ok(smuggledUrl.includes('[REDACTED]'));
   });
 
   void it('throws AzureDevOpsValidationError for unknown prompts, invalid argument containers, non-string values, and missing required args', () => {

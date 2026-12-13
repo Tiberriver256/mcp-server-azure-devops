@@ -84,27 +84,29 @@ export function planSavedQuery(input: SavedQueryInput): SavedQueryPlan {
 }
 
 export interface QueryItemLike {
-  readonly id?: string;
-  readonly name?: string;
-  readonly path?: string;
-  readonly isFolder?: boolean;
-  readonly isPublic?: boolean;
-  readonly isInvalidSyntax?: boolean;
-  readonly hasChildren?: boolean;
-  readonly queryType?: number;
-  readonly wiql?: string;
-  readonly columns?: ReadonlyArray<{ readonly referenceName?: string }>;
+  readonly id?: string | null;
+  readonly name?: string | null;
+  readonly path?: string | null;
+  readonly isFolder?: boolean | null;
+  readonly isPublic?: boolean | null;
+  readonly isInvalidSyntax?: boolean | null;
+  readonly hasChildren?: boolean | null;
+  readonly queryType?: number | string | null;
+  readonly wiql?: string | null;
+  readonly columns?: ReadonlyArray<{
+    readonly referenceName?: string | null;
+  } | null> | null;
   readonly sortColumns?: ReadonlyArray<{
-    readonly descending?: boolean;
-    readonly field?: { readonly referenceName?: string };
-  }>;
+    readonly descending?: boolean | null;
+    readonly field?: { readonly referenceName?: string | null } | null;
+  } | null> | null;
   readonly clauses?: unknown;
   readonly sourceClauses?: unknown;
   readonly targetClauses?: unknown;
   readonly linkClauses?: unknown;
   readonly createdDate?: Date | string | null;
   readonly lastModifiedDate?: Date | string | null;
-  readonly children?: readonly QueryItemLike[];
+  readonly children?: ReadonlyArray<QueryItemLike | null> | null;
 }
 
 export interface SavedQueryItem {
@@ -142,6 +144,12 @@ function toIso(value: Date | string | null | undefined): string | undefined {
   return undefined;
 }
 
+function isTypedArray<T>(
+  value: readonly T[] | null | undefined,
+): value is readonly T[] {
+  return Array.isArray(value);
+}
+
 /**
  * Convert an SDK `QueryHierarchyItem` into the stable output shape: numeric
  * enums become names, dates become ISO strings, and unset fields are dropped.
@@ -151,34 +159,38 @@ export function normalizeQueryItem(item: QueryItemLike): SavedQueryItem {
   const lastModifiedDate = toIso(item.lastModifiedDate);
   return {
     isFolder: item.isFolder === true,
-    ...(item.id === undefined ? {} : { id: item.id }),
-    ...(item.name === undefined ? {} : { name: item.name }),
-    ...(item.path === undefined ? {} : { path: item.path }),
-    ...(item.isPublic === undefined ? {} : { isPublic: item.isPublic }),
-    ...(item.isInvalidSyntax === undefined
-      ? {}
-      : { isInvalidSyntax: item.isInvalidSyntax }),
-    ...(item.hasChildren === undefined
-      ? {}
-      : { hasChildren: item.hasChildren }),
-    ...(item.queryType === undefined
-      ? {}
-      : {
+    ...(typeof item.id === 'string' ? { id: item.id } : {}),
+    ...(typeof item.name === 'string' ? { name: item.name } : {}),
+    ...(typeof item.path === 'string' ? { path: item.path } : {}),
+    ...(typeof item.isPublic === 'boolean' ? { isPublic: item.isPublic } : {}),
+    ...(typeof item.isInvalidSyntax === 'boolean'
+      ? { isInvalidSyntax: item.isInvalidSyntax }
+      : {}),
+    ...(typeof item.hasChildren === 'boolean'
+      ? { hasChildren: item.hasChildren }
+      : {}),
+    ...(typeof item.queryType === 'number'
+      ? {
           queryType: QUERY_TYPE_NAMES[item.queryType] ?? String(item.queryType),
-        }),
-    ...(item.wiql === undefined ? {} : { wiql: item.wiql }),
-    ...(item.columns === undefined
-      ? {}
-      : {
+        }
+      : typeof item.queryType === 'string'
+        ? { queryType: item.queryType }
+        : {}),
+    ...(typeof item.wiql === 'string' ? { wiql: item.wiql } : {}),
+    ...(isTypedArray(item.columns)
+      ? {
           columns: item.columns.flatMap((c) =>
-            c.referenceName ? [c.referenceName] : [],
+            typeof c?.referenceName === 'string' && c.referenceName.length > 0
+              ? [c.referenceName]
+              : [],
           ),
-        }),
-    ...(item.sortColumns === undefined
-      ? {}
-      : {
+        }
+      : {}),
+    ...(isTypedArray(item.sortColumns)
+      ? {
           sortColumns: item.sortColumns.flatMap((c) =>
-            c.field?.referenceName
+            typeof c?.field?.referenceName === 'string' &&
+            c.field.referenceName.length > 0
               ? [
                   {
                     field: c.field.referenceName,
@@ -187,22 +199,29 @@ export function normalizeQueryItem(item: QueryItemLike): SavedQueryItem {
                 ]
               : [],
           ),
-        }),
-    ...(item.clauses === undefined ? {} : { clauses: item.clauses }),
-    ...(item.sourceClauses === undefined
-      ? {}
-      : { sourceClauses: item.sourceClauses }),
-    ...(item.targetClauses === undefined
-      ? {}
-      : { targetClauses: item.targetClauses }),
-    ...(item.linkClauses === undefined
-      ? {}
-      : { linkClauses: item.linkClauses }),
+        }
+      : {}),
+    ...(item.clauses !== undefined && item.clauses !== null
+      ? { clauses: item.clauses }
+      : {}),
+    ...(item.sourceClauses !== undefined && item.sourceClauses !== null
+      ? { sourceClauses: item.sourceClauses }
+      : {}),
+    ...(item.targetClauses !== undefined && item.targetClauses !== null
+      ? { targetClauses: item.targetClauses }
+      : {}),
+    ...(item.linkClauses !== undefined && item.linkClauses !== null
+      ? { linkClauses: item.linkClauses }
+      : {}),
     ...(createdDate === undefined ? {} : { createdDate }),
     ...(lastModifiedDate === undefined ? {} : { lastModifiedDate }),
-    ...(item.children === undefined
-      ? {}
-      : { children: item.children.map(normalizeQueryItem) }),
+    ...(isTypedArray(item.children)
+      ? {
+          children: item.children
+            .filter((child): child is QueryItemLike => child !== null)
+            .map(normalizeQueryItem),
+        }
+      : {}),
   };
 }
 

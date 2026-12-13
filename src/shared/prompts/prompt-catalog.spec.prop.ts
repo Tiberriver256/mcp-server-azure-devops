@@ -38,7 +38,7 @@ void describe('prompt-catalog property tests', () => {
         tokenSecretArb,
         fc.string({ minLength: 0, maxLength: 40 }),
         (promptName, project, repo, numId, secret, noise) => {
-          const tainted = `${noise}\u0000\u001b Bearer ${secret} https://user:${secret}@dev.azure.com/org`;
+          const tainted = `${noise}\u0000\u001b Bearer \u0000${secret} ht\u0000tps://user:${secret}@dev.azure.com/org`;
           const argsByPrompt: Record<string, Record<string, string>> = {
             'pr-review': {
               projectId: `${project} ${tainted}`,

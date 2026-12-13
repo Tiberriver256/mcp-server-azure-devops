@@ -8,12 +8,12 @@
  */
 
 export interface WorkItemTypeFieldInput {
-  readonly referenceName?: string;
-  readonly name?: string;
-  readonly alwaysRequired?: boolean;
-  readonly helpText?: string;
+  readonly referenceName?: string | null;
+  readonly name?: string | null;
+  readonly alwaysRequired?: boolean | null;
+  readonly helpText?: string | null;
   readonly defaultValue?: unknown;
-  readonly allowedValues?: readonly string[];
+  readonly allowedValues?: readonly string[] | null;
 }
 
 export interface WorkItemTypeInput {
@@ -556,6 +556,11 @@ export function extractWorkItemTypeMetadata(
       requiredFields.push(refName);
     }
     const helpText = inst?.helpText?.trim();
+    const rawAllowedValues: readonly string[] | null | undefined =
+      inst?.allowedValues;
+    const allowedValues = Array.isArray(rawAllowedValues)
+      ? ([...(rawAllowedValues as readonly string[])] as string[])
+      : undefined;
     fields.push({
       referenceName: refName,
       name: inst?.name?.trim() || refName,
@@ -565,9 +570,7 @@ export function extractWorkItemTypeMetadata(
       ...(inst?.defaultValue !== undefined
         ? { defaultValue: inst.defaultValue }
         : {}),
-      ...(inst?.allowedValues !== undefined
-        ? { allowedValues: [...inst.allowedValues] }
-        : {}),
+      ...(allowedValues !== undefined ? { allowedValues } : {}),
     });
   };
 

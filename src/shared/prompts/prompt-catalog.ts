@@ -58,20 +58,19 @@ interface PromptCatalogEntry extends McpPromptDefinition {
  * prompt argument value while preserving ordinary newlines and tabs.
  */
 export function sanitizePromptValue(raw: string): string {
-  const redacted = redactSecrets(raw);
-  let out = '';
-  for (let i = 0; i < redacted.length; i += 1) {
-    const code = redacted.charCodeAt(i);
+  let cleaned = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
     if (code === 0x09 || code === 0x0a) {
-      out += redacted[i];
+      cleaned += raw[i];
       continue;
     }
     if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
       continue;
     }
-    out += redacted[i];
+    cleaned += raw[i];
   }
-  return out.trim();
+  return redactSecrets(cleaned).trim();
 }
 
 function resolveProjectLabel(

@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import fc from 'fast-check';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import {
   QueryExpand,
   QueryType,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
-import { SavedQueryItemOutputSchema } from './output-schemas.ts';
+import { toOutputJsonSchema } from '../../shared/utils/to-json-schema.ts';
+import {
+  GetSavedQueryOutputSchema,
+  SavedQueryItemOutputSchema,
+} from './output-schemas.ts';
 import {
   SAVED_QUERY_EXPAND_VALUES,
   normalizeQueryItem,
@@ -41,28 +46,30 @@ function oracleNormalize(item: QueryItemLike): Record<string, unknown> {
   const out: Record<string, unknown> = { isFolder: item.isFolder === true };
   const source = item as unknown as Record<string, unknown>;
   for (const key of SCALAR_KEYS) {
-    if (source[key] !== undefined) {
+    if (source[key] !== undefined && source[key] !== null) {
       out[key] = source[key];
     }
   }
-  if (item.queryType !== undefined) {
+  if (typeof item.queryType === 'number') {
     const sdkName = (
       QueryType as unknown as Record<number, string | undefined>
     )[item.queryType];
     out.queryType =
       sdkName === undefined ? `${item.queryType}` : lowerFirst(sdkName);
+  } else if (typeof item.queryType === 'string') {
+    out.queryType = item.queryType;
   }
-  if (item.columns !== undefined) {
+  if (Array.isArray(item.columns)) {
     out.columns = item.columns
-      .map((c) => c.referenceName)
+      .map((c) => c?.referenceName)
       .filter((n): n is string => typeof n === 'string' && n.length > 0);
   }
-  if (item.sortColumns !== undefined) {
+  if (Array.isArray(item.sortColumns)) {
     const sorted: Array<{ field: string; descending: boolean }> = [];
     for (const c of item.sortColumns) {
-      const field = c.field?.referenceName;
+      const field = c?.field?.referenceName;
       if (typeof field === 'string' && field.length > 0) {
-        sorted.push({ field, descending: c.descending === true });
+        sorted.push({ field, descending: c?.descending === true });
       }
     }
     out.sortColumns = sorted;
@@ -79,8 +86,10 @@ function oracleNormalize(item: QueryItemLike): Record<string, unknown> {
       out[key] = new Date(value.getTime()).toISOString();
     }
   }
-  if (item.children !== undefined) {
-    out.children = item.children.map(oracleNormalize);
+  if (Array.isArray(item.children)) {
+    out.children = item.children
+      .filter((child): child is QueryItemLike => child !== null)
+      .map(oracleNormalize);
   }
   return out;
 }
@@ -191,6 +200,40 @@ void describe('saved-query-core differential tests', () => {
         );
       }),
       { numRuns: NUM_RUNS },
+    );
+  });
+
+  void it('validates normalized query items with null API fields under AJV GetSavedQueryOutputSchema', () => {
+    const validator = new AjvJsonSchemaValidator().getValidator(
+      toOutputJsonSchema(GetSavedQueryOutputSchema),
+    );
+    const normalized = normalizeQueryItem({
+      id: 'q-null-fields',
+      name: 'Nullable Query',
+      path: null,
+      isFolder: false,
+      isPublic: null,
+      isInvalidSyntax: null,
+      hasChildren: null,
+      queryType: null,
+      wiql: null,
+      columns: null,
+      sortColumns: null,
+      clauses: null,
+      sourceClauses: null,
+      targetClauses: null,
+      linkClauses: null,
+      children: null,
+    });
+    const result = validator({
+      mode: 'query',
+      count: 1,
+      query: normalized,
+    });
+    assert.strictEqual(
+      result.valid,
+      true,
+      result.valid ? undefined : result.errorMessage,
     );
   });
 });

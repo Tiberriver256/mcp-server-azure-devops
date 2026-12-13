@@ -96,7 +96,7 @@ export async function getIterationWorkItems(
     if (hydratedWorkItems !== undefined) {
       result.workItems = hydratedWorkItems;
     }
-    if (iterationWorkItems.url !== undefined) {
+    if (typeof iterationWorkItems.url === 'string') {
       result.url = iterationWorkItems.url;
     }
 

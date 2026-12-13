@@ -44,6 +44,7 @@ export interface WorkItemFieldDefinitionInput {
   readonly referenceName?: string;
   readonly name?: string;
   readonly type?: number | string;
+  readonly isIdentity?: boolean;
   readonly description?: string;
 }
 
@@ -425,9 +426,11 @@ export function buildProjectWorkItemFieldCatalog(
       rawHelpText,
       acc.isCore,
     );
-    const mappedType =
-      mapAzureDevOpsFieldType(def?.type) ??
-      CORE_FALLBACK_TYPES_LOWER.get(lower);
+    const mappedType: DynamicJsonSchemaType | undefined =
+      def?.isIdentity === true
+        ? ['object', 'string', 'null']
+        : (mapAzureDevOpsFieldType(def?.type) ??
+          CORE_FALLBACK_TYPES_LOWER.get(lower));
     const examples =
       acc.examples.size > 0
         ? [...acc.examples].sort(compareAsciiLower)

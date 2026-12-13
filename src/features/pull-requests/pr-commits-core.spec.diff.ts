@@ -85,4 +85,45 @@ void describe('pr-commits-core differential & AJV outputSchema tests', () => {
     );
     assert.strictEqual(actual.pullRequestCount, oracleIds.length);
   });
+
+  void it('omits null PR title and skips null commit buckets while passing AJV validation', () => {
+    const validator = new AjvJsonSchemaValidator().getValidator(
+      toOutputJsonSchema(ListPrsByCommitsOutputSchema),
+    );
+
+    const normalized = normalizePullRequestsByCommitsResult(
+      {
+        results: [
+          {
+            abcd: null,
+            a1b2c3d4: [
+              null,
+              {
+                pullRequestId: 77,
+                title: null,
+                status: 1,
+                isDraft: false,
+              },
+            ],
+          } as unknown as Record<string, never>,
+        ],
+      },
+      {
+        projectId: 'ProjectA',
+        repositoryId: 'service',
+        queryType: 'commit',
+        commits: ['abcd', 'a1b2c3d4'],
+      },
+    );
+
+    assert.deepStrictEqual(normalized.resultsByCommit.abcd, []);
+    assert.strictEqual(normalized.pullRequests.length, 1);
+    assert.strictEqual('title' in normalized.pullRequests[0], false);
+    const validation = validator(normalized);
+    assert.strictEqual(
+      validation.valid,
+      true,
+      validation.valid ? undefined : validation.errorMessage,
+    );
+  });
 });
