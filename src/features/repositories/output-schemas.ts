@@ -6,23 +6,23 @@ import { z } from 'zod';
  */
 
 export const GitRepositoryOutputSchema = z.looseObject({
-  id: z.string().optional(),
-  name: z.string().optional(),
-  url: z.string().optional(),
-  project: z.record(z.string(), z.unknown()).optional(),
-  defaultBranch: z.string().optional(),
-  remoteUrl: z.string().optional(),
-  webUrl: z.string().optional(),
-  size: z.number().optional(),
-  isDisabled: z.boolean().optional(),
+  id: z.string().nullable().optional(),
+  name: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  project: z.record(z.string(), z.unknown()).nullable().optional(),
+  defaultBranch: z.string().nullable().optional(),
+  remoteUrl: z.string().nullable().optional(),
+  webUrl: z.string().nullable().optional(),
+  size: z.number().nullable().optional(),
+  isDisabled: z.boolean().nullable().optional(),
 });
 
 export const GetRepositoryOutputSchema = GitRepositoryOutputSchema;
 
 export const GetRepositoryDetailsOutputSchema = z.looseObject({
-  repository: GitRepositoryOutputSchema.optional(),
-  statistics: z.record(z.string(), z.unknown()).optional(),
-  refs: z.record(z.string(), z.unknown()).optional(),
+  repository: GitRepositoryOutputSchema.nullable().optional(),
+  statistics: z.record(z.string(), z.unknown()).nullable().optional(),
+  refs: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const ListRepositoriesOutputSchema = z.object({

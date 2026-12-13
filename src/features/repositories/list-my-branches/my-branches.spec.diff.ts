@@ -149,4 +149,70 @@ void describe('my-branches differential tests and AJV outputSchema validation', 
       );
     }
   });
+
+  void it('validates list_my_branches via AJV when Azure DevOps emits null GitRef and GitBranchStats fields', async () => {
+    const tool = repositoriesFeature.tools.find(
+      (t) => t.name === 'list_my_branches',
+    );
+    assert.ok(tool !== undefined);
+    const def = tool.toDefinition();
+    assert.ok(def.outputSchema !== undefined);
+
+    const ajv = new AjvJsonSchemaValidator();
+    const validate = ajv.getValidator(def.outputSchema);
+
+    const mockGitApi = {
+      getRefs: mock.fn(() =>
+        Promise.resolve([
+          {
+            name: 'refs/heads/feat/null-guard',
+            objectId: null,
+            creator: null,
+            isLocked: false,
+            isLockedBy: null,
+            statuses: null,
+          },
+        ]),
+      ),
+      getBranches: mock.fn(() =>
+        Promise.resolve([
+          {
+            name: 'feat/null-guard',
+            aheadCount: null,
+            behindCount: null,
+            isBaseVersion: null,
+            commit: null,
+          },
+        ]),
+      ),
+      getRepositories: mock.fn(() =>
+        Promise.resolve([{ id: 'repo-1', name: 'mcp-server' }]),
+      ),
+    };
+    const mockWebApi = {
+      getGitApi: mock.fn(() => Promise.resolve(mockGitApi)),
+    } as unknown as WebApi;
+
+    const ctx = createAzureDevOpsSession(
+      {
+        organizationUrl: 'https://dev.azure.com/org',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'test-pat',
+        defaultProject: 'Demo',
+      },
+      { webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)) },
+    );
+
+    const result = await tool.execute(ctx, {
+      repositoryId: 'mcp-server',
+      includeStats: true,
+    });
+    assert.ok(result.structuredContent !== undefined);
+    const checked = validate(result.structuredContent);
+    assert.strictEqual(
+      checked.valid,
+      true,
+      `AJV failed on nullable GitRef/GitBranchStats: ${checked.errorMessage ?? ''}`,
+    );
+  });
 });

@@ -6,18 +6,18 @@ import { z } from 'zod';
  */
 
 export const WorkItemRelationOutputSchema = z.looseObject({
-  rel: z.string().optional(),
-  url: z.string().optional(),
-  attributes: z.record(z.string(), z.unknown()).optional(),
+  rel: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  attributes: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const WorkItemOutputSchema = z.looseObject({
-  id: z.number().optional(),
-  rev: z.number().optional(),
-  url: z.string().optional(),
-  fields: z.record(z.string(), z.unknown()).optional(),
+  id: z.number().nullable().optional(),
+  rev: z.number().nullable().optional(),
+  url: z.string().nullable().optional(),
+  fields: z.record(z.string(), z.unknown()).nullable().optional(),
   relations: z.array(WorkItemRelationOutputSchema).nullable().optional(),
-  _links: z.record(z.string(), z.unknown()).optional(),
+  _links: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const GetWorkItemOutputSchema = WorkItemOutputSchema.extend({
@@ -79,50 +79,50 @@ export const GetWorkItemTypeOutputSchema = z.object({
 });
 
 export const IdentityRefOutputSchema = z.looseObject({
-  id: z.string().optional(),
-  displayName: z.string().optional(),
-  uniqueName: z.string().optional(),
-  url: z.string().optional(),
-  imageUrl: z.string().optional(),
+  id: z.string().nullable().optional(),
+  displayName: z.string().nullable().optional(),
+  uniqueName: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  imageUrl: z.string().nullable().optional(),
 });
 
 export const WorkItemCommentOutputSchema = z.looseObject({
-  id: z.number().optional(),
-  workItemId: z.number().optional(),
-  version: z.number().optional(),
-  text: z.string().optional(),
-  renderedText: z.string().optional(),
-  format: z.union([z.number(), z.string()]).optional(),
-  createdBy: IdentityRefOutputSchema.optional(),
-  createdDate: z.string().optional(),
-  modifiedBy: IdentityRefOutputSchema.optional(),
-  modifiedDate: z.string().optional(),
-  isDeleted: z.boolean().optional(),
-  url: z.string().optional(),
+  id: z.number().nullable().optional(),
+  workItemId: z.number().nullable().optional(),
+  version: z.number().nullable().optional(),
+  text: z.string().nullable().optional(),
+  renderedText: z.string().nullable().optional(),
+  format: z.union([z.number(), z.string()]).nullable().optional(),
+  createdBy: IdentityRefOutputSchema.nullable().optional(),
+  createdDate: z.string().nullable().optional(),
+  modifiedBy: IdentityRefOutputSchema.nullable().optional(),
+  modifiedDate: z.string().nullable().optional(),
+  isDeleted: z.boolean().nullable().optional(),
+  url: z.string().nullable().optional(),
 });
 
 export const GetWorkItemCommentsOutputSchema = z.looseObject({
-  totalCount: z.number().optional(),
-  count: z.number().optional(),
-  comments: z.array(WorkItemCommentOutputSchema).optional(),
+  totalCount: z.number().nullable().optional(),
+  count: z.number().nullable().optional(),
+  comments: z.array(WorkItemCommentOutputSchema).nullable().optional(),
   continuationToken: z.string().nullable().optional(),
   nextPage: z.string().nullable().optional(),
-  url: z.string().optional(),
+  url: z.string().nullable().optional(),
 });
 
 export const AddWorkItemCommentOutputSchema = z.looseObject({
-  id: z.number().optional(),
-  workItemId: z.number().optional(),
-  version: z.number().optional(),
-  text: z.string().optional(),
-  renderedText: z.string().optional(),
-  format: z.union([z.number(), z.string()]).optional(),
-  createdBy: IdentityRefOutputSchema.optional(),
-  createdDate: z.string().optional(),
-  modifiedBy: IdentityRefOutputSchema.optional(),
-  modifiedDate: z.string().optional(),
-  isDeleted: z.boolean().optional(),
-  url: z.string().optional(),
+  id: z.number().nullable().optional(),
+  workItemId: z.number().nullable().optional(),
+  version: z.number().nullable().optional(),
+  text: z.string().nullable().optional(),
+  renderedText: z.string().nullable().optional(),
+  format: z.union([z.number(), z.string()]).nullable().optional(),
+  createdBy: IdentityRefOutputSchema.nullable().optional(),
+  createdDate: z.string().nullable().optional(),
+  modifiedBy: IdentityRefOutputSchema.nullable().optional(),
+  modifiedDate: z.string().nullable().optional(),
+  isDeleted: z.boolean().nullable().optional(),
+  url: z.string().nullable().optional(),
   fallback: z.boolean().optional(),
   fallbackMethod: z.literal('System.History').optional(),
 });

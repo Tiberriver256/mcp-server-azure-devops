@@ -13,6 +13,7 @@ import {
   AzureDevOpsValidationError,
 } from '../../../shared/errors/index.ts';
 import { ListBranchesSchema } from '../schemas.ts';
+import { enrichBranchesWithStats, mapBranchRefs } from './branch-query.ts';
 import {
   isLegacyRefsApiVersion,
   listBranches,
@@ -387,5 +388,104 @@ void describe('listBranches unit', () => {
       }).success,
       false,
     );
+  });
+
+  void it('omits null and non-object GitRef and GitBranchStats fields in branch-query normalization', () => {
+    const refsWithNulls = [
+      {
+        name: 'refs/heads/feat/null-fields',
+        objectId: null,
+        creator: null,
+        isLocked: false,
+        isLockedBy: null,
+        statuses: null,
+      },
+      {
+        name: 'refs/heads/feat/array-objects',
+        objectId: 'abc1234',
+        creator: [],
+        isLocked: true,
+        isLockedBy: [],
+        statuses: [],
+      },
+      {
+        name: 'refs/heads/feat/locked',
+        objectId: 'def5678',
+        creator: { id: 'alice-id', displayName: 'Alice' },
+        isLocked: true,
+        isLockedBy: { id: 'bob-id', displayName: 'Bob' },
+        statuses: [{ id: 1, description: 'ok' }],
+      },
+    ] as unknown as GitRef[];
+
+    const normalized = mapBranchRefs(refsWithNulls);
+    assert.deepStrictEqual(normalized, [
+      {
+        name: 'feat/null-fields',
+        refName: 'refs/heads/feat/null-fields',
+        isLocked: false,
+      },
+      {
+        name: 'feat/array-objects',
+        refName: 'refs/heads/feat/array-objects',
+        objectId: 'abc1234',
+        isLocked: true,
+        statuses: [],
+      },
+      {
+        name: 'feat/locked',
+        refName: 'refs/heads/feat/locked',
+        objectId: 'def5678',
+        creator: { id: 'alice-id', displayName: 'Alice' },
+        isLocked: true,
+        isLockedBy: { id: 'bob-id', displayName: 'Bob' },
+        statuses: [{ id: 1, description: 'ok' }],
+      },
+    ]);
+
+    const statsWithNulls = [
+      {
+        name: 'feat/null-fields',
+        aheadCount: null,
+        behindCount: null,
+        isBaseVersion: null,
+        commit: null,
+      },
+      {
+        name: 'feat/array-objects',
+        aheadCount: 2,
+        behindCount: 1,
+        isBaseVersion: false,
+        commit: [],
+      },
+    ] as unknown as GitBranchStats[];
+
+    const enriched = enrichBranchesWithStats(normalized, statsWithNulls);
+    assert.deepStrictEqual(enriched, [
+      {
+        name: 'feat/null-fields',
+        refName: 'refs/heads/feat/null-fields',
+        isLocked: false,
+      },
+      {
+        name: 'feat/array-objects',
+        refName: 'refs/heads/feat/array-objects',
+        objectId: 'abc1234',
+        isLocked: true,
+        statuses: [],
+        aheadCount: 2,
+        behindCount: 1,
+        isBaseVersion: false,
+      },
+      {
+        name: 'feat/locked',
+        refName: 'refs/heads/feat/locked',
+        objectId: 'def5678',
+        creator: { id: 'alice-id', displayName: 'Alice' },
+        isLocked: true,
+        isLockedBy: { id: 'bob-id', displayName: 'Bob' },
+        statuses: [{ id: 1, description: 'ok' }],
+      },
+    ]);
   });
 });
