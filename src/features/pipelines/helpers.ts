@@ -1,5 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { Build } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
+import { normalizeOptionalGitFullRef } from '../../shared/domain/ado-identifiers.ts';
 import { isSameOrigin as isSameHttpOrigin } from '../../shared/http/http-primitives.ts';
 import { DEFAULT_API_VERSION } from '../../shared/session/azure-devops-session.ts';
 
@@ -31,19 +32,7 @@ export function coercePipelineId(id: unknown): number | undefined {
  * already starts with `refs/`. Returns undefined for empty/whitespace inputs.
  */
 export function normalizeBranch(branch?: string): string | undefined {
-  if (!branch) {
-    return undefined;
-  }
-
-  const trimmed = branch.trim();
-  if (trimmed.length === 0) {
-    return undefined;
-  }
-  if (trimmed.startsWith('refs/')) {
-    return trimmed;
-  }
-
-  return `refs/heads/${trimmed}`;
+  return normalizeOptionalGitFullRef(branch);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalGitFullRefSchema } from '../../../shared/schemas/ado-primitives.ts';
 import {
   pipelineNameField,
   refinePipelineReference,
@@ -30,12 +31,9 @@ export const ListPipelineRunsSchema = z
       .string()
       .optional()
       .describe('Continuation token for pagination'),
-    branch: z
-      .string()
-      .optional()
-      .describe(
-        'Branch to filter by (for example, "main" or "refs/heads/main")',
-      ),
+    branch: optionalGitFullRefSchema().describe(
+      'Branch to filter by (for example, "main" or "refs/heads/main")',
+    ),
     state: z
       .enum([
         'unknown',

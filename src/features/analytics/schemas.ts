@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalGitFullRefSchema } from '../../shared/schemas/ado-primitives.ts';
 import {
   ANALYTICS_METRIC_PRESETS,
   ANALYTICS_SCOPES,
@@ -208,13 +209,9 @@ export const GetAnalyticsMetricsSchema = z.object({
     .describe(
       'Optional pipeline name filter (applicable to pipeline_* and test_* presets).',
     ),
-  branchName: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      'Optional branch name filter, such as "refs/heads/main" (applicable to pipeline_* and test_* presets).',
-    ),
+  branchName: optionalGitFullRefSchema().describe(
+    'Optional branch name filter, such as "refs/heads/main" (applicable to pipeline_* and test_* presets).',
+  ),
   workflow: z
     .enum(['Build', 'Release'])
     .optional()

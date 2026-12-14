@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import {
+  gitFullRefSchema,
+  optionalGitFullRefSchema,
+  optionalGitRepoPathSchema,
+} from '../../shared/schemas/ado-primitives.ts';
 
 const defaultProjectDesc =
   'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)';
@@ -17,14 +22,12 @@ export const CreatePullRequestSchema = z.object({
     .string()
     .optional()
     .describe('The description of the pull request (markdown is supported)'),
-  sourceRefName: z
-    .string()
-    .describe(
-      'The source branch name (for example, refs/heads/feature-branch)',
-    ),
-  targetRefName: z
-    .string()
-    .describe('The target branch name (for example, refs/heads/main)'),
+  sourceRefName: gitFullRefSchema().describe(
+    'The source branch name (for example, refs/heads/feature-branch)',
+  ),
+  targetRefName: gitFullRefSchema().describe(
+    'The target branch name (for example, refs/heads/main)',
+  ),
   reviewers: z
     .array(z.string())
     .optional()
@@ -77,14 +80,12 @@ export const ListPullRequestsSchema = z.object({
     .string()
     .optional()
     .describe('Filter by reviewer ID (must be a UUID string)'),
-  sourceRefName: z
-    .string()
-    .optional()
-    .describe('Filter by source branch ref name (format: refs/heads/<branch>)'),
-  targetRefName: z
-    .string()
-    .optional()
-    .describe('Filter by target branch ref name (format: refs/heads/<branch>)'),
+  sourceRefName: optionalGitFullRefSchema().describe(
+    'Filter by source branch ref name (format: refs/heads/<branch>)',
+  ),
+  targetRefName: optionalGitFullRefSchema().describe(
+    'Filter by target branch ref name (format: refs/heads/<branch>)',
+  ),
   top: z
     .number()
     .default(10)
@@ -224,10 +225,9 @@ export const AddPullRequestCommentSchema = z
       .describe(
         'ID of the parent comment when replying to an existing comment',
       ),
-    filePath: z
-      .string()
-      .optional()
-      .describe('The path of the file to comment on (for new thread on file)'),
+    filePath: optionalGitRepoPathSchema().describe(
+      'The path of the file to comment on (for new thread on file)',
+    ),
     lineNumber: z
       .number()
       .int()

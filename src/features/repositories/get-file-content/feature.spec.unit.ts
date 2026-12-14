@@ -255,4 +255,54 @@ void describe('getFileContent', () => {
       JSON.stringify(mockDirectoryItems, null, 2),
     );
   });
+
+  void it('normalizes backslashes, duplicate slashes, and refs/heads/ branch version descriptors', async () => {
+    const result = await getFileContent(
+      mockConnection,
+      mockProjectId,
+      mockRepositoryId,
+      'path\\to\\\\file.txt',
+      {
+        versionType: GitVersionType.Branch,
+        version: '  refs/heads/test-branch  ',
+      },
+    );
+
+    assert.strictEqual(
+      mockGetItems.mock.calls[0]?.arguments[2],
+      '/path/to/file.txt',
+    );
+    assert.deepStrictEqual(mockGetItems.mock.calls[0]?.arguments[8], {
+      version: 'test-branch',
+      versionType: GitVersionType.Branch,
+      versionOptions: undefined,
+    });
+    assert.strictEqual(
+      mockGetItemContent.mock.calls[0]?.arguments[1],
+      '/path/to/file.txt',
+    );
+    assert.deepStrictEqual(result, {
+      content: mockFileContent,
+      isDirectory: false,
+    });
+  });
+
+  void it('preserves directory listing hint for backslash-terminated paths', async () => {
+    const mockDirectoryItems = [
+      { path: '/src/index.ts', gitObjectType: 'blob', isFolder: false },
+    ];
+    mockGetItems.mock.mockImplementation(() =>
+      Promise.resolve(mockDirectoryItems),
+    );
+
+    const result = await getFileContent(
+      mockConnection,
+      mockProjectId,
+      mockRepositoryId,
+      'src\\',
+    );
+
+    assert.strictEqual(mockGetItems.mock.calls[0]?.arguments[2], '/src');
+    assert.strictEqual(result.isDirectory, true);
+  });
 });
