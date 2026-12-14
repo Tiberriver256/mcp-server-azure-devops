@@ -10,6 +10,7 @@ import {
   GitVersionType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import type { IGitApi } from 'azure-devops-node-api/GitApi.js';
+import { normalizeGitRepoPath } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import type {
   AddPullRequestCommentOptions,
@@ -171,7 +172,8 @@ export async function addPullRequestComment(
 
       // Add file context if specified (file comment)
       if (options.filePath) {
-        thread.threadContext = { filePath: options.filePath };
+        const normalizedFilePath = normalizeGitRepoPath(options.filePath);
+        thread.threadContext = { filePath: normalizedFilePath };
 
         // Only add line information if provided
         if (options.lineNumber) {
@@ -181,7 +183,7 @@ export async function addPullRequestComment(
             resolvedRepositoryId,
             pullRequestId,
             project,
-            options.filePath,
+            normalizedFilePath,
             endLineNumber,
             pullRequest,
           );

@@ -1,5 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { GitRefUpdate } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import type { CreateBranchOptions } from '../types.ts';
 
@@ -12,20 +13,20 @@ export async function createBranch(
 ): Promise<void> {
   try {
     const gitApi = await connection.getGitApi();
+    const sourceBranch = normalizeGitBranchName(options.sourceBranch);
+    const newBranch = normalizeGitBranchName(options.newBranch);
     const source = await gitApi.getBranch(
       options.repositoryId,
-      options.sourceBranch,
+      sourceBranch,
       options.projectId,
     );
     const commitId = source?.commit?.commitId;
     if (!commitId) {
-      throw new AzureDevOpsError(
-        `Source branch '${options.sourceBranch}' not found`,
-      );
+      throw new AzureDevOpsError(`Source branch '${sourceBranch}' not found`);
     }
 
     const refUpdate: GitRefUpdate = {
-      name: `refs/heads/${options.newBranch}`,
+      name: `refs/heads/${newBranch}`,
       oldObjectId: '0000000000000000000000000000000000000000',
       newObjectId: commitId,
     };

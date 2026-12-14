@@ -15,6 +15,7 @@ import {
   resolveVersionFromCatalog,
 } from './api-version.ts';
 import type { ApiResourceLocationLike } from './api-version.ts';
+import { normalizeWikiPagePath } from './domain/ado-identifiers.ts';
 import {
   buildCreateWikiRequest,
   buildGetProjectRequest,
@@ -884,7 +885,7 @@ void describe('shared pure api-version and request builders Hegel invariants', (
           `${baseUrl}/${encodedProject}/_apis/wiki/wikis/${encodedWikiId}/pages`,
         );
         assert.strictEqual(getPageReq.query['api-version'], apiVersion);
-        assert.strictEqual(getPageReq.query.path, `/${page}`);
+        assert.strictEqual(getPageReq.query.path, normalizeWikiPagePath(page));
 
         // 4. buildUpdateWikiPageRequest
         const updatePageReq = buildUpdateWikiPageRequest({

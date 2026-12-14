@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalGitFullRefSchema } from '../../../shared/schemas/ado-primitives.ts';
 import {
   pipelineNameField,
   refinePipelineReference,
@@ -27,12 +28,9 @@ export const TriggerPipelineSchema = z
       ),
     pipelineName: pipelineNameField,
     // The branch to run the pipeline on
-    branch: z
-      .string()
-      .optional()
-      .describe(
-        'The branch to run the pipeline on (for example, "main" or "feature/my-branch"). Defaults to the repository default branch when omitted.',
-      ),
+    branch: optionalGitFullRefSchema().describe(
+      'The branch to run the pipeline on (for example, "main" or "feature/my-branch"). Defaults to the repository default branch when omitted.',
+    ),
     // Variables to pass to the pipeline run
     variables: z
       .record(

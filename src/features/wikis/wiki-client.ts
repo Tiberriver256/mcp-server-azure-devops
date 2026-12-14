@@ -1,3 +1,4 @@
+import { normalizeWikiPagePath } from '../../shared/domain/ado-identifiers.ts';
 import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
@@ -106,9 +107,7 @@ export function buildGetWikiPageRequest(params: {
   readonly pagePath: string;
   readonly apiVersion: string;
 }) {
-  const normalizedPath = params.pagePath.startsWith('/')
-    ? params.pagePath
-    : `/${params.pagePath}`;
+  const normalizedPath = normalizeWikiPagePath(params.pagePath);
   return {
     method: 'GET' as const,
     url: `${params.baseUrl}/${encodeURIComponent(params.project)}/_apis/wiki/wikis/${encodeURIComponent(params.wikiId)}/pages`,
@@ -132,9 +131,7 @@ export function buildUpdateWikiPageRequest(params: {
   readonly currentETag?: string;
   readonly options?: PageUpdateOptions;
 }) {
-  const normalizedPath = params.pagePath.startsWith('/')
-    ? params.pagePath
-    : `/${params.pagePath}`;
+  const normalizedPath = normalizeWikiPagePath(params.pagePath);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -261,7 +258,7 @@ export class WikiClient {
     pagePath: string,
   ): Promise<{ content: string; eTag?: string; rawETag?: string }> {
     const project = this.session.resolveProjectId(projectId);
-    const normalizedPath = pagePath.startsWith('/') ? pagePath : `/${pagePath}`;
+    const normalizedPath = normalizeWikiPagePath(pagePath);
     const apiVersion = await negotiateWikiApiVersion(
       this.session,
       this.baseUrl,
@@ -312,7 +309,7 @@ export class WikiClient {
     options?: PageUpdateOptions,
   ): Promise<Record<string, unknown>> {
     const project = this.session.resolveProjectId(projectId);
-    const normalizedPath = pagePath.startsWith('/') ? pagePath : `/${pagePath}`;
+    const normalizedPath = normalizeWikiPagePath(pagePath);
 
     // Fetch current ETag when page already exists unless caller supplied an expected ETag; 404 means new page
     let currentETag: string | undefined = options?.eTag;

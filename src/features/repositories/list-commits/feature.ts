@@ -1,5 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import { buildGitChangesDiffs } from '../../../shared/utils/git-diff.ts';
 import type {
@@ -18,11 +19,12 @@ export async function listCommits(
 ): Promise<ListCommitsResponse> {
   try {
     const gitApi = await connection.getGitApi();
+    const branchName = normalizeGitBranchName(options.branchName);
     const commits = await gitApi.getCommits(
       options.repositoryId,
       {
         itemVersion: {
-          version: options.branchName,
+          version: branchName,
           versionType: GitVersionType.Branch,
         },
         $top: options.top ?? 10,

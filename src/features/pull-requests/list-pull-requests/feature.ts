@@ -1,4 +1,5 @@
 import type { WebApi } from 'azure-devops-node-api';
+import { normalizeOptionalGitFullRef } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import type { ListPullRequestsOptions, PullRequest } from '../types.ts';
 import type { GitPullRequestSearchCriteria } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
@@ -58,12 +59,14 @@ export async function listPullRequests(
       searchCriteria.reviewerId = options.reviewerId;
     }
 
-    if (options.sourceRefName) {
-      searchCriteria.sourceRefName = options.sourceRefName;
+    const sourceRefName = normalizeOptionalGitFullRef(options.sourceRefName);
+    if (sourceRefName) {
+      searchCriteria.sourceRefName = sourceRefName;
     }
 
-    if (options.targetRefName) {
-      searchCriteria.targetRefName = options.targetRefName;
+    const targetRefName = normalizeOptionalGitFullRef(options.targetRefName);
+    if (targetRefName) {
+      searchCriteria.targetRefName = targetRefName;
     }
 
     // Set default values for pagination

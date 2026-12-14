@@ -1,4 +1,5 @@
 import type { WebApi } from 'azure-devops-node-api';
+import { normalizeGitFullRef } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
@@ -83,8 +84,8 @@ export async function createPullRequest(
     const pullRequest: PullRequest = {
       title: options.title,
       description: options.description,
-      sourceRefName: options.sourceRefName,
-      targetRefName: options.targetRefName,
+      sourceRefName: normalizeGitFullRef(options.sourceRefName),
+      targetRefName: normalizeGitFullRef(options.targetRefName),
       isDraft: options.isDraft || false,
       workItemRefs: options.workItemRefs?.map((id) => ({
         id: id.toString(),

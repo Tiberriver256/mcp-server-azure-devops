@@ -1,4 +1,5 @@
 import type { Build } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
+import { normalizeOptionalGitFullRef } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/azure-devops-errors.ts';
 
 export const MY_PIPELINE_RUN_STATUSES = [
@@ -192,11 +193,7 @@ export function resolveRequestedForFilter(identity: {
 export function normalizePipelineBranchFilter(
   branch?: string,
 ): string | undefined {
-  const trimmed = asNonEmptyString(branch);
-  if (!trimmed) {
-    return undefined;
-  }
-  return trimmed.startsWith('refs/') ? trimmed : `refs/heads/${trimmed}`;
+  return normalizeOptionalGitFullRef(branch);
 }
 
 /**

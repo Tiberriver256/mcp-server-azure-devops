@@ -1,4 +1,5 @@
 import type { BuildDefinition } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
+import { normalizeAdoFolderPath } from '../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 
 export const PIPELINE_REPOSITORY_TYPES = [
@@ -88,7 +89,7 @@ export function normalizePipelineFolder(raw?: string): string {
     }
   }
 
-  return `\\${rawSegments.join('\\')}`;
+  return normalizeAdoFolderPath(trimmed);
 }
 
 /**

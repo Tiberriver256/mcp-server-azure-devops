@@ -2,6 +2,10 @@ import type {
   GitBranchStats,
   GitRef,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import {
+  normalizeGitBranchName,
+  normalizeGitBranchPrefix,
+} from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/azure-devops-errors.ts';
 import type { BranchInfo, ListBranchesOptions } from '../types.ts';
 
@@ -18,13 +22,7 @@ export interface ListBranchesQueryPlan {
  * without ever producing double `heads/heads/` or `heads/refs/heads/` prefixes.
  */
 export function normalizeBranchFilter(filter?: string): string {
-  const trimmed = filter?.trim() ?? '';
-  if (!trimmed) {
-    return 'heads/';
-  }
-  const withoutRefs = trimmed.replace(/^refs\//i, '');
-  const withoutHeads = withoutRefs.replace(/^heads\//i, '');
-  return `heads/${withoutHeads}`;
+  return normalizeGitBranchPrefix(filter);
 }
 
 /**
@@ -145,7 +143,7 @@ function isHeadRef(ref: GitRef): ref is GitRef & { name: string } {
 
 function normalizeBranchRef(ref: GitRef & { name: string }): BranchInfo {
   const refName = ref.name;
-  const name = refName.replace(REFS_HEADS_PREFIX, '');
+  const name = normalizeGitBranchName(refName);
   return {
     name,
     refName,
@@ -172,7 +170,7 @@ export function enrichBranchesWithStats(
   const statsByName = new Map<string, GitBranchStats>();
   for (const stat of statsList) {
     if (stat?.name) {
-      const cleanName = stat.name.replace(REFS_HEADS_PREFIX, '');
+      const cleanName = normalizeGitBranchName(stat.name);
       statsByName.set(cleanName, stat);
     }
   }

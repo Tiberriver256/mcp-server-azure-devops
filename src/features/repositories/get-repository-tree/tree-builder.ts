@@ -1,4 +1,8 @@
 import type { GitItem } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import {
+  normalizeGitBranchName,
+  normalizeGitRepoPath,
+} from '../../../shared/domain/ado-identifiers.ts';
 import type { RepositoryTreeItem, RepositoryTreeResponse } from '../types.ts';
 
 const GIT_OBJECT_TYPE_BAD = 0;
@@ -16,22 +20,14 @@ export interface BuildRepositoryTreeParams {
  * trailing slash unless the path is root `/`.
  */
 export function normalizeScopePath(path?: string): string {
-  const collapsed = (path ?? '')
-    .trim()
-    .replaceAll('\\', '/')
-    .replace(/\/+/g, '/');
-  const stripped = collapsed.replace(/\/+$/, '');
-  if (stripped === '') {
-    return '/';
-  }
-  return stripped.startsWith('/') ? stripped : `/${stripped}`;
+  return normalizeGitRepoPath(path);
 }
 
 /**
  * Strip a leading `refs/heads/` prefix from a Git branch ref name.
  */
 export function stripBranchRefPrefix(refName: string): string {
-  return refName.replace(/^refs\/heads\//, '');
+  return normalizeGitBranchName(refName);
 }
 
 /**

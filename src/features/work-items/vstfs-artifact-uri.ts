@@ -1,3 +1,4 @@
+import { normalizeGitBranchName } from '../../shared/domain/ado-identifiers.ts';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
@@ -9,7 +10,6 @@ export const MAX_ARTIFACT_URIS = 100;
 const GUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COMMIT_ID_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
-const BRANCH_REF_PREFIX = 'refs/heads/';
 
 export type GitArtifactDescriptor =
   | {
@@ -135,10 +135,7 @@ export function buildCommitArtifactUri(
  * produce the same artifact URI.
  */
 export function normalizeBranchName(branchName: string): string {
-  const trimmed = branchName.trim();
-  const bare = trimmed.startsWith(BRANCH_REF_PREFIX)
-    ? trimmed.slice(BRANCH_REF_PREFIX.length)
-    : trimmed;
+  const bare = normalizeGitBranchName(branchName);
   if (bare.length === 0) {
     throw new AzureDevOpsValidationError('branchName must not be empty');
   }

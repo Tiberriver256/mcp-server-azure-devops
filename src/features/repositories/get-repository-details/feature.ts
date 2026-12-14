@@ -1,5 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
@@ -47,10 +48,13 @@ export async function getRepositoryDetails(
 
       // If a specific branch name is provided, create a version descriptor for it
       if (options.branchName) {
-        baseVersionDescriptor = {
-          version: options.branchName,
-          versionType: GitVersionType.Branch,
-        };
+        const normalizedBranch = normalizeGitBranchName(options.branchName);
+        if (normalizedBranch) {
+          baseVersionDescriptor = {
+            version: normalizedBranch,
+            versionType: GitVersionType.Branch,
+          };
+        }
       }
 
       const branchStats = await gitApi.getBranches(

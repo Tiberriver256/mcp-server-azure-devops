@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import {
+  optionalGitRepoPathSchema,
+  optionalWikiPagePathSchema,
+  wikiPagePathSchema,
+} from '../../shared/schemas/ado-primitives.ts';
 
 /**
  * Wiki types for creating wiki
@@ -42,7 +47,9 @@ export const GetWikiPageSchema = z.object({
   organizationId: orgIdField,
   projectId: projectIdField,
   wikiId: z.string().describe('The ID or name of the wiki'),
-  pagePath: z.string().describe('The path of the page within the wiki'),
+  pagePath: wikiPagePathSchema().describe(
+    'The path of the page within the wiki',
+  ),
 });
 
 export const CreateWikiSchema = z
@@ -62,9 +69,7 @@ export const CreateWikiSchema = z
       .describe(
         'Git repository GUID to associate with the wiki (required when type is codeWiki)',
       ),
-    mappedPath: z
-      .string()
-      .optional()
+    mappedPath: optionalGitRepoPathSchema()
       .nullable()
       .default('/')
       .describe(
@@ -80,7 +85,7 @@ export const UpdateWikiPageSchema = z.object({
   organizationId: orgIdField,
   projectId: projectIdField,
   wikiId: z.string().min(1).describe('The ID or name of the wiki'),
-  pagePath: z.string().min(1).describe('Path of the wiki page to update'),
+  pagePath: wikiPagePathSchema().describe('Path of the wiki page to update'),
   content: z
     .string()
     .min(1)
@@ -104,9 +109,7 @@ export const CreateWikiPageSchema = z.object({
   organizationId: orgIdField,
   projectId: projectIdField,
   wikiId: z.string().min(1).describe('The ID or name of the wiki'),
-  pagePath: z
-    .string()
-    .optional()
+  pagePath: optionalWikiPagePathSchema()
     .nullable()
     .default('/')
     .describe(

@@ -8,6 +8,7 @@ import {
   VersionControlChangeType,
   ItemContentType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import { streamToString } from '../../../shared/utils/stream.ts';
 import type { CreateCommitOptions } from '../types.ts';
@@ -44,14 +45,15 @@ export async function createCommit(
 ): Promise<void> {
   try {
     const gitApi = await connection.getGitApi();
+    const branchName = normalizeGitBranchName(options.branchName);
     const branch = await gitApi.getBranch(
       options.repositoryId,
-      options.branchName,
+      branchName,
       options.projectId,
     );
     const baseCommit = branch?.commit?.commitId;
     if (!baseCommit) {
-      throw new AzureDevOpsError(`Branch '${options.branchName}' not found`);
+      throw new AzureDevOpsError(`Branch '${branchName}' not found`);
     }
 
     const readHeadFile = async (
@@ -68,7 +70,7 @@ export async function createCommit(
           undefined,
           undefined,
           false,
-          { version: options.branchName, versionType: GitVersionType.Branch },
+          { version: branchName, versionType: GitVersionType.Branch },
           true,
         );
         return {
@@ -120,7 +122,7 @@ export async function createCommit(
     };
 
     const refUpdate: GitRefUpdate = {
-      name: `refs/heads/${options.branchName}`,
+      name: `refs/heads/${branchName}`,
       oldObjectId: baseCommit,
     };
 

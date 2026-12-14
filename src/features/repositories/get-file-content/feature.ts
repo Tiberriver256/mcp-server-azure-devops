@@ -2,9 +2,15 @@ import type { WebApi } from 'azure-devops-node-api';
 import type {
   GitVersionDescriptor,
   GitItem,
-  GitVersionType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
-import { VersionControlRecursionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import {
+  GitVersionType,
+  VersionControlRecursionType,
+} from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import {
+  normalizeGitBranchName,
+  parseGitRepoPath,
+} from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
 import { streamToString } from '../../../shared/utils/stream.ts';
 
@@ -33,6 +39,9 @@ export async function getFileContent(
   path: string = '/',
   versionDescriptor?: { versionType: GitVersionType; version: string },
 ): Promise<FileContentResponse> {
+  const parsedPath = parseGitRepoPath(path);
+  const normalizedPath = parsedPath.path;
+
   try {
     const gitApi = await connection.getGitApi();
 
@@ -40,7 +49,10 @@ export async function getFileContent(
     const gitVersionDescriptor: GitVersionDescriptor | undefined =
       versionDescriptor
         ? {
-            version: versionDescriptor.version,
+            version:
+              versionDescriptor.versionType === GitVersionType.Branch
+                ? normalizeGitBranchName(versionDescriptor.version)
+                : versionDescriptor.version,
             versionType: versionDescriptor.versionType,
             versionOptions: undefined,
           }
@@ -54,7 +66,7 @@ export async function getFileContent(
       items = await gitApi.getItems(
         repositoryId,
         projectId,
-        path,
+        normalizedPath,
         VersionControlRecursionType.OneLevel,
         undefined,
         undefined,
@@ -63,8 +75,8 @@ export async function getFileContent(
         gitVersionDescriptor,
       );
 
-      // If multiple items are returned or the path ends with /, it's a directory
-      isDirectory = items.length > 1 || (path !== '/' && path.endsWith('/'));
+      // If multiple items are returned or the raw path ended with / or \, it's a directory
+      isDirectory = items.length > 1 || parsedPath.hasTrailingSlash;
     } catch {
       // If getItems fails, try to get file content directly
       isDirectory = false;
@@ -82,7 +94,7 @@ export async function getFileContent(
         // Get file content using the Git API
         const contentStream = await gitApi.getItemContent(
           repositoryId,
-          path,
+          normalizedPath,
           projectId,
           undefined,
           undefined,
@@ -111,7 +123,7 @@ export async function getFileContent(
             error.message.includes('does not exist'))
         ) {
           throw new AzureDevOpsResourceNotFoundError(
-            `Path '${path}' not found in repository '${repositoryId}' of project '${projectId}'`,
+            `Path '${normalizedPath}' not found in repository '${repositoryId}' of project '${projectId}'`,
           );
         }
         throw error;
@@ -125,7 +137,7 @@ export async function getFileContent(
 
     // Otherwise, wrap it in a ResourceNotFoundError
     throw new AzureDevOpsResourceNotFoundError(
-      `Failed to get content for path '${path}': ${error instanceof Error ? error.message : String(error)}`,
+      `Failed to get content for path '${normalizedPath}': ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }
