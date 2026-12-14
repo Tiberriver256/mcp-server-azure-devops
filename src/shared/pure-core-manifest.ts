@@ -61,6 +61,7 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/features/repositories/list-branches/branch-query.ts',
   'src/features/repositories/list-my-branches/my-branches.ts',
   'src/features/repositories/get-all-repositories-tree/tree-builder.ts',
+  'src/features/repositories/get-repository-tree/tree-builder.ts',
   'src/features/repositories/output-schemas.ts',
   'src/features/search/output-schemas.ts',
   'src/features/test-plans/output-schemas.ts',
