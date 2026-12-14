@@ -12,6 +12,16 @@ import type {
 } from '../types.ts';
 
 /**
+ * Azure DevOps reports item paths as `/dir/file` with no trailing slash, so the
+ * requested scope must use the same form for the root-item check and for the
+ * relative-path and depth arithmetic below to line up.
+ */
+function normalizeScopePath(path: string | undefined): string {
+  const trimmed = (path ?? '').trim().replace(/\/+$/, '');
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+}
+
+/**
  * Get tree view of files/directories in a repository starting at an optional path
  */
 export async function getRepositoryTree(
@@ -37,7 +47,7 @@ export async function getRepositoryTree(
     }
     const branchRef = defaultBranch.replace('refs/heads/', '');
 
-    const rootPath = options.path ?? '/';
+    const rootPath = normalizeScopePath(options.path);
     const items = await gitApi.getItems(
       repository.id,
       options.projectId,
