@@ -73,6 +73,51 @@ void describe('getRepositoryTree unit', () => {
     assert.strictEqual(result.stats.directories, 1);
   });
 
+  for (const path of ['src', '/src/', 'src/']) {
+    void test(`should treat path '${path}' like '/src'`, async () => {
+      const getItems = mock.fn((..._args: unknown[]) =>
+        Promise.resolve([
+          { path: '/src', isFolder: true },
+          { path: '/src/index.ts', isFolder: false },
+          { path: '/src/utils', isFolder: true },
+          { path: '/src/utils/helper.ts', isFolder: false },
+        ]),
+      );
+      const mockConnection: any = {
+        getGitApi: mock.fn(() =>
+          Promise.resolve({
+            getRepository: mock.fn(() =>
+              Promise.resolve({
+                id: '1',
+                name: 'test-repo',
+                defaultBranch: 'refs/heads/main',
+              }),
+            ),
+            getItems,
+          }),
+        ),
+      };
+
+      const result = await getRepositoryTree(mockConnection, {
+        projectId: 'proj',
+        repositoryId: '1',
+        path,
+        depth: 1,
+      });
+
+      assert.deepStrictEqual(
+        result.tree.map((item) => [item.name, item.level]),
+        [
+          ['index.ts', 1],
+          ['utils', 1],
+        ],
+      );
+      assert.strictEqual(result.stats.files, 1);
+      assert.strictEqual(result.stats.directories, 1);
+      assert.strictEqual(getItems.mock.calls[0]?.arguments[2], '/src');
+    });
+  }
+
   void test('should throw AzureDevOpsError when repository not found', async () => {
     const mockConnection: any = {
       getGitApi: mock.fn(() =>
