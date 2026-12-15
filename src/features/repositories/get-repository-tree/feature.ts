@@ -2,24 +2,17 @@ import type { WebApi } from 'azure-devops-node-api';
 import {
   GitVersionType,
   VersionControlRecursionType,
-  GitObjectType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import type {
   GetRepositoryTreeOptions,
-  RepositoryTreeItem,
   RepositoryTreeResponse,
 } from '../types.ts';
-
-/**
- * Azure DevOps reports item paths as `/dir/file` with no trailing slash, so the
- * requested scope must use the same form for the root-item check and for the
- * relative-path and depth arithmetic below to line up.
- */
-function normalizeScopePath(path: string | undefined): string {
-  const trimmed = (path ?? '').trim().replace(/\/+$/, '');
-  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-}
+import {
+  buildRepositoryTree,
+  normalizeScopePath,
+  stripBranchRefPrefix,
+} from './tree-builder.ts';
 
 /**
  * Get tree view of files/directories in a repository starting at an optional path
@@ -45,7 +38,7 @@ export async function getRepositoryTree(
     if (!defaultBranch) {
       throw new AzureDevOpsError('Default branch not found');
     }
-    const branchRef = defaultBranch.replace('refs/heads/', '');
+    const branchRef = stripBranchRefPrefix(defaultBranch);
 
     const rootPath = normalizeScopePath(options.path);
     const items = await gitApi.getItems(
@@ -63,41 +56,12 @@ export async function getRepositoryTree(
       },
     );
 
-    const treeItems: RepositoryTreeItem[] = [];
-    const stats = { directories: 0, files: 0 };
-
-    for (const item of items ?? []) {
-      const path = item.path || '';
-      if (path === rootPath || item.gitObjectType === GitObjectType.Bad) {
-        continue;
-      }
-      const relative =
-        rootPath === '/'
-          ? path.replace(/^\//, '')
-          : path.slice(rootPath.length + 1);
-      const level = relative.split('/').length;
-      if (options.depth && options.depth > 0 && level > options.depth) {
-        continue;
-      }
-      const isFolder = !!item.isFolder;
-      treeItems.push({
-        name: relative.split('/').pop() || '',
-        path,
-        isFolder,
-        level,
-      });
-      if (isFolder) {
-        stats.directories++;
-      } else {
-        stats.files++;
-      }
-    }
-
-    return {
-      name: repository.name || options.repositoryId,
-      tree: treeItems,
-      stats,
-    };
+    return buildRepositoryTree({
+      repositoryName: repository.name || options.repositoryId,
+      rootPath,
+      items,
+      depth: options.depth,
+    });
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;

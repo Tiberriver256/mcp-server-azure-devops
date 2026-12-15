@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalGitFullRefSchema } from '../../../shared/schemas/ado-primitives.ts';
 
 export const ListMyPipelineRunsSchema = z.object({
   projectId: z
@@ -19,12 +20,9 @@ export const ListMyPipelineRunsSchema = z.object({
     .describe(
       'Optional list of pipeline (build definition) IDs to filter by across the project',
     ),
-  branch: z
-    .string()
-    .optional()
-    .describe(
-      'Optional branch filter (for example, "main" or "refs/heads/main")',
-    ),
+  branch: optionalGitFullRefSchema().describe(
+    'Optional branch filter (for example, "main" or "refs/heads/main")',
+  ),
   status: z
     .enum([
       'all',

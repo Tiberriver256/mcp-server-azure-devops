@@ -12,6 +12,7 @@
 export const PURE_CORE_MODULES: readonly string[] = [
   'src/shared/api-version.ts',
   'src/shared/azure-devops-url.ts',
+  'src/shared/domain/ado-identifiers.ts',
   'src/shared/errors/azure-devops-errors.ts',
   'src/shared/events/catalog.ts',
   'src/shared/events/errors.ts',
@@ -27,6 +28,7 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/shared/registry/tool-registry.ts',
   'src/shared/resources/ado-resource-uri.ts',
   'src/shared/resources/tool-resource-links.ts',
+  'src/shared/schemas/ado-primitives.ts',
   'src/shared/tasks/task-store-core.ts',
   'src/shared/utils/concurrency.ts',
   'src/shared/utils/glob.ts',
@@ -61,6 +63,7 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/features/repositories/list-branches/branch-query.ts',
   'src/features/repositories/list-my-branches/my-branches.ts',
   'src/features/repositories/get-all-repositories-tree/tree-builder.ts',
+  'src/features/repositories/get-repository-tree/tree-builder.ts',
   'src/features/repositories/output-schemas.ts',
   'src/features/search/output-schemas.ts',
   'src/features/test-plans/output-schemas.ts',

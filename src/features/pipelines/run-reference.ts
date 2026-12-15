@@ -5,6 +5,7 @@ import type {
 } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import { BuildQueryOrder } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import { z } from 'zod';
+import { normalizeAdoFolderPath } from '../../shared/domain/ado-identifiers.ts';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
@@ -130,10 +131,7 @@ export function parsePipelineName(input: string): {
 }
 
 function normalizeFolder(path: string | undefined): string {
-  const segments = (path ?? '')
-    .split(/[\\/]+/)
-    .filter((segment) => segment.length > 0);
-  return `\\${segments.join('\\')}`.toLowerCase();
+  return normalizeAdoFolderPath(path).toLowerCase();
 }
 
 function describeDefinition(definition: BuildDefinitionReference): string {

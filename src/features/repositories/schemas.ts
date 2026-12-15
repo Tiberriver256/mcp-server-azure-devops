@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import {
+  gitBranchNameSchema,
+  optionalGitBranchNameSchema,
+  optionalGitRepoPathSchema,
+} from '../../shared/schemas/ado-primitives.ts';
 
 const defaultProjectDesc =
   'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)';
@@ -35,12 +40,9 @@ export const GetRepositoryDetailsSchema = z.object({
     .string()
     .optional()
     .describe('Optional filter for refs (for example, "heads/" or "tags/")'),
-  branchName: z
-    .string()
-    .optional()
-    .describe(
-      'Plain branch name without the "refs/heads/" prefix (such as "main") to get statistics for when includeStatistics is true',
-    ),
+  branchName: optionalGitBranchNameSchema().describe(
+    'Plain branch name without the "refs/heads/" prefix (such as "main") to get statistics for when includeStatistics is true',
+  ),
 });
 
 /**
@@ -62,9 +64,7 @@ export const GetFileContentSchema = z.object({
   projectId: z.string().optional().describe(defaultProjectDesc),
   organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
-  path: z
-    .string()
-    .optional()
+  path: optionalGitRepoPathSchema({ preserveTrailingSlash: true })
     .default('/')
     .describe('Path to the file or folder'),
   version: z
@@ -118,9 +118,7 @@ export const GetRepositoryTreeSchema = z.object({
   projectId: z.string().optional().describe(defaultProjectDesc),
   organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
-  path: z
-    .string()
-    .optional()
+  path: optionalGitRepoPathSchema()
     .default('/')
     .describe('Path within the repository to start from'),
   depth: z
@@ -141,16 +139,12 @@ export const CreateBranchSchema = z
     projectId: z.string().optional().describe(defaultProjectDesc),
     organizationId: z.string().optional().describe(defaultOrgDesc),
     repositoryId: z.string().describe('The ID or name of the repository'),
-    sourceBranch: z
-      .string()
-      .describe(
-        'Name of the branch to copy from (without "refs/heads/", for example "master")',
-      ),
-    newBranch: z
-      .string()
-      .describe(
-        'Name of the new branch to create (without "refs/heads/", for example "feature/my-branch")',
-      ),
+    sourceBranch: gitBranchNameSchema().describe(
+      'Name of the branch to copy from (without "refs/heads/", for example "master")',
+    ),
+    newBranch: gitBranchNameSchema().describe(
+      'Name of the new branch to create (without "refs/heads/", for example "feature/my-branch")',
+    ),
   })
   .describe(
     'Create a new branch from an existing branch.\n' +
@@ -165,11 +159,9 @@ export const CreateCommitSchema = z.object({
   projectId: z.string().optional().describe(defaultProjectDesc),
   organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
-  branchName: z
-    .string()
-    .describe(
-      'Branch name to commit to (without "refs/heads/", for example "main")',
-    ),
+  branchName: gitBranchNameSchema().describe(
+    'Branch name to commit to (without "refs/heads/", for example "main")',
+  ),
   commitMessage: z.string().describe('Commit message'),
   changes: z
     .array(
@@ -225,11 +217,9 @@ export const ListCommitsSchema = z.object({
   projectId: z.string().optional().describe(defaultProjectDesc),
   organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
-  branchName: z
-    .string()
-    .describe(
-      'Plain branch name without the "refs/heads/" prefix (such as "main") to list commits from',
-    ),
+  branchName: gitBranchNameSchema().describe(
+    'Plain branch name without the "refs/heads/" prefix (such as "main") to list commits from',
+  ),
   top: z
     .number()
     .int()

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizeGitBranchName } from '../domain/ado-identifiers.ts';
 import { toJsonSchema } from '../utils/to-json-schema.ts';
 import { EventsErrorCode, EventsProtocolError } from './errors.ts';
 
@@ -297,7 +298,7 @@ function equalsIgnoreCase(a: unknown, b: string): boolean {
 }
 
 function normalizeBranchName(branch: string): string {
-  return branch.replace(/^refs\/heads\//i, '').toLowerCase();
+  return normalizeGitBranchName(branch).toLowerCase();
 }
 
 function matchesBranch(actual: unknown, expected: string): boolean {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { gitBranchNameSchema } from '../../shared/schemas/ado-primitives.ts';
 
 const projectIdDescription =
   'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)';
@@ -427,9 +428,9 @@ export const ListWorkItemsForArtifactSchema = z.object({
         z.object({
           kind: z.literal('branch'),
           repositoryId: z.string().describe(gitArtifactRepositoryDescription),
-          branchName: z
-            .string()
-            .describe('Branch name, with or without the refs/heads/ prefix'),
+          branchName: gitBranchNameSchema().describe(
+            'Branch name, with or without the refs/heads/ prefix',
+          ),
         }),
       ]),
     )

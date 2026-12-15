@@ -1,4 +1,5 @@
 import type { GitRepository } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { normalizeGitBranchPrefix } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/azure-devops-errors.ts';
 import type { BranchInfo } from '../types.ts';
 
@@ -92,13 +93,8 @@ export function validateMyBranchesLimits(
 export function normalizeMyBranchPrefixFilter(
   filter?: string,
 ): string | undefined {
-  const trimmed = filter?.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  const withoutRefs = trimmed.replace(/^refs\//i, '');
-  const withoutHeads = withoutRefs.replace(/^heads\//i, '');
-  return withoutHeads.length > 0 ? withoutHeads : undefined;
+  const prefix = normalizeGitBranchPrefix(filter).slice('heads/'.length);
+  return prefix.length > 0 ? prefix : undefined;
 }
 
 /**
