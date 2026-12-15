@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.9](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.8...mcp-server-azure-devops-v0.2.9) (2026-12-14)
+
+
+### Bug Fixes
+
+* **repositories:** normalize the get_repository_tree path before scoping the listing ([#497](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/497)) ([43379ee](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/43379ee2f8f9225dbcc157deea5943893226bf25))
+
 ## [0.2.8](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.7...mcp-server-azure-devops-v0.2.8) (2026-12-13)
 
 
