@@ -116,17 +116,17 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/oxlint-config": "^0.2.0",
+    "@cloudflare/oxlint-config": "^0.3.0",
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@commitlint/prompt-cli": "^21.2.4",
-    "@hegeldev/hegel": "^0.6.3",
-    "@types/node": "^26.6.7",
+    "@hegeldev/hegel": "^0.6.7",
+    "@types/node": "^26.6.12",
     "fast-check": "^4.11.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.2",
+    "lint-staged": "^17.7.0",
     "oxc-parser": "^0.161.0",
-    "oxfmt": "^0.82.0",
+    "oxfmt": "^0.83.0",
     "oxlint": "^1.95.0",
     "tsrs": "^7.1.0-beta.tsrs5",
     "typescript": "^7.0.2"
