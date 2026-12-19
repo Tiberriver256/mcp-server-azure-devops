@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.10](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.9...mcp-server-azure-devops-v0.2.10) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** update semver to 7.8.6 and roll up verified dev dependencies ([#507](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/507)) ([b780578](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/b7805782e6f29ba8712f1057163f26731869cdff))
+
 ## [0.2.9](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.8...mcp-server-azure-devops-v0.2.9) (2026-12-14)
 
 
