@@ -281,23 +281,6 @@ export function parseCliToolFilterArgs(argv: string[]): ToolFilterOptions {
 }
 
 /**
- * Normalize a user-provided single toolset name to its canonical ToolsetName (or 'all').
- */
-export function normalizeToolsetName(raw: string): ToolsetName | 'all' {
-  const key = raw.trim().toLowerCase();
-  if (key === 'all') {
-    return 'all';
-  }
-  const canonical = TOOLSET_ALIASES.get(key);
-  if (!canonical) {
-    throw new AzureDevOpsValidationError(
-      `Unknown toolset '${raw}'. Valid toolsets are: all, ${TOOLSET_NAMES.join(', ')}. Valid presets are: ${TOOLSET_PRESET_NAMES.join(', ')}`,
-    );
-  }
-  return canonical;
-}
-
-/**
  * Expand a user-provided toolset name or workflow preset into canonical ToolsetName(s) (or 'all').
  */
 export function expandToolsetNames(raw: string): ToolsetName[] | 'all' {

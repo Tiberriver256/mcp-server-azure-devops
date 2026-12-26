@@ -63,10 +63,6 @@ export function parseMcpLogLevel(value: unknown): McpLogLevel {
   return value;
 }
 
-export function compareMcpLogLevels(a: McpLogLevel, b: McpLogLevel): number {
-  return MCP_LOG_LEVEL_SEVERITY[a] - MCP_LOG_LEVEL_SEVERITY[b];
-}
-
 /**
  * Return true iff a log message at `messageLevel` meets or exceeds the
  * session's minimum threshold (`minLevel`, defaulting to `warning`).

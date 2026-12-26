@@ -8,7 +8,6 @@ export {
   buildSingleOpBatchPayload,
   escapeODataStringLiteral,
   extractODataServiceRelativeTarget,
-  findDateTimeWithoutTimezone,
   mapAnalyticsStatusError,
   normalizeSelectColumns,
   parseSingleOpBatchResponse,

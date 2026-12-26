@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../errors/index.ts';
 import {
-  normalizeToolsetName,
+  expandToolsetNames,
   parseCliToolFilterArgs,
   resolveEnabledTools,
   TOOLSET_NAMES,
@@ -206,7 +206,7 @@ void describe('tool-filter properties', () => {
         ),
         (protoKey) => {
           assert.throws(
-            () => normalizeToolsetName(protoKey),
+            () => expandToolsetNames(protoKey),
             AzureDevOpsValidationError,
           );
           assert.throws(
