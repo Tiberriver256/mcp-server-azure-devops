@@ -156,7 +156,7 @@ export const workItemsFeature: FeatureModule = {
         return await getWorkItem(connection, args.workItemId, args.expand, {
           fields: args.fields,
           includeHiddenFields: args.includeHiddenFields,
-          sessionCache: ctx.sessionCache,
+          sessionCache: ctx.sharedMetadataCache ?? ctx.sessionCache,
           organizationKey:
             ctx.baseUrls.organization ?? ctx.baseUrls.collection ?? 'default',
         });
@@ -174,7 +174,7 @@ export const workItemsFeature: FeatureModule = {
         return await getWorkItemType(connection, {
           projectId: ctx.resolveProjectId(args.projectId),
           workItemType: args.workItemType,
-          sessionCache: ctx.sessionCache,
+          sessionCache: ctx.sharedMetadataCache ?? ctx.sessionCache,
           organizationKey:
             args.organizationId ??
             ctx.baseUrls.organization ??
