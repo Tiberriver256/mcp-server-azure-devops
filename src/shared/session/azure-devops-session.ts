@@ -27,8 +27,23 @@ import {
 } from '../errors/index.ts';
 import type { EventEngine } from '../events/event-engine.ts';
 import { logInfo } from '../logging.ts';
+import { BoundedLruMap } from './bounded-cache.ts';
 
 export const DEFAULT_API_VERSION = '7.1';
+export const DEFAULT_MAX_WEB_API_ENTRIES = 32;
+export const DEFAULT_MAX_SESSION_CACHE_ENTRIES = 256;
+
+function isExpiredSessionCacheEntry(value: unknown): boolean {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('expiresAtMs' in value)
+  ) {
+    return false;
+  }
+  const expiresAtMs = (value as { readonly expiresAtMs?: unknown }).expiresAtMs;
+  return typeof expiresAtMs === 'number' && expiresAtMs <= Date.now();
+}
 
 /**
  * Immutable, validated server configuration.
@@ -202,6 +217,8 @@ export interface CreateSessionOptions {
     organizationUrl: string,
     provider: AuthProvider,
   ) => Promise<WebApi>;
+  maxWebApiEntries?: number;
+  maxSessionCacheEntries?: number;
 }
 
 /**
@@ -229,8 +246,10 @@ export function createAzureDevOpsSession(
     return authProvider;
   };
 
-  // Cache WebApi per target URL; evict failed promises so transient errors can recover
-  const webApiCache = new Map<string, Promise<WebApi>>();
+  // Cache WebApi per target URL with LRU bounds; evict failed promises so transient errors can recover
+  const webApiCache = new BoundedLruMap<string, Promise<WebApi>>(
+    deps.maxWebApiEntries ?? DEFAULT_MAX_WEB_API_ENTRIES,
+  );
 
   const getWebApi = async (organizationId?: string): Promise<WebApi> => {
     const trimmedOrg = organizationId?.trim();
@@ -284,7 +303,9 @@ export function createAzureDevOpsSession(
         return api;
       })
       .catch((error: unknown) => {
-        webApiCache.delete(targetUrl);
+        if (webApiCache.peek(targetUrl) === pending) {
+          webApiCache.delete(targetUrl);
+        }
         throw error;
       });
 
@@ -354,8 +375,11 @@ export function createAzureDevOpsSession(
     return resolved;
   };
 
-  // Session-scoped metadata cache (e.g. parsed work item form layouts)
-  const sessionCache = new Map<string, unknown>();
+  // Session-scoped metadata cache (e.g. parsed work item form layouts, completion candidates)
+  const sessionCache = new BoundedLruMap<string, unknown>(
+    deps.maxSessionCacheEntries ?? DEFAULT_MAX_SESSION_CACHE_ENTRIES,
+    { isExpired: isExpiredSessionCacheEntry },
+  );
 
   return {
     config,
