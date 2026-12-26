@@ -18,6 +18,8 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../../../shared/errors/index.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import { resolveCurrentUserId } from '../../../shared/session/identity-resolver.ts';
 import type { MergePullRequestOptions, PullRequest } from '../types.ts';
 
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
@@ -108,11 +110,13 @@ function buildCompletionOptions(
  *
  * @param connection The Azure DevOps WebApi connection
  * @param options Options controlling PR completion or auto-complete behavior
+ * @param ctx Optional session ToolContext for reusing cached authenticated user identity
  * @returns The updated pull request
  */
 export async function mergePullRequest(
   connection: WebApi,
   options: MergePullRequestOptions,
+  ctx?: ToolContext,
 ): Promise<PullRequest> {
   try {
     if (options.bypassReason !== undefined && options.bypassPolicy !== true) {
@@ -179,8 +183,25 @@ export async function mergePullRequest(
       const completionOptions = buildCompletionOptions(options);
       const hasCompletionOptions = Object.keys(completionOptions).length > 0;
 
-      const connData = await connection.connect();
-      const userId = connData?.authenticatedUser?.id;
+      let userId: string | undefined;
+      if (ctx) {
+        try {
+          const currentUser = await resolveCurrentUserId(ctx);
+          userId = currentUser.id;
+        } catch (error) {
+          if (error instanceof AzureDevOpsResourceNotFoundError) {
+            throw new AzureDevOpsAuthenticationError(
+              'Unable to determine authenticated user ID for auto-complete',
+              { cause: error },
+            );
+          }
+          throw error;
+        }
+      } else {
+        const connData = await connection.connect();
+        userId = connData?.authenticatedUser?.id;
+      }
+
       if (!userId) {
         throw new AzureDevOpsAuthenticationError(
           'Unable to determine authenticated user ID for auto-complete',

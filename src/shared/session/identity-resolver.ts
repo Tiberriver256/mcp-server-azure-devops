@@ -8,6 +8,133 @@ import { createContextApiVersionNegotiator } from '../http/api-version-client.ts
 
 const IMS_AREA = 'ims';
 const IMS_IDENTITIES_LOCATION_ID = '28010c54-d0c0-4c89-a5b0-1c9e188b9fb7';
+const IDENTITY_CACHE_KEY = 'identity-resolver:cache:v1';
+
+export const IDENTITY_CACHE_TTL_MS = 10 * 60 * 1000;
+export const IDENTITY_CACHE_MAX_ENTRIES = 256;
+
+interface CachedIdentityEntry {
+  readonly value: ResolvedIdentity;
+  readonly expiresAtMs: number;
+}
+
+interface IdentityCacheStore {
+  readonly entries: Map<string, CachedIdentityEntry>;
+  readonly inFlight: Map<string, Promise<ResolvedIdentity>>;
+}
+
+const identityCacheStores = new WeakSet<object>();
+
+function isIdentityCacheStore(value: unknown): value is IdentityCacheStore {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    identityCacheStores.has(value)
+  );
+}
+
+function getIdentityCacheStore(
+  sessionCache: Map<string, unknown> | undefined,
+): IdentityCacheStore | undefined {
+  if (!sessionCache) {
+    return undefined;
+  }
+  const existing = sessionCache.get(IDENTITY_CACHE_KEY);
+  if (isIdentityCacheStore(existing)) {
+    return existing;
+  }
+  const store: IdentityCacheStore = {
+    entries: new Map(),
+    inFlight: new Map(),
+  };
+  identityCacheStores.add(store);
+  sessionCache.set(IDENTITY_CACHE_KEY, store);
+  return store;
+}
+
+function setCachedIdentity(
+  store: IdentityCacheStore,
+  key: string,
+  value: ResolvedIdentity,
+  now: number,
+): void {
+  if (store.entries.has(key)) {
+    store.entries.delete(key);
+  }
+  while (store.entries.size >= IDENTITY_CACHE_MAX_ENTRIES) {
+    const oldestKey = store.entries.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    store.entries.delete(oldestKey);
+  }
+  store.entries.set(key, {
+    value: { ...value },
+    expiresAtMs: now + IDENTITY_CACHE_TTL_MS,
+  });
+}
+
+async function withIdentityCache(
+  ctx: ToolContext,
+  key: string,
+  loader: () => Promise<ResolvedIdentity>,
+): Promise<ResolvedIdentity> {
+  const store = getIdentityCacheStore(ctx.sessionCache);
+  if (!store) {
+    return await loader();
+  }
+
+  const now = Date.now();
+  const cached = store.entries.get(key);
+  if (cached) {
+    if (now < cached.expiresAtMs) {
+      return { ...cached.value };
+    }
+    store.entries.delete(key);
+  }
+
+  const existingInFlight = store.inFlight.get(key);
+  if (existingInFlight) {
+    return { ...(await existingInFlight) };
+  }
+
+  const pending = loader()
+    .then((resolved) => {
+      if (ctx.sessionCache?.get(IDENTITY_CACHE_KEY) === store) {
+        setCachedIdentity(store, key, resolved, Date.now());
+      }
+      return resolved;
+    })
+    .finally(() => {
+      if (store.inFlight.get(key) === pending) {
+        store.inFlight.delete(key);
+      }
+    });
+
+  store.inFlight.set(key, pending);
+  return { ...(await pending) };
+}
+
+function resolveCurrentUserTargetUrl(
+  ctx: ToolContext,
+  organizationId?: string,
+): string {
+  const trimmedOrg = organizationId?.trim();
+  if (trimmedOrg && typeof ctx.resolveBaseUrls === 'function') {
+    const resolved = ctx.resolveBaseUrls({ organizationId: trimmedOrg });
+    const url = resolved.coreBaseUrl ?? resolved.identityBaseUrl ?? '';
+    return url.replace(/\/+$/, '');
+  }
+
+  const baseUrl = (
+    ctx.baseUrls?.coreBaseUrl ??
+    ctx.config?.organizationUrl ??
+    ctx.baseUrls?.identityBaseUrl ??
+    ''
+  ).replace(/\/+$/, '');
+
+  return trimmedOrg ? `${baseUrl}#org=${trimmedOrg}` : baseUrl;
+}
 
 const identityApiVersionNegotiator = createContextApiVersionNegotiator({
   propagateRateLimitError: false,
@@ -96,39 +223,44 @@ export async function resolveCurrentUserId(
   ctx: ToolContext,
   organizationId?: string,
 ): Promise<ResolvedIdentity> {
-  const connection = await ctx.getWebApi(organizationId);
-  const connData = await connection.connect();
-  const user = connData?.authenticatedUser;
-  const id = user?.id?.trim();
-  if (!id) {
-    throw new AzureDevOpsResourceNotFoundError(
-      'Unable to determine authenticated user identity from Azure DevOps connectionData',
-    );
-  }
-  const rawProps: unknown = user?.properties;
-  let uniqueName: string | undefined;
-  if (
-    typeof rawProps === 'object' &&
-    rawProps !== null &&
-    'Account' in rawProps
-  ) {
-    const accountObj: unknown = (rawProps as Record<string, unknown>).Account;
+  const targetUrl = resolveCurrentUserTargetUrl(ctx, organizationId);
+  const cacheKey = `currentUser\0${targetUrl}`;
+
+  return await withIdentityCache(ctx, cacheKey, async () => {
+    const connection = await ctx.getWebApi(organizationId);
+    const connData = await connection.connect();
+    const user = connData?.authenticatedUser;
+    const id = user?.id?.trim();
+    if (!id) {
+      throw new AzureDevOpsResourceNotFoundError(
+        'Unable to determine authenticated user identity from Azure DevOps connectionData',
+      );
+    }
+    const rawProps: unknown = user?.properties;
+    let uniqueName: string | undefined;
     if (
-      typeof accountObj === 'object' &&
-      accountObj !== null &&
-      '$value' in accountObj
+      typeof rawProps === 'object' &&
+      rawProps !== null &&
+      'Account' in rawProps
     ) {
-      const val: unknown = (accountObj as Record<string, unknown>).$value;
-      if (typeof val === 'string') {
-        uniqueName = val;
+      const accountObj: unknown = (rawProps as Record<string, unknown>).Account;
+      if (
+        typeof accountObj === 'object' &&
+        accountObj !== null &&
+        '$value' in accountObj
+      ) {
+        const val: unknown = (accountObj as Record<string, unknown>).$value;
+        if (typeof val === 'string') {
+          uniqueName = val;
+        }
       }
     }
-  }
-  return {
-    id,
-    displayName: user?.providerDisplayName ?? user?.customDisplayName,
-    uniqueName,
-  };
+    return {
+      id,
+      displayName: user?.providerDisplayName ?? user?.customDisplayName,
+      uniqueName,
+    };
+  });
 }
 
 function getIdentityAccount(identity: RawIdentity): string | undefined {
@@ -162,71 +294,84 @@ export async function resolveIdentityId(
     return { id: trimmed };
   }
 
+  const trimmedOrg = organizationId?.trim();
   const baseUrls =
-    organizationId && typeof ctx.resolveBaseUrls === 'function'
-      ? ctx.resolveBaseUrls({ organizationId })
+    trimmedOrg && typeof ctx.resolveBaseUrls === 'function'
+      ? ctx.resolveBaseUrls({ organizationId: trimmedOrg })
       : ctx.baseUrls;
-  const apiVersion = await negotiateIdentityApiVersion(ctx, baseUrls);
-  const req = buildResolveIdentityRequest({
-    baseUrls,
-    identifier: trimmed,
-    apiVersion,
-  });
-
-  const response = await ctx.requestAzureDevOps<IdentitiesResponse>({
-    ...req,
-    context: `resolve identity '${trimmed}'`,
-  });
-
-  const candidates = (response.data?.value ?? []).filter(
-    (entry): entry is RawIdentity & { id: string } =>
-      typeof entry.id === 'string' && entry.id.trim().length > 0,
+  const normalizedIdentityBaseUrl = baseUrls.identityBaseUrl.replace(
+    /\/+$/,
+    '',
   );
+  const normalizedQuery = trimmed.toLowerCase();
+  const cacheKey = `identity\0${normalizedIdentityBaseUrl}\0${normalizedQuery}`;
 
-  if (candidates.length === 0) {
-    throw new AzureDevOpsResourceNotFoundError(
-      `No Azure DevOps identity found matching '${trimmed}'`,
+  return await withIdentityCache(ctx, cacheKey, async () => {
+    const apiVersion = await negotiateIdentityApiVersion(ctx, baseUrls);
+    const req = buildResolveIdentityRequest({
+      baseUrls,
+      identifier: trimmed,
+      apiVersion,
+    });
+
+    const response = await ctx.requestAzureDevOps<IdentitiesResponse>({
+      ...req,
+      context: `resolve identity '${trimmed}'`,
+    });
+
+    const candidates = (response.data?.value ?? []).filter(
+      (entry): entry is RawIdentity & { id: string } =>
+        typeof entry.id === 'string' && entry.id.trim().length > 0,
     );
-  }
 
-  if (candidates.length === 1) {
-    const [only] = candidates;
-    return {
-      id: only.id,
-      displayName: getIdentityDisplayName(only),
-      uniqueName: getIdentityAccount(only),
-    };
-  }
+    if (candidates.length === 0) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `No Azure DevOps identity found matching '${trimmed}'`,
+      );
+    }
 
-  const needle = trimmed.toLowerCase();
-  const exactMatches = candidates.filter((entry) => {
-    const account = getIdentityAccount(entry)?.toLowerCase();
-    const mail = entry.properties?.Mail?.$value?.toLowerCase();
-    const acct = entry.properties?.Account?.$value?.toLowerCase();
-    return account === needle || mail === needle || acct === needle;
+    if (candidates.length === 1) {
+      const [only] = candidates;
+      return {
+        id: only.id,
+        displayName: getIdentityDisplayName(only),
+        uniqueName: getIdentityAccount(only),
+      };
+    }
+
+    const exactMatches = candidates.filter((entry) => {
+      const account = getIdentityAccount(entry)?.toLowerCase();
+      const mail = entry.properties?.Mail?.$value?.toLowerCase();
+      const acct = entry.properties?.Account?.$value?.toLowerCase();
+      return (
+        account === normalizedQuery ||
+        mail === normalizedQuery ||
+        acct === normalizedQuery
+      );
+    });
+
+    if (exactMatches.length === 1) {
+      const [exact] = exactMatches;
+      return {
+        id: exact.id,
+        displayName: getIdentityDisplayName(exact),
+        uniqueName: getIdentityAccount(exact),
+      };
+    }
+
+    const summary = candidates
+      .slice(0, 5)
+      .map((entry) => {
+        const name = getIdentityDisplayName(entry) ?? 'Unknown';
+        const account = getIdentityAccount(entry);
+        return account
+          ? `${name} <${account}> (${entry.id})`
+          : `${name} (${entry.id})`;
+      })
+      .join(', ');
+
+    throw new AzureDevOpsValidationError(
+      `Ambiguous identity '${trimmed}' matched ${candidates.length} identities (${summary}). Provide an exact email/uniqueName or UUID.`,
+    );
   });
-
-  if (exactMatches.length === 1) {
-    const [exact] = exactMatches;
-    return {
-      id: exact.id,
-      displayName: getIdentityDisplayName(exact),
-      uniqueName: getIdentityAccount(exact),
-    };
-  }
-
-  const summary = candidates
-    .slice(0, 5)
-    .map((entry) => {
-      const name = getIdentityDisplayName(entry) ?? 'Unknown';
-      const account = getIdentityAccount(entry);
-      return account
-        ? `${name} <${account}> (${entry.id})`
-        : `${name} (${entry.id})`;
-    })
-    .join(', ');
-
-  throw new AzureDevOpsValidationError(
-    `Ambiguous identity '${trimmed}' matched ${candidates.length} identities (${summary}). Provide an exact email/uniqueName or UUID.`,
-  );
 }
