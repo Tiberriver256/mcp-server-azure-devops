@@ -91,14 +91,6 @@ export async function getPipelineRun(
     }
     const run = formatted;
 
-    const artifacts = await fetchRunArtifacts(
-      connection,
-      projectId,
-      runId,
-      resolvedPipelineId,
-      ctx,
-    );
-
     if (typeof options.pipelineId === 'number') {
       const runPipelineId = coercePipelineId(run.pipeline?.id);
       if (runPipelineId !== options.pipelineId) {
@@ -107,6 +99,15 @@ export async function getPipelineRun(
         );
       }
     }
+
+    const artifacts = await fetchRunArtifacts(
+      connection,
+      projectId,
+      runId,
+      resolvedPipelineId,
+      ctx,
+      { includeItems: Boolean(options.includeArtifactFiles) },
+    );
 
     return artifacts.length > 0 ? { ...run, artifacts } : run;
   } catch (error) {
