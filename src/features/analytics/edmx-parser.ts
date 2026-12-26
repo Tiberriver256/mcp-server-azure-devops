@@ -1,4 +1,12 @@
 import { AzureDevOpsError } from '../../shared/errors/azure-devops-errors.ts';
+import {
+  findXmlTagEnd,
+  isXmlNameChar,
+  isXmlNameStart,
+  isXmlWhitespace,
+  scanXmlAttributes,
+  stripXmlComments,
+} from '../../shared/utils/xml-scanner.ts';
 import type {
   EdmxEntitySet,
   EdmxEntityType,
@@ -7,166 +15,12 @@ import type {
   ParsedEdmxMetadata,
 } from './types.ts';
 
-const XML_ENTITY_RE = /&(#x[0-9a-fA-F]+|#\d+|lt|gt|quot|apos|amp);/g;
-const XML_COMMENT_RE = /<!--[\s\S]*?-->/g;
 const EDMX_HEADER_RE = /<(?:[A-Za-z_][\w.-]*:)?(?:Edmx|Schema)\b/i;
 const COLLECTION_TYPE_RE = /^Collection\(.+\)$/i;
-
-function isXmlNameStart(code: number): boolean {
-  return (
-    (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95
-  );
-}
-
-function isXmlNameChar(code: number): boolean {
-  return (
-    isXmlNameStart(code) ||
-    (code >= 48 && code <= 57) ||
-    code === 45 ||
-    code === 46
-  );
-}
-
-function isXmlAttrNameChar(code: number): boolean {
-  return isXmlNameChar(code) || code === 58;
-}
-
-function isWhitespace(code: number): boolean {
-  return code === 32 || code === 9 || code === 10 || code === 13;
-}
-
-function decodeXmlEntities(value: string): string {
-  if (!value.includes('&')) {
-    return value;
-  }
-  return value.replace(XML_ENTITY_RE, (match, entity: string) => {
-    switch (entity) {
-      case 'lt':
-        return '<';
-      case 'gt':
-        return '>';
-      case 'quot':
-        return '"';
-      case 'apos':
-        return "'";
-      case 'amp':
-        return '&';
-      default: {
-        const isHex = entity.startsWith('#x') || entity.startsWith('#X');
-        const codePoint = Number.parseInt(
-          isHex ? entity.slice(2) : entity.slice(1),
-          isHex ? 16 : 10,
-        );
-        if (
-          Number.isInteger(codePoint) &&
-          codePoint >= 0 &&
-          codePoint <= 0x10ffff
-        ) {
-          return String.fromCodePoint(codePoint);
-        }
-        return match;
-      }
-    }
-  });
-}
-
-/**
- * Scan XML tag attributes in `xml[start..end)` and invoke `onAttr(name, value)`
- * without allocating an intermediate attribute map per element.
- */
-function scanAttributes(
-  xml: string,
-  start: number,
-  end: number,
-  onAttr: (name: string, value: string) => void,
-): void {
-  let i = start;
-  while (i < end) {
-    while (i < end && isWhitespace(xml.charCodeAt(i))) {
-      i += 1;
-    }
-    if (i >= end) {
-      break;
-    }
-    if (!isXmlNameStart(xml.charCodeAt(i))) {
-      i += 1;
-      continue;
-    }
-    const nameStart = i;
-    i += 1;
-    while (i < end && isXmlAttrNameChar(xml.charCodeAt(i))) {
-      i += 1;
-    }
-    const nameEnd = i;
-    while (i < end && isWhitespace(xml.charCodeAt(i))) {
-      i += 1;
-    }
-    if (i >= end || xml.charCodeAt(i) !== 61) {
-      continue;
-    }
-    i += 1;
-    while (i < end && isWhitespace(xml.charCodeAt(i))) {
-      i += 1;
-    }
-    if (i >= end) {
-      break;
-    }
-    const quote = xml.charCodeAt(i);
-    if (quote !== 34 && quote !== 39) {
-      continue;
-    }
-    const valStart = i + 1;
-    const valEnd = xml.indexOf(quote === 34 ? '"' : "'", valStart);
-    if (valEnd === -1 || valEnd >= end) {
-      break;
-    }
-    onAttr(
-      xml.slice(nameStart, nameEnd),
-      decodeXmlEntities(xml.slice(valStart, valEnd)),
-    );
-    i = valEnd + 1;
-  }
-}
 
 function stripNamespacePrefix(qualifiedName: string): string {
   const idx = qualifiedName.lastIndexOf('.');
   return idx === -1 ? qualifiedName : qualifiedName.slice(idx + 1);
-}
-
-function stripXmlComments(xml: string): string {
-  if (!xml.includes('<!--')) {
-    return xml;
-  }
-  let result = xml;
-  let previous: string;
-  do {
-    previous = result;
-    result = result.replace(XML_COMMENT_RE, '');
-  } while (result !== previous);
-  return result;
-}
-
-/**
- * Scan from `startIndex` (right after an XML tag name) to the unquoted closing
- * `>` of that opening/self-closing tag so `>` characters inside quoted attribute
- * values never truncate the tag.
- */
-function findTagEnd(xml: string, startIndex: number): number {
-  let quote = 0;
-  const len = xml.length;
-  for (let i = startIndex; i < len; i += 1) {
-    const code = xml.charCodeAt(i);
-    if (quote !== 0) {
-      if (code === quote) {
-        quote = 0;
-      }
-    } else if (code === 34 || code === 39) {
-      quote = code;
-    } else if (code === 62) {
-      return i;
-    }
-  }
-  return -1;
 }
 
 /**
@@ -297,7 +151,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
     const first = cleaned.charCodeAt(lt + 1);
     if (first === 63 || first === 33) {
       // Processing instruction (<?...?>) or declaration (<!...>)
-      const end = findTagEnd(cleaned, lt + 2);
+      const end = findXmlTagEnd(cleaned, lt + 2);
       if (end === -1) {
         break;
       }
@@ -344,13 +198,16 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
       continue;
     }
 
-    const tagEnd = findTagEnd(cleaned, nameEnd);
+    const tagEnd = findXmlTagEnd(cleaned, nameEnd);
     if (tagEnd === -1) {
       break;
     }
 
     let attrEnd = tagEnd;
-    while (attrEnd > nameEnd && isWhitespace(cleaned.charCodeAt(attrEnd - 1))) {
+    while (
+      attrEnd > nameEnd &&
+      isXmlWhitespace(cleaned.charCodeAt(attrEnd - 1))
+    ) {
       attrEnd -= 1;
     }
     const isSelfClosing =
@@ -362,7 +219,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
     switch (localTag) {
       case 'Schema': {
         if (namespace === undefined) {
-          scanAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
+          scanXmlAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
             if (attrName === 'Namespace') {
               const trimmed = attrVal.trim();
               if (trimmed.length > 0) {
@@ -376,7 +233,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
       case 'EntityType': {
         let name = '';
         let baseType: string | undefined;
-        scanAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
+        scanXmlAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
           if (attrName === 'Name') {
             name = attrVal.trim();
           } else if (attrName === 'BaseType') {
@@ -412,7 +269,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
       case 'PropertyRef': {
         if (currentEntityType && inKey) {
           let refName = '';
-          scanAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
+          scanXmlAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
             if (attrName === 'Name') {
               refName = attrVal.trim();
             }
@@ -428,7 +285,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
           let propName = '';
           let propType = '';
           let nullable = true;
-          scanAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
+          scanXmlAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
             if (attrName === 'Name') {
               propName = attrVal.trim();
             } else if (attrName === 'Type') {
@@ -451,7 +308,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
         if (currentEntityType) {
           let navName = '';
           let navType = '';
-          scanAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
+          scanXmlAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
             if (attrName === 'Name') {
               navName = attrVal.trim();
             } else if (attrName === 'Type') {
@@ -471,7 +328,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
       case 'EntitySet': {
         let name = '';
         let entityType = '';
-        scanAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
+        scanXmlAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
           if (attrName === 'Name') {
             name = attrVal.trim();
           } else if (attrName === 'EntityType') {

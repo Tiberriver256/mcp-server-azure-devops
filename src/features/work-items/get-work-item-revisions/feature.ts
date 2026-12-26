@@ -4,6 +4,7 @@ import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
 import type {
   GetWorkItemRevisionsOptions,
@@ -21,19 +22,6 @@ const expandMap: Record<WorkItemExpandOption, WorkItemExpand> = {
   links: WorkItemExpand.Links,
   all: WorkItemExpand.All,
 };
-
-function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-
-  const errorObj = error as {
-    statusCode?: number;
-    response?: { status?: number };
-  };
-
-  return errorObj.statusCode === 404 || errorObj.response?.status === 404;
-}
 
 /**
  * Get revision history for a work item, or a single specific revision when

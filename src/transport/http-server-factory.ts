@@ -1,52 +1,79 @@
 import type { IncomingMessage } from 'node:http';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { KNOWN_TOOLS_BY_TOOLSET } from '../features/toolset-loader.ts';
 import {
   AuthenticationMethod,
   createAuthProvider,
-} from '../shared/auth/auth-factory.ts';
-import type { AuthProvider } from '../shared/auth/auth-factory.ts';
+} from '../shared/auth/index.ts';
+import type { AuthProvider } from '../shared/auth/index.ts';
+import { resolveSelectedToolsets } from '../shared/config/index.ts';
 import type { ResolvedServerRuntimeOptions } from '../shared/config/index.ts';
 import { EventEngine } from '../shared/events/event-engine.ts';
 import { verifyWebhookAuth } from '../shared/events/webhook-normalizer.ts';
 import { logInfo } from '../shared/logging.ts';
 import type { CreateSessionOptions } from '../shared/session/azure-devops-session.ts';
-import {
-  BoundedWebApiCache,
-  DEFAULT_WEB_API_CACHE_MAX_ENTRIES,
-  DEFAULT_WEB_API_CACHE_TTL_MS,
-} from '../shared/session/web-api-cache.ts';
 import type { AzureDevOpsConfig } from '../shared/types/index.ts';
+import { HttpCredentialCacheStore } from './http-credential-cache.ts';
+import type {
+  HttpCredentialCacheOptions,
+  HttpCredentialCacheStats,
+} from './http-credential-cache.ts';
 import type {
   HttpServerFactoryOverrides,
   HttpServerFactoryResult,
   WebhookHandlerResult,
 } from './http.ts';
-import { hashPat } from './http-policy.ts';
 import {
   ENTRA_OBO_DISABLED_TOOLS,
   buildEffectiveHttpSessionConfig,
 } from './http-session-config.ts';
-
-const DEFAULT_OBO_WEB_API_CACHE_MAX_ENTRIES_PER_PROVIDER = 16;
-const DEFAULT_PAT_WEB_API_CACHE_MAX_ENTRIES = 256;
 
 export type ServerFactoryFn = (
   config: AzureDevOpsConfig,
   sessionDeps?: CreateSessionOptions,
 ) => Server;
 
-export interface HttpServerFactoryOptions {
-  /** Max cached WebApi entries for non-OBO global credentials (default: 64). */
-  readonly globalWebApiCacheMaxEntries?: number;
-  /** Max cached WebApi entries per active entra-obo AuthProvider (default: 16). */
-  readonly oboWebApiCacheMaxEntriesPerProvider?: number;
-  /** Max cached WebApi entries across all per-request PATs (default: 256). */
-  readonly patWebApiCacheMaxEntries?: number;
-  /** TTL in milliseconds for shared WebApi cache entries (default: 15 minutes). */
-  readonly webApiCacheTtlMs?: number;
-  /** Clock override in milliseconds since the epoch (for tests). */
-  readonly now?: () => number;
-  /** AuthProvider factory override (for tests). */
+export interface HttpServerFactoryFn {
+  (overrides: HttpServerFactoryOverrides): HttpServerFactoryResult;
+  /** Clear all credential-scoped WebApi and metadata caches held by this factory. */
+  clearCaches(): void;
+  /** Return current cache entry counts (for diagnostics and tests). */
+  getCacheStats(): HttpCredentialCacheStats;
+}
+
+function hasEnabledEventTools(config: AzureDevOpsConfig): boolean {
+  let selectedToolsets: readonly string[];
+  try {
+    selectedToolsets = resolveSelectedToolsets(config.toolsets);
+  } catch {
+    // Let createServer surface invalid toolset validation errors.
+    return false;
+  }
+  if (!selectedToolsets.includes('events')) {
+    return false;
+  }
+  const enabledSet =
+    config.enabledTools && config.enabledTools.length > 0
+      ? new Set(config.enabledTools.map((t) => t.trim()))
+      : undefined;
+  const disabledSet =
+    config.disabledTools && config.disabledTools.length > 0
+      ? new Set(config.disabledTools.map((t) => t.trim()))
+      : undefined;
+
+  return KNOWN_TOOLS_BY_TOOLSET.events.some((toolName) => {
+    if (enabledSet && !enabledSet.has(toolName)) {
+      return false;
+    }
+    if (disabledSet && disabledSet.has(toolName)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export interface HttpServerFactoryOptions extends HttpCredentialCacheOptions {
+  /** Override auth provider creation for the default shared mode (for tests). */
   readonly createAuthProvider?: typeof createAuthProvider;
 }
 
@@ -58,31 +85,10 @@ export function createHttpServerFactory(
   >,
   sharedEventEngine: EventEngine,
   createServer: ServerFactoryFn,
-  options: HttpServerFactoryOptions = {},
-): (overrides: HttpServerFactoryOverrides) => HttpServerFactoryResult {
-  const ttlMs = options.webApiCacheTtlMs ?? DEFAULT_WEB_API_CACHE_TTL_MS;
-  const now = options.now ?? Date.now;
-  const createProvider = options.createAuthProvider ?? createAuthProvider;
-
-  const globalWebApiCache = new BoundedWebApiCache({
-    maxEntries:
-      options.globalWebApiCacheMaxEntries ?? DEFAULT_WEB_API_CACHE_MAX_ENTRIES,
-    ttlMs,
-    now,
-  });
-  const patWebApiCache = new BoundedWebApiCache({
-    maxEntries:
-      options.patWebApiCacheMaxEntries ?? DEFAULT_PAT_WEB_API_CACHE_MAX_ENTRIES,
-    ttlMs,
-    now,
-  });
-  // Bound to each verified AuthProvider instance so eviction in entra-obo.ts
-  // makes associated WebApi entries immediately eligible for GC.
-  const oboWebApiCaches = new WeakMap<AuthProvider, BoundedWebApiCache>();
-  const oboPerProviderMaxEntries =
-    options.oboWebApiCacheMaxEntriesPerProvider ??
-    DEFAULT_OBO_WEB_API_CACHE_MAX_ENTRIES_PER_PROVIDER;
-
+  cacheOptions?: HttpServerFactoryOptions,
+): HttpServerFactoryFn {
+  const credentialCaches = new HttpCredentialCacheStore(cacheOptions);
+  const createProvider = cacheOptions?.createAuthProvider ?? createAuthProvider;
   let sharedAuthProvider: AuthProvider | undefined;
   const getSharedAuthProvider = (): AuthProvider => {
     sharedAuthProvider ??= createProvider({
@@ -93,88 +99,95 @@ export function createHttpServerFactory(
     return sharedAuthProvider;
   };
 
-  return ({
-    personalAccessToken,
-    disabledTools,
-    sessionId,
-    supportsTasks,
-    authProvider,
-    user,
-  }) => {
-    if (authProvider) {
-      // entra-obo: one isolated server per request, acting as the caller.
-      logInfo(
-        `entra-obo request: oid=${user?.oid ?? 'unknown'} upn=${user?.upn ?? 'unknown'}`,
-      );
-      let providerWebApiCache = oboWebApiCaches.get(authProvider);
-      if (!providerWebApiCache) {
-        providerWebApiCache = new BoundedWebApiCache({
-          maxEntries: oboPerProviderMaxEntries,
-          ttlMs,
-          now,
-        });
-        oboWebApiCaches.set(authProvider, providerWebApiCache);
-      }
-      const requestEventEngine = new EventEngine({
-        bufferSize: runtime.eventBufferSize,
-        pollIntervalMs: runtime.eventPollIntervalMs,
-      });
-      const server = createServer(
-        buildEffectiveHttpSessionConfig(config, {
-          disabledTools: [...disabledTools, ...ENTRA_OBO_DISABLED_TOOLS],
-          supportsTasks,
-        }),
-        {
-          eventEngine: requestEventEngine,
-          sessionId,
-          authProvider,
-          webApiCache: providerWebApiCache,
-        },
-      );
-      return { server, cleanup: () => requestEventEngine.close() };
-    }
-
-    const effectiveConfig = buildEffectiveHttpSessionConfig(config, {
+  const factory: HttpServerFactoryFn = Object.assign(
+    ({
       personalAccessToken,
       disabledTools,
+      sessionId,
       supportsTasks,
-    });
-    const isolatedEventEngine =
-      runtime.allowPerRequestPat && personalAccessToken
-        ? new EventEngine({
-            bufferSize: runtime.eventBufferSize,
-            pollIntervalMs: runtime.eventPollIntervalMs,
-          })
+      authProvider,
+      user,
+      tokenExpiresAt,
+    }: HttpServerFactoryOverrides): HttpServerFactoryResult => {
+      if (authProvider) {
+        // entra-obo: one isolated server per request, acting as the caller.
+        // Event tools are disabled via ENTRA_OBO_DISABLED_TOOLS, so no EventEngine is allocated.
+        logInfo(
+          `entra-obo request: oid=${user?.oid ?? 'unknown'} upn=${user?.upn ?? 'unknown'}`,
+        );
+        const { webApiCache, sharedMetadataCache } =
+          credentialCaches.createScopedHandles({
+            authProvider,
+            user,
+            tokenExpiresAt,
+          });
+        const server = createServer(
+          buildEffectiveHttpSessionConfig(config, {
+            disabledTools: [...disabledTools, ...ENTRA_OBO_DISABLED_TOOLS],
+            supportsTasks,
+          }),
+          {
+            sessionId,
+            authProvider,
+            webApiCache,
+            sharedMetadataCache,
+          },
+        );
+        return { server };
+      }
+
+      const effectiveConfig = buildEffectiveHttpSessionConfig(config, {
+        personalAccessToken,
+        disabledTools,
+        supportsTasks,
+      });
+      const { webApiCache, sharedMetadataCache } =
+        credentialCaches.createScopedHandles({
+          personalAccessToken,
+        });
+
+      const eventsEnabled = hasEnabledEventTools(effectiveConfig);
+      const isolatedEventEngine =
+        eventsEnabled && runtime.allowPerRequestPat && personalAccessToken
+          ? new EventEngine({
+              bufferSize: runtime.eventBufferSize,
+              pollIntervalMs: runtime.eventPollIntervalMs,
+            })
+          : undefined;
+      const sessionEventEngine = eventsEnabled
+        ? (isolatedEventEngine ?? sharedEventEngine)
         : undefined;
-    const sessionEventEngine = isolatedEventEngine ?? sharedEventEngine;
-
-    const sessionDeps: CreateSessionOptions = personalAccessToken
-      ? {
-          eventEngine: sessionEventEngine,
-          sessionId,
-          webApiCache: patWebApiCache.scope(
-            hashPat(personalAccessToken).toString('hex'),
-          ),
-        }
-      : {
-          eventEngine: sessionEventEngine,
-          sessionId,
-          authProvider: getSharedAuthProvider(),
-          webApiCache: globalWebApiCache,
-        };
-
-    const server = createServer(effectiveConfig, sessionDeps);
-    return {
-      server,
-      cleanup: () => {
-        if (isolatedEventEngine) {
-          isolatedEventEngine.close();
-        } else if (sessionId) {
-          sharedEventEngine.cleanupSession(sessionId);
-        }
+      const defaultAuthProvider = personalAccessToken
+        ? undefined
+        : getSharedAuthProvider();
+      const server = createServer(effectiveConfig, {
+        ...(sessionEventEngine ? { eventEngine: sessionEventEngine } : {}),
+        ...(defaultAuthProvider ? { authProvider: defaultAuthProvider } : {}),
+        sessionId,
+        webApiCache,
+        sharedMetadataCache,
+      });
+      return {
+        server,
+        cleanup: () => {
+          if (isolatedEventEngine) {
+            isolatedEventEngine.close();
+          } else if (eventsEnabled && sessionId) {
+            sharedEventEngine.cleanupSession(sessionId);
+          }
+        },
+      };
+    },
+    {
+      clearCaches: () => {
+        credentialCaches.clear();
+        sharedAuthProvider = undefined;
       },
-    };
-  };
+      getCacheStats: () => credentialCaches.getStats(),
+    },
+  );
+
+  return factory;
 }
 
 export function createHttpWebhookHandler(

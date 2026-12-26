@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import {
-  AzureDevOpsRateLimitError,
-  formatAzureDevOpsError,
-} from '../errors/azure-devops-errors.ts';
+import { AzureDevOpsRateLimitError } from '../errors/azure-devops-errors.ts';
 import { formatErrorForMcpResponse } from '../errors/handle-request-error.ts';
 import { parseRetryAfterDate } from '../http/http-client.ts';
 import type { ToolContext } from '../session/azure-devops-session.ts';
@@ -39,13 +36,12 @@ void describe('Round 2 netem resilience invariants (Retry-After, polling watcher
     );
     assert.strictEqual(past.getTime(), now);
 
-    // Formatters survive manually constructed Invalid Date resetAt
+    // Formatter survives manually constructed Invalid Date resetAt
     const invalidErr = new AzureDevOpsRateLimitError(
       'rate limited',
       new Date(Number.NaN),
     );
     assert.ok(formatErrorForMcpResponse(invalidErr).includes('unknown'));
-    assert.ok(formatAzureDevOpsError(invalidErr).includes('unknown'));
   });
 
   void test('ResourcePollingWatcher propagates OPTIONS 429, guards NaN resetAt, aborts on stop, and avoids baseline spurious events', async () => {

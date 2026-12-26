@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import fc from 'fast-check';
 import {
   ARTIFACT_LINK_REL,
-  findArtifactLinkIndex,
+  findArtifactLinkIndexes,
   planGuidResolution,
   planPullRequestLink,
 } from './pr-link-core.ts';
@@ -102,34 +102,21 @@ void describe('pr-link-core property tests', () => {
     );
   });
 
-  void it('findArtifactLinkIndex returns -1 or the position of an ArtifactLink with the same canonical URL', () => {
+  void it('findArtifactLinkIndexes returns every matching ArtifactLink position in ascending order', () => {
     fc.assert(
       fc.property(relationsArb, uriArb, (relations, uri) => {
-        const index = findArtifactLinkIndex(relations, uri);
-        if (index === -1) {
-          assert.ok(
-            relations.every(
-              (r) =>
-                r.rel !== ARTIFACT_LINK_REL ||
-                r.url?.toLowerCase() !== uri.toLowerCase(),
-            ),
-          );
-        } else {
-          assert.strictEqual(relations[index]?.rel, ARTIFACT_LINK_REL);
-          assert.strictEqual(
-            relations[index]?.url?.toLowerCase(),
-            uri.toLowerCase(),
-          );
-          assert.ok(
-            relations
-              .slice(0, index)
-              .every(
-                (r) =>
-                  r.rel !== ARTIFACT_LINK_REL ||
-                  r.url?.toLowerCase() !== uri.toLowerCase(),
-              ),
-          );
+        const indexes = findArtifactLinkIndexes(relations, uri);
+        const indexSet = new Set(indexes);
+        assert.strictEqual(indexSet.size, indexes.length);
+        for (let i = 1; i < indexes.length; i += 1) {
+          assert.ok((indexes[i - 1] ?? -1) < (indexes[i] ?? -1));
         }
+        relations.forEach((r, idx) => {
+          const matches =
+            r.rel === ARTIFACT_LINK_REL &&
+            r.url?.toLowerCase() === uri.toLowerCase();
+          assert.strictEqual(indexSet.has(idx), matches);
+        });
       }),
       RUNS,
     );
@@ -138,7 +125,7 @@ void describe('pr-link-core property tests', () => {
   void it('add and remove are mutually consistent and report noops without a document', () => {
     fc.assert(
       fc.property(relationsArb, uriArb, revArb, (relations, uri, rev) => {
-        const present = findArtifactLinkIndex(relations, uri) >= 0;
+        const present = findArtifactLinkIndexes(relations, uri).length > 0;
         const add = planPullRequestLink('add', uri, relations, rev);
         const remove = planPullRequestLink('remove', uri, relations, rev);
         assert.strictEqual(add.changed, !present);

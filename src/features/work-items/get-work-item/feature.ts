@@ -4,6 +4,7 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
 } from '../../../shared/errors/index.ts';
+import type { SharedMetadataCacheHandle } from '../../../shared/session/azure-devops-session.ts';
 import type { WorkItem } from '../types.ts';
 import {
   buildFormLayoutCacheKey,
@@ -15,7 +16,7 @@ import type { ParsedWorkItemFormLayout } from '../form-layout.ts';
 export interface GetWorkItemFeatureOptions {
   readonly fields?: readonly string[];
   readonly includeHiddenFields?: boolean;
-  readonly sessionCache?: Map<string, unknown>;
+  readonly sessionCache?: SharedMetadataCacheHandle;
   readonly organizationKey?: string;
 }
 

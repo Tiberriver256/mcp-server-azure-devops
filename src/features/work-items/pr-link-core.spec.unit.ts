@@ -4,7 +4,7 @@ import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-err
 import {
   ARTIFACT_LINK_REL,
   PULL_REQUEST_LINK_NAME,
-  findArtifactLinkIndex,
+  findArtifactLinkIndexes,
   planGuidResolution,
   planPullRequestLink,
 } from './pr-link-core.ts';
@@ -85,7 +85,7 @@ void describe('pr-link-core pure core unit tests', () => {
     }
   });
 
-  void it('finds ArtifactLink relations case-insensitively and returns -1 otherwise', () => {
+  void it('finds ArtifactLink relation indexes case-insensitively (including duplicates) and returns [] otherwise', () => {
     const relations = [
       { rel: 'Hyperlink', url: URI },
       { rel: ARTIFACT_LINK_REL },
@@ -94,19 +94,23 @@ void describe('pr-link-core pure core unit tests', () => {
         rel: ARTIFACT_LINK_REL,
         url: URI.toUpperCase().replaceAll('%2F', '%2f'),
       },
+      { rel: ARTIFACT_LINK_REL, url: `  ${URI}  ` },
     ];
-    assert.strictEqual(findArtifactLinkIndex(relations, URI), 3);
-    assert.strictEqual(
-      findArtifactLinkIndex(relations, '  vstfs:///OTHER/1 '),
-      2,
+    assert.deepStrictEqual(findArtifactLinkIndexes(relations, URI), [3, 4]);
+    assert.deepStrictEqual(
+      findArtifactLinkIndexes(relations, '  vstfs:///OTHER/1 '),
+      [2],
     );
-    assert.strictEqual(findArtifactLinkIndex(relations, 'vstfs:///none'), -1);
-    assert.strictEqual(findArtifactLinkIndex([], URI), -1);
-    assert.strictEqual(findArtifactLinkIndex(undefined, URI), -1);
-    assert.strictEqual(findArtifactLinkIndex(null, URI), -1);
-    assert.strictEqual(
-      findArtifactLinkIndex([{ rel: 'Hyperlink', url: URI }], URI),
-      -1,
+    assert.deepStrictEqual(
+      findArtifactLinkIndexes(relations, 'vstfs:///none'),
+      [],
+    );
+    assert.deepStrictEqual(findArtifactLinkIndexes([], URI), []);
+    assert.deepStrictEqual(findArtifactLinkIndexes(undefined, URI), []);
+    assert.deepStrictEqual(findArtifactLinkIndexes(null, URI), []);
+    assert.deepStrictEqual(
+      findArtifactLinkIndexes([{ rel: 'Hyperlink', url: URI }], URI),
+      [],
     );
   });
 

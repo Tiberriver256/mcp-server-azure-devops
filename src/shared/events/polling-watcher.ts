@@ -135,10 +135,6 @@ export class ResourcePollingWatcher {
     }
   }
 
-  get isStopped(): boolean {
-    return this.stopped;
-  }
-
   private scheduleNext(delayMs: number): void {
     if (this.stopped) {
       return;

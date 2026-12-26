@@ -32,6 +32,16 @@ export interface HostAndOriginValidationOptions {
   allowedOrigins?: readonly string[];
 }
 
+export interface CompiledHostOriginPolicy {
+  readonly allowedHosts: ReadonlySet<string>;
+  readonly allowedOrigins: ReadonlySet<string>;
+}
+
+const DEFAULT_HOST_ORIGIN_POLICY: CompiledHostOriginPolicy = {
+  allowedHosts: LOOPBACK_HOSTNAMES,
+  allowedOrigins: DEFAULT_ALLOWED_ORIGINS,
+};
+
 export type HostAndOriginValidationResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly status: 403; readonly reason: string };
@@ -181,6 +191,62 @@ export function validateHttpServerSecurityConfig(
   }
 }
 
+function isCompiledHostOriginPolicy(
+  value: HostAndOriginValidationOptions | CompiledHostOriginPolicy,
+): value is CompiledHostOriginPolicy {
+  return (
+    value.allowedHosts !== undefined &&
+    !Array.isArray(value.allowedHosts) &&
+    value.allowedOrigins !== undefined &&
+    !Array.isArray(value.allowedOrigins)
+  );
+}
+
+/**
+ * Precompiles `allowedHosts` and `allowedOrigins` allowlists into immutable
+ * port-agnostic lookup sets (including loopback defaults) so per-request
+ * validation runs in O(1) without re-allocating sets or re-parsing entries.
+ * Malformed entries are silently ignored.
+ */
+export function compileHostOriginPolicy(
+  options?: HostAndOriginValidationOptions,
+): CompiledHostOriginPolicy {
+  const hasCustomHosts =
+    options?.allowedHosts !== undefined && options.allowedHosts.length > 0;
+  const hasCustomOrigins =
+    options?.allowedOrigins !== undefined && options.allowedOrigins.length > 0;
+
+  if (!hasCustomHosts && !hasCustomOrigins) {
+    return DEFAULT_HOST_ORIGIN_POLICY;
+  }
+
+  let allowedHosts: ReadonlySet<string> = LOOPBACK_HOSTNAMES;
+  if (hasCustomHosts && options.allowedHosts) {
+    const hosts = new Set<string>(LOOPBACK_HOSTNAMES);
+    for (const entry of options.allowedHosts) {
+      const normalized = parseHostnamePortAgnostic(entry);
+      if (normalized) {
+        hosts.add(normalized);
+      }
+    }
+    allowedHosts = hosts;
+  }
+
+  let allowedOrigins: ReadonlySet<string> = DEFAULT_ALLOWED_ORIGINS;
+  if (hasCustomOrigins && options.allowedOrigins) {
+    const origins = new Set<string>(DEFAULT_ALLOWED_ORIGINS);
+    for (const entry of options.allowedOrigins) {
+      const normalized = parseOriginPortAgnostic(entry);
+      if (normalized) {
+        origins.add(normalized);
+      }
+    }
+    allowedOrigins = origins;
+  }
+
+  return { allowedHosts, allowedOrigins };
+}
+
 /**
  * Validates HTTP `Host` (port-agnostic against loopback + custom allowlist)
  * and `Origin` (when present, port-agnostic scheme+hostname check against
@@ -188,7 +254,9 @@ export function validateHttpServerSecurityConfig(
  */
 export function validateHostAndOriginHeaders(
   headers: Pick<HttpHeaderBag, 'host' | 'origin'>,
-  options: HostAndOriginValidationOptions = {},
+  optionsOrPolicy:
+    | HostAndOriginValidationOptions
+    | CompiledHostOriginPolicy = DEFAULT_HOST_ORIGIN_POLICY,
 ): HostAndOriginValidationResult {
   const rawHost = headers.host;
   if (typeof rawHost !== 'string') {
@@ -208,17 +276,11 @@ export function validateHostAndOriginHeaders(
     };
   }
 
-  const allowedHosts = new Set<string>(LOOPBACK_HOSTNAMES);
-  if (options.allowedHosts) {
-    for (const entry of options.allowedHosts) {
-      const normalized = parseHostnamePortAgnostic(entry);
-      if (normalized) {
-        allowedHosts.add(normalized);
-      }
-    }
-  }
+  const policy = isCompiledHostOriginPolicy(optionsOrPolicy)
+    ? optionsOrPolicy
+    : compileHostOriginPolicy(optionsOrPolicy);
 
-  if (!allowedHosts.has(parsedHost)) {
+  if (!policy.allowedHosts.has(parsedHost)) {
     return {
       ok: false,
       status: 403,
@@ -245,17 +307,7 @@ export function validateHostAndOriginHeaders(
       };
     }
 
-    const allowedOrigins = new Set<string>(DEFAULT_ALLOWED_ORIGINS);
-    if (options.allowedOrigins) {
-      for (const entry of options.allowedOrigins) {
-        const normalized = parseOriginPortAgnostic(entry);
-        if (normalized) {
-          allowedOrigins.add(normalized);
-        }
-      }
-    }
-
-    if (!allowedOrigins.has(parsedOrigin)) {
+    if (!policy.allowedOrigins.has(parsedOrigin)) {
       return {
         ok: false,
         status: 403,

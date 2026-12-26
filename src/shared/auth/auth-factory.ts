@@ -1,5 +1,8 @@
 import type { WebApi } from 'azure-devops-node-api';
-import type { IRequestHandler } from 'azure-devops-node-api/interfaces/common/VsoBaseInterfaces.js';
+import type {
+  IRequestHandler,
+  IRequestOptions,
+} from 'azure-devops-node-api/interfaces/common/VsoBaseInterfaces.js';
 import type {
   IHttpClient,
   IHttpClientResponse,
@@ -97,7 +100,11 @@ export interface AzureIdentityModule {
 }
 
 export interface AzureDevOpsApiModule {
-  WebApi: new (organizationUrl: string, authHandler: IRequestHandler) => WebApi;
+  WebApi: new (
+    organizationUrl: string,
+    authHandler: IRequestHandler,
+    options?: IRequestOptions,
+  ) => WebApi;
   getPersonalAccessTokenHandler: (
     personalAccessToken: string,
   ) => IRequestHandler;
@@ -442,6 +449,34 @@ export function classifyConnectionError(
   return new AzureDevOpsError(`Failed to connect to Azure DevOps: ${message}`);
 }
 
+interface DisposableHttpClient {
+  dispose?: () => void;
+}
+
+interface ApiWithHttpClients {
+  http?: DisposableHttpClient;
+  rest?: {
+    client?: DisposableHttpClient;
+  };
+}
+
+/**
+ * Safely dispose any underlying `typed-rest-client` HttpClient agents on a
+ * `WebApi` or sub-client instance so keep-alive sockets do not block exit.
+ */
+export function disposeApiHttpClients(api: unknown): void {
+  if (typeof api !== 'object' || api === null) {
+    return;
+  }
+  const candidate = api as ApiWithHttpClients;
+  if (typeof candidate.http?.dispose === 'function') {
+    candidate.http.dispose();
+  }
+  if (typeof candidate.rest?.client?.dispose === 'function') {
+    candidate.rest.client.dispose();
+  }
+}
+
 /**
  * Creates an authenticated `WebApi` client for Azure DevOps and verifies
  * API location reachability once.
@@ -455,6 +490,7 @@ export async function createAuthClient(
   const orgDisplay = formatOrgUrlForLog(config.organizationUrl);
   logInfo(`Azure DevOps auth: method=${config.method}, org=${orgDisplay}`);
 
+  let client: WebApi | undefined;
   try {
     const [ado, authHandler] = await Promise.all([
       deps.loadAzureDevOpsApi
@@ -463,12 +499,19 @@ export async function createAuthClient(
       authProvider.createRequestHandler(),
     ]);
 
-    const client = new ado.WebApi(config.organizationUrl, authHandler);
+    client = new ado.WebApi(config.organizationUrl, authHandler, {
+      keepAlive: true,
+    });
     const locationsApi = await client.getLocationsApi();
-    await locationsApi.getResourceAreas();
+    try {
+      await locationsApi.getResourceAreas();
+    } finally {
+      disposeApiHttpClients(locationsApi);
+    }
 
     return client;
   } catch (error) {
+    disposeApiHttpClients(client);
     throw classifyConnectionError(error, config.organizationUrl);
   }
 }

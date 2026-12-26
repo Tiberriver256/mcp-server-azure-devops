@@ -3,6 +3,7 @@ import { WorkItemExpand } from 'azure-devops-node-api/interfaces/WorkItemTrackin
 import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
 import { planGuidResolution, planPullRequestLink } from '../pr-link-core.ts';
 import type {
@@ -10,7 +11,6 @@ import type {
   PullRequestLinkGuids,
   PullRequestLinkOutcome,
 } from '../pr-link-core.ts';
-import { isNotFoundError } from '../resolve-work-item-project.ts';
 import type { WorkItem } from '../types.ts';
 import {
   buildPullRequestArtifactUri,

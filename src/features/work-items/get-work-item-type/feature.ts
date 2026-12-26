@@ -3,7 +3,9 @@ import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
+import type { SharedMetadataCacheHandle } from '../../../shared/session/azure-devops-session.ts';
 import {
   buildFormLayoutCacheKey,
   extractWorkItemTypeMetadata,
@@ -17,19 +19,8 @@ import type {
 export interface GetWorkItemTypeOptions {
   readonly projectId: string;
   readonly workItemType: string;
-  readonly sessionCache?: Map<string, unknown>;
+  readonly sessionCache?: SharedMetadataCacheHandle;
   readonly organizationKey?: string;
-}
-
-function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-  const errorObj = error as {
-    statusCode?: number;
-    response?: { status?: number };
-  };
-  return errorObj.statusCode === 404 || errorObj.response?.status === 404;
 }
 
 /**

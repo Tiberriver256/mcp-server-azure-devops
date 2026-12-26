@@ -300,10 +300,14 @@ export const pullRequestsFeature: FeatureModule = {
       idempotent: false,
       handler: async (ctx, args) => {
         const connection = await ctx.getWebApi();
-        return await mergePullRequest(connection, {
-          ...args,
-          projectId: ctx.resolveOptionalProjectId(args.projectId),
-        });
+        return await mergePullRequest(
+          connection,
+          {
+            ...args,
+            projectId: ctx.resolveOptionalProjectId(args.projectId),
+          },
+          ctx,
+        );
       },
     }),
     defineTool({

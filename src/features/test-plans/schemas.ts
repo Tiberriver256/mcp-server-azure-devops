@@ -11,7 +11,7 @@ const projectIdField = z
 const positiveIntId = z.number().int().positive();
 
 const isoDateString = z.string().refine(isValidIsoDateString, {
-  message:
+  error:
     'Must be a valid ISO 8601 date or date-time string (e.g., "2026-06-01" or "2026-06-01T00:00:00Z")',
 });
 

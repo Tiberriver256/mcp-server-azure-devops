@@ -3,6 +3,7 @@ import {
   HTTP_LOCKED_OUT_TOOLS,
   MAX_MCP_BODY_BYTES,
   MAX_WEBHOOK_BODY_BYTES,
+  compileHostOriginPolicy,
   isLoopbackHost,
   isTrustedProxyPeer,
   normalizeClientIp,
@@ -15,6 +16,7 @@ import {
   verifyHttpBearerAuthHeaders,
 } from './http-security-policy.ts';
 import type {
+  CompiledHostOriginPolicy,
   HostAndOriginValidationOptions,
   HostAndOriginValidationResult,
   HttpHeaderBag,
@@ -27,6 +29,7 @@ export {
   HTTP_LOCKED_OUT_TOOLS,
   MAX_MCP_BODY_BYTES,
   MAX_WEBHOOK_BODY_BYTES,
+  compileHostOriginPolicy,
   isLoopbackHost,
   isTrustedProxyPeer,
   normalizeClientIp,
@@ -39,6 +42,7 @@ export {
   verifyHttpBearerAuthHeaders,
 };
 export type {
+  CompiledHostOriginPolicy,
   HostAndOriginValidationOptions,
   HostAndOriginValidationResult,
   HttpHeaderBag,
@@ -60,7 +64,7 @@ export type ReadBoundedBodyResult =
  */
 export function validateHostAndOrigin(
   req: IncomingMessage,
-  options: HostAndOriginValidationOptions = {},
+  options?: HostAndOriginValidationOptions | CompiledHostOriginPolicy,
 ): HostAndOriginValidationResult {
   return validateHostAndOriginHeaders(req.headers, options);
 }

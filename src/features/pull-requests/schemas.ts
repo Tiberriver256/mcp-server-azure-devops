@@ -261,7 +261,7 @@ export const AddPullRequestCommentSchema = z
     // If we're creating a new thread (no threadId), status is required
     if (!data.threadId && !data.status) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'Status is required when creating a new thread',
         path: ['status'],
       });
@@ -270,13 +270,13 @@ export const AddPullRequestCommentSchema = z
     if (data.endLineNumber !== undefined) {
       if (!data.filePath || data.lineNumber === undefined) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           message: 'endLineNumber requires filePath and lineNumber',
           path: ['endLineNumber'],
         });
       } else if (data.endLineNumber < data.lineNumber) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           message: 'endLineNumber must not be less than lineNumber',
           path: ['endLineNumber'],
         });
@@ -360,19 +360,6 @@ export const GetPullRequestChecksSchema = z.object({
   organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
   pullRequestId: z.number().describe('The ID of the pull request'),
-});
-
-export const PullRequestFileChangeSchema = z.object({
-  path: z.string().describe('Path of the changed file'),
-  patch: z.string().describe('Unified diff of the file'),
-});
-
-export const GetPullRequestChangesResponseSchema = z.object({
-  changes: z.any(),
-  evaluations: z.array(z.any()),
-  files: z.array(PullRequestFileChangeSchema),
-  sourceRefName: z.string().optional(),
-  targetRefName: z.string().optional(),
 });
 
 /**
@@ -482,14 +469,14 @@ export const MergePullRequestSchema = z
   .superRefine((data, ctx) => {
     if (data.bypassReason !== undefined && data.bypassPolicy !== true) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'bypassReason requires bypassPolicy to be true',
         path: ['bypassReason'],
       });
     }
     if (data.autoComplete === false && data.bypassPolicy === true) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'bypassPolicy cannot be used when canceling auto-complete',
         path: ['bypassPolicy'],
       });
@@ -499,7 +486,7 @@ export const MergePullRequestSchema = z
       data.autoComplete !== true
     ) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'autoCompleteIgnoreConfigIds requires autoComplete to be true',
         path: ['autoCompleteIgnoreConfigIds'],
       });
@@ -600,7 +587,7 @@ const ReviewerEntrySchema = z.union([
         ),
     })
     .refine((entry) => Boolean(entry.id ?? entry.reviewer), {
-      message: 'Reviewer object must specify id or reviewer',
+      error: 'Reviewer object must specify id or reviewer',
     }),
 ]);
 
@@ -661,7 +648,7 @@ export const ManagePullRequestReviewersSchema = z
         typeof data.reviewerId === 'string' && data.reviewerId.length > 0;
       if (!hasReviewers && !hasSingleReviewer) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           message: `Action '${data.action}' requires at least one reviewer via 'reviewers' or 'reviewerId'`,
           path: ['reviewers'],
         });
@@ -761,7 +748,7 @@ export const UpdatePullRequestCommentSchema = z.object({
   content: z
     .string()
     .refine((value) => value.trim().length > 0, {
-      message: 'content must be a non-empty string',
+      error: 'content must be a non-empty string',
     })
     .describe('The updated markdown content of the comment'),
 });

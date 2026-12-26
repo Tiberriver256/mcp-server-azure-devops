@@ -7,7 +7,6 @@ import type {
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 
 export type PullRequest = GitPullRequest;
-export type PullRequestComment = Comment;
 
 /**
  * Extended Comment type with string enum values

@@ -1,4 +1,8 @@
 import type { Change } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
+import {
+  normalizeIdentityRef,
+  toIsoDateStringPreservingRaw,
+} from '../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 
 export const DEFAULT_BUILD_CHANGES_TOP = 50;
@@ -70,39 +74,6 @@ export function validateBuildChangesInput(input: {
   };
 }
 
-function isDate(value: unknown): value is Date {
-  return Object.prototype.toString.call(value) === '[object Date]';
-}
-
-function toIsoDateString(
-  value: Date | string | null | undefined,
-): string | undefined {
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-  }
-  if (isDate(value)) {
-    return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
-  }
-  return undefined;
-}
-
-function normalizeAuthor(
-  author:
-    | { id?: string; displayName?: string; uniqueName?: string }
-    | undefined,
-): BuildChangeAuthorSummary | undefined {
-  if (!author) {
-    return undefined;
-  }
-  const summary: BuildChangeAuthorSummary = {
-    ...(author.id ? { id: author.id } : {}),
-    ...(author.displayName ? { displayName: author.displayName } : {}),
-    ...(author.uniqueName ? { uniqueName: author.uniqueName } : {}),
-  };
-  return Object.keys(summary).length > 0 ? summary : undefined;
-}
-
 /**
  * Normalize build changes returned by `buildApi.getBuildChanges`.
  */
@@ -115,8 +86,8 @@ export function normalizeBuildChanges(
   },
 ): GetBuildChangesResult {
   const changes: BuildChangeSummary[] = (rawChanges ?? []).map((change) => {
-    const author = normalizeAuthor(change.author);
-    const timestamp = toIsoDateString(change.timestamp);
+    const author = normalizeIdentityRef(change.author);
+    const timestamp = toIsoDateStringPreservingRaw(change.timestamp);
     return {
       ...(change.id ? { id: change.id } : {}),
       ...(change.type ? { type: change.type } : {}),

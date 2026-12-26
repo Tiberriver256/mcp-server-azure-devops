@@ -92,17 +92,6 @@ export function findArtifactLinkIndexes(
 }
 
 /**
- * Find the index of the first `ArtifactLink` relation that points at
- * `artifactUri`, or `-1` when absent.
- */
-export function findArtifactLinkIndex(
-  relations: readonly RelationLike[] | null | undefined,
-  artifactUri: string,
-): number {
-  return findArtifactLinkIndexes(relations, artifactUri)[0] ?? -1;
-}
-
-/**
  * Plan the JSON Patch needed to add or remove a pull request `ArtifactLink`.
  * Returns `changed: false` when the work item already matches the desired
  * state, so repeat calls converge without writes. A remove deletes every

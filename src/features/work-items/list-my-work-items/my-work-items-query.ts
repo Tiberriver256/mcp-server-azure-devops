@@ -2,6 +2,11 @@ import type {
   AccountRecentActivityWorkItemModel2,
   WorkItem,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import {
+  asNonEmptyString,
+  parseIsoDate,
+  validateOffsetPagination,
+} from '../../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/azure-devops-errors.ts';
 import { escapeWiqlString } from '../list-work-items/query-result.ts';
 
@@ -49,19 +54,6 @@ function hasControlChars(value: string): boolean {
     }
   }
   return false;
-}
-
-function isDateLike(
-  value: unknown,
-): value is { getTime: () => number; toISOString: () => string } {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'getTime' in value &&
-    typeof value.getTime === 'function' &&
-    'toISOString' in value &&
-    typeof value.toISOString === 'function'
-  );
 }
 
 const CLOSED_STATES_LOWER = new Set(
@@ -167,24 +159,10 @@ export function validateMyWorkItemsPagination(
   top?: number,
   skip?: number,
 ): { readonly top: number; readonly skip: number } {
-  const resolvedTop = top ?? DEFAULT_MY_WORK_ITEMS_TOP;
-  const resolvedSkip = skip ?? 0;
-
-  if (
-    !Number.isInteger(resolvedTop) ||
-    resolvedTop < 1 ||
-    resolvedTop > MAX_MY_WORK_ITEMS_TOP
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid top value '${resolvedTop}'. Must be an integer between 1 and ${MAX_MY_WORK_ITEMS_TOP}.`,
-    );
-  }
-  if (!Number.isInteger(resolvedSkip) || resolvedSkip < 0) {
-    throw new AzureDevOpsValidationError(
-      `Invalid skip value '${resolvedSkip}'. Must be a non-negative integer.`,
-    );
-  }
-  return { top: resolvedTop, skip: resolvedSkip };
+  return validateOffsetPagination(top, skip, {
+    defaultTop: DEFAULT_MY_WORK_ITEMS_TOP,
+    maxTop: MAX_MY_WORK_ITEMS_TOP,
+  });
 }
 
 /**
@@ -249,19 +227,7 @@ export function normalizeActivityType(
  * Normalize a `Date` or date string into a canonical ISO-8601 timestamp string.
  */
 export function toIsoDateString(value: unknown): string | undefined {
-  if (isDateLike(value)) {
-    const ms = value.getTime();
-    return Number.isFinite(ms) ? value.toISOString() : undefined;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) {
-      return undefined;
-    }
-    const ms = Date.parse(trimmed);
-    return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
-  }
-  return undefined;
+  return parseIsoDate(value);
 }
 
 /**
@@ -287,14 +253,6 @@ export function extractIdentityDisplayName(value: unknown): string | undefined {
     }
   }
   return undefined;
-}
-
-function asNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 function asFiniteNumber(value: unknown): number | undefined {

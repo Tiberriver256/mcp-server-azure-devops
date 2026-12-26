@@ -1,5 +1,9 @@
 import type { Build } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import { normalizeOptionalGitFullRef } from '../../../shared/domain/ado-identifiers.ts';
+import {
+  asNonEmptyString,
+  parseIsoDate,
+} from '../../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/azure-devops-errors.ts';
 
 export const MY_PIPELINE_RUN_STATUSES = [
@@ -88,43 +92,6 @@ export interface ListMyPipelineRunsResult {
   readonly hasMore: boolean;
   readonly continuationToken?: string;
   readonly runs: MyPipelineRunSummary[];
-}
-
-function asNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function isDateLike(
-  value: unknown,
-): value is { getTime: () => number; toISOString: () => string } {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'getTime' in value &&
-    typeof value.getTime === 'function' &&
-    'toISOString' in value &&
-    typeof value.toISOString === 'function'
-  );
-}
-
-function toIsoDate(value: Date | string | undefined): string | undefined {
-  if (isDateLike(value)) {
-    const ms = value.getTime();
-    return Number.isFinite(ms) ? value.toISOString() : undefined;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) {
-      return undefined;
-    }
-    const ms = Date.parse(trimmed);
-    return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
-  }
-  return undefined;
 }
 
 function parseSortableMs(iso?: string): number {
@@ -291,9 +258,9 @@ export function normalizeMyPipelineRuns(
     const result = formatBuildResult(build.result);
     const sourceBranch = asNonEmptyString(build.sourceBranch);
     const sourceVersion = asNonEmptyString(build.sourceVersion);
-    const queueTime = toIsoDate(build.queueTime);
-    const startTime = toIsoDate(build.startTime);
-    const finishTime = toIsoDate(build.finishTime);
+    const queueTime = parseIsoDate(build.queueTime);
+    const startTime = parseIsoDate(build.startTime);
+    const finishTime = parseIsoDate(build.finishTime);
     const requestedFor =
       asNonEmptyString(build.requestedFor?.displayName) ??
       asNonEmptyString(build.requestedFor?.uniqueName);

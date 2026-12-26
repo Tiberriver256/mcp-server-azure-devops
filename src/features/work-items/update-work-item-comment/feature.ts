@@ -3,16 +3,14 @@ import type { ApiResourceLocation } from 'azure-devops-node-api/interfaces/commo
 import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
 import {
   planCommentUpdate,
   validateCommentUpdateInput,
 } from '../comment-update-core.ts';
 import type { CommentUpdateInput } from '../comment-update-core.ts';
-import {
-  isNotFoundError,
-  resolveWorkItemProjectId,
-} from '../resolve-work-item-project.ts';
+import { resolveWorkItemProjectId } from '../resolve-work-item-project.ts';
 import type { Comment } from '../types.ts';
 
 const WIT_AREA = 'wit';

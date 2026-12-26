@@ -27,7 +27,10 @@ import {
   ALL_KNOWN_TOOL_NAMES,
   KNOWN_TOOLS_BY_TOOLSET,
 } from './features/toolset-loader.ts';
-import type { ToolsetName } from './shared/config/index.ts';
+import type {
+  ResolvedToolCatalog,
+  ToolsetName,
+} from './shared/config/index.ts';
 import { VERSION, resolveEnabledTools } from './shared/config/index.ts';
 import type {
   AzureDevOpsConfig,
@@ -55,6 +58,7 @@ import {
 } from './shared/security/spotlighting.ts';
 import {
   createAzureDevOpsSession,
+  disposeAzureDevOpsSession,
   throwIfAborted,
   withToolExecutionContext,
 } from './shared/session/azure-devops-session.ts';
@@ -170,6 +174,129 @@ const EVENTS_DISABLED_MESSAGE =
 
 const DYNAMIC_WORK_ITEM_SCHEMA_TIMEOUT_MS = 2_000;
 const DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX = 'dynamicWorkItemTools:';
+const MAX_MEMOIZED_TOOL_CATALOGS = 64;
+
+type StaticListToolsResult = {
+  tools: Array<{
+    name: string;
+    title: string;
+    description: string;
+    inputSchema: Record<string, unknown>;
+    outputSchema?: Record<string, unknown>;
+    execution?: { taskSupport: 'optional' };
+    annotations: ToolAnnotations;
+  }>;
+};
+
+interface MemoizedToolCatalogEntry {
+  readonly toolCatalog: ResolvedToolCatalog<RegisteredTool>;
+  readonly enabledToolMap: ReadonlyMap<string, RegisteredTool>;
+  readonly eventsEnabled: boolean;
+  readonly hasDynamicWorkItemSchemaTargets: boolean;
+  staticListToolsResult: StaticListToolsResult | null;
+}
+
+const toolCatalogMemoCache = new WeakMap<
+  readonly FeatureModule[],
+  WeakMap<ReadonlySet<string>, Map<string, MemoizedToolCatalogEntry>>
+>();
+
+function buildToolCatalogCacheKey(options: {
+  readonly toolsets?: readonly string[];
+  readonly enabledTools?: readonly string[];
+  readonly disabledTools?: readonly string[];
+  readonly readOnly: boolean;
+  readonly supportsTasks: boolean;
+}): string {
+  return JSON.stringify([
+    options.toolsets ?? null,
+    options.enabledTools ?? null,
+    options.disabledTools ?? null,
+    options.readOnly,
+    options.supportsTasks,
+  ]);
+}
+
+function getOrResolveMemoizedToolCatalog(
+  featureModules: readonly FeatureModule[],
+  allKnownToolNames: ReadonlySet<string>,
+  options: {
+    readonly toolsets?: readonly string[];
+    readonly enabledTools?: readonly string[];
+    readonly disabledTools?: readonly string[];
+    readonly readOnly: boolean;
+    readonly supportsTasks: boolean;
+  },
+): { readonly cacheKey: string; readonly entry: MemoizedToolCatalogEntry } {
+  const cacheKey = buildToolCatalogCacheKey(options);
+
+  let byKnownNames = toolCatalogMemoCache.get(featureModules);
+  if (!byKnownNames) {
+    byKnownNames = new WeakMap();
+    toolCatalogMemoCache.set(featureModules, byKnownNames);
+  }
+
+  let entries = byKnownNames.get(allKnownToolNames);
+  if (!entries) {
+    entries = new Map();
+    byKnownNames.set(allKnownToolNames, entries);
+  }
+
+  const existing = entries.get(cacheKey);
+  if (existing) {
+    // Refresh LRU order
+    entries.delete(cacheKey);
+    entries.set(cacheKey, existing);
+    return { cacheKey, entry: existing };
+  }
+
+  const registry: Partial<Record<ToolsetName, readonly RegisteredTool[]>> = {};
+  for (const mod of featureModules) {
+    registry[mod.toolset] = mod.tools;
+  }
+
+  const toolCatalog = resolveEnabledTools(
+    registry,
+    {
+      toolsets: options.toolsets,
+      enabledTools: options.enabledTools,
+      disabledTools: options.disabledTools,
+      readOnly: options.readOnly,
+    },
+    allKnownToolNames,
+  );
+
+  const enabledToolMap = new Map<string, RegisteredTool>();
+  for (const tool of toolCatalog.tools) {
+    enabledToolMap.set(tool.name, tool);
+  }
+
+  const eventsEnabled = KNOWN_TOOLS_BY_TOOLSET.events.some((toolName) =>
+    enabledToolMap.has(toolName),
+  );
+
+  const hasDynamicWorkItemSchemaTargets = toolCatalog.tools.some((tool) =>
+    DYNAMIC_WORK_ITEM_SCHEMA_TOOL_NAMES.has(tool.name),
+  );
+
+  const created: MemoizedToolCatalogEntry = {
+    toolCatalog,
+    enabledToolMap,
+    eventsEnabled,
+    hasDynamicWorkItemSchemaTargets,
+    staticListToolsResult: null,
+  };
+
+  if (entries.size >= MAX_MEMOIZED_TOOL_CATALOGS) {
+    const oldest = entries.keys().next().value;
+    if (oldest !== undefined) {
+      entries.delete(oldest);
+    }
+  }
+  entries.set(cacheKey, created);
+
+  return { cacheKey, entry: created };
+}
 
 async function withStrictTimeout<T>(
   promise: Promise<T>,
@@ -273,14 +400,33 @@ export function createAzureDevOpsServerFromModules(
   sessionDeps?: CreateSessionOptions,
   allKnownToolNames: ReadonlySet<string> = ALL_KNOWN_TOOL_NAMES,
 ): Server {
-  const ownsEventEngine = !sessionDeps?.eventEngine;
-  const eventEngine =
-    sessionDeps?.eventEngine ??
-    new EventEngine({
-      bufferSize: config.eventBufferSize,
-      pollIntervalMs: config.eventPollIntervalMs,
-    });
   const sessionId = sessionDeps?.sessionId ?? `session-${randomUUID()}`;
+  const supportsTasks = config.supportsTasks !== false;
+
+  const { cacheKey: toolCatalogCacheKey, entry: memoizedCatalog } =
+    getOrResolveMemoizedToolCatalog(featureModules, allKnownToolNames, {
+      toolsets: config.toolsets,
+      enabledTools: config.enabledTools,
+      disabledTools: config.disabledTools,
+      readOnly: config.readOnly === true,
+      supportsTasks,
+    });
+
+  const {
+    toolCatalog,
+    enabledToolMap,
+    eventsEnabled,
+    hasDynamicWorkItemSchemaTargets,
+  } = memoizedCatalog;
+
+  const ownsEventEngine = eventsEnabled && !sessionDeps?.eventEngine;
+  const eventEngine = eventsEnabled
+    ? (sessionDeps?.eventEngine ??
+      new EventEngine({
+        bufferSize: config.eventBufferSize,
+        pollIntervalMs: config.eventPollIntervalMs,
+      }))
+    : undefined;
 
   const session = createAzureDevOpsSession(config, {
     ...sessionDeps,
@@ -288,58 +434,16 @@ export function createAzureDevOpsServerFromModules(
     sessionId,
   });
 
-  const registry: Partial<Record<ToolsetName, readonly RegisteredTool[]>> = {};
-  for (const mod of featureModules) {
-    registry[mod.toolset] = mod.tools;
-  }
-
-  const toolCatalog = resolveEnabledTools(
-    registry,
-    {
-      toolsets: session.config.toolsets,
-      enabledTools: session.config.enabledTools,
-      disabledTools: session.config.disabledTools,
-      readOnly: session.config.readOnly,
-    },
-    allKnownToolNames,
-  );
-
-  const enabledToolMap = new Map<string, RegisteredTool>();
-  for (const tool of toolCatalog.tools) {
-    enabledToolMap.set(tool.name, tool);
-  }
-
-  const eventsEnabled = KNOWN_TOOLS_BY_TOOLSET.events.some((toolName) =>
-    enabledToolMap.has(toolName),
-  );
-
-  const hasDynamicWorkItemSchemaTargets = toolCatalog.tools.some((tool) =>
-    DYNAMIC_WORK_ITEM_SCHEMA_TOOL_NAMES.has(tool.name),
-  );
-
-  const assertEventsEnabled = (): void => {
-    if (!eventsEnabled) {
+  const requireEventEngine = (): EventEngine => {
+    if (!eventsEnabled || !eventEngine) {
       throw new McpError(ErrorCode.InvalidRequest, EVENTS_DISABLED_MESSAGE);
     }
+    return eventEngine;
   };
 
-  const supportsTasks = session.config.supportsTasks !== false;
-
-  let cachedListToolsResult: {
-    tools: Array<{
-      name: string;
-      title: string;
-      description: string;
-      inputSchema: Record<string, unknown>;
-      outputSchema?: Record<string, unknown>;
-      execution?: { taskSupport: 'optional' };
-      annotations: ToolAnnotations;
-    }>;
-  } | null = null;
-
-  const getListToolsResult = () => {
-    if (!cachedListToolsResult) {
-      cachedListToolsResult = {
+  const getListToolsResult = (): StaticListToolsResult => {
+    if (!memoizedCatalog.staticListToolsResult) {
+      memoizedCatalog.staticListToolsResult = {
         tools: toolCatalog.tools.map((tool) => {
           const def = tool.toDefinition();
           return {
@@ -356,7 +460,7 @@ export function createAzureDevOpsServerFromModules(
         }),
       };
     }
-    return cachedListToolsResult;
+    return memoizedCatalog.staticListToolsResult;
   };
 
   interface TaskTerminalWaiter {
@@ -488,6 +592,12 @@ export function createAzureDevOpsServerFromModules(
 
   const WORKSPACE_HINT_CACHE_KEY = 'workspace:roots-hint';
   let rootsGeneration = 0;
+  let workspaceHintInFlight:
+    | {
+        readonly generation: number;
+        readonly promise: Promise<WorkspaceHint | undefined>;
+      }
+    | undefined;
   interface WorkspaceHintCacheEntry {
     readonly resolved: true;
     readonly hint: WorkspaceHint | undefined;
@@ -526,50 +636,66 @@ export function createAzureDevOpsServerFromModules(
     }
 
     const generation = rootsGeneration;
-    let hint: WorkspaceHint | undefined;
-    try {
-      const rootsResult = await server.listRoots();
-      const localPaths = parseFileRootUris(rootsResult.roots ?? []);
-      if (localPaths.length > 0) {
-        const detectGitRemote: (
-          cwd: string,
-        ) => DetectedGitRemoteInfo | undefined =
-          sessionDeps?.detectGitRemote ??
-          (await loadLazy('./cli/probe.js', () => import('./cli/probe.ts')))
-            .detectAzureDevOpsFromGitCwd;
-        const detected: DetectedWorkspaceRemote[] = [];
-        for (const localPath of localPaths) {
-          try {
-            const remote = detectGitRemote(localPath);
-            if (remote) {
-              detected.push({
-                path: localPath,
-                orgUrl: remote.orgUrl,
-                project: remote.project,
-                repository: remote.repository,
-                isCloud: remote.isCloud,
-              });
-            }
-          } catch {
-            // Skip unreadable or non-Git roots without failing the request.
-          }
-        }
-        hint = selectMatchingWorkspaceHint(
-          session.config.organizationUrl,
-          detected,
-        );
-      }
-    } catch {
-      hint = undefined;
+    if (workspaceHintInFlight?.generation === generation) {
+      return workspaceHintInFlight.promise;
     }
 
-    if (generation === rootsGeneration) {
-      session.sessionCache?.set(WORKSPACE_HINT_CACHE_KEY, {
-        resolved: true,
-        hint,
-      } satisfies WorkspaceHintCacheEntry);
-    }
-    return hint;
+    const lookupPromise = (async (): Promise<WorkspaceHint | undefined> => {
+      let hint: WorkspaceHint | undefined;
+      try {
+        const rootsResult = await server.listRoots();
+        const localPaths = parseFileRootUris(rootsResult.roots ?? []);
+        if (localPaths.length > 0) {
+          const detectGitRemote: (
+            cwd: string,
+          ) =>
+            | DetectedGitRemoteInfo
+            | undefined
+            | Promise<DetectedGitRemoteInfo | undefined> =
+            sessionDeps?.detectGitRemote ??
+            (await loadLazy('./cli/probe.js', () => import('./cli/probe.ts')))
+              .detectAzureDevOpsFromGitCwdAsync;
+          const detected: DetectedWorkspaceRemote[] = [];
+          for (const localPath of localPaths) {
+            try {
+              const remote = await detectGitRemote(localPath);
+              if (remote) {
+                detected.push({
+                  path: localPath,
+                  orgUrl: remote.orgUrl,
+                  project: remote.project,
+                  repository: remote.repository,
+                  isCloud: remote.isCloud,
+                });
+              }
+            } catch {
+              // Skip unreadable or non-Git roots without failing the request.
+            }
+          }
+          hint = selectMatchingWorkspaceHint(
+            session.config.organizationUrl,
+            detected,
+          );
+        }
+      } catch {
+        hint = undefined;
+      }
+
+      if (generation === rootsGeneration) {
+        session.sessionCache?.set(WORKSPACE_HINT_CACHE_KEY, {
+          resolved: true,
+          hint,
+        } satisfies WorkspaceHintCacheEntry);
+      }
+      return hint;
+    })().finally(() => {
+      if (workspaceHintInFlight?.generation === generation) {
+        workspaceHintInFlight = undefined;
+      }
+    });
+
+    workspaceHintInFlight = { generation, promise: lookupPromise };
+    return lookupPromise;
   };
 
   const getCachedCompletionCandidates = async (
@@ -579,11 +705,11 @@ export function createAzureDevOpsServerFromModules(
   ): Promise<readonly string[]> => {
     const now = Date.now();
     const rawCached = session.sessionCache?.get(cacheKey);
-    if (
-      isCompletionCacheEntry(rawCached) &&
-      isCompletionCacheFresh(rawCached, now)
-    ) {
-      return rawCached.candidates;
+    if (isCompletionCacheEntry(rawCached)) {
+      if (isCompletionCacheFresh(rawCached, now)) {
+        return rawCached.candidates;
+      }
+      session.sessionCache?.delete(cacheKey);
     }
     try {
       const live = await fetcher();
@@ -763,10 +889,12 @@ export function createAzureDevOpsServerFromModules(
     taskTerminalWaiters.clear();
     taskStoreState = createTaskStoreState<McpCallToolResult>();
     sessionLogLevels.clear();
+    // Clear only request/session-owned state; never clear injected shared caches.
     session.sessionCache?.clear();
-    eventEngine.cleanupSession(sessionId);
+    disposeAzureDevOpsSession(session);
+    eventEngine?.cleanupSession(sessionId);
     if (ownsEventEngine) {
-      eventEngine.close();
+      eventEngine?.close();
     }
   };
 
@@ -786,6 +914,7 @@ export function createAzureDevOpsServerFromModules(
 
   server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
     rootsGeneration += 1;
+    workspaceHintInFlight = undefined;
     session.sessionCache?.delete(WORKSPACE_HINT_CACHE_KEY);
     if (session.sessionCache) {
       for (const key of Array.from(session.sessionCache.keys())) {
@@ -910,8 +1039,10 @@ export function createAzureDevOpsServerFromModules(
 
     const dynamicOrgKey =
       session.baseUrls.organization ?? session.baseUrls.collection ?? 'default';
-    const cacheKey = `${DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX}${dynamicOrgKey.trim().toLowerCase()}\0${targetProject.trim().toLowerCase()}`;
-    const cached = session.sessionCache?.get(cacheKey);
+    const cacheKey = `${DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX}${dynamicOrgKey.trim().toLowerCase()}\0${targetProject.trim().toLowerCase()}\0${toolCatalogCacheKey}`;
+    const schemaCache = session.sharedMetadataCache ?? session.sessionCache;
+    const cached =
+      schemaCache?.get(cacheKey) ?? session.sessionCache?.get(cacheKey);
     if (isDynamicWorkItemToolsCacheEntry(cached)) {
       return cached.result;
     }
@@ -948,14 +1079,14 @@ export function createAzureDevOpsServerFromModules(
               : undefined,
           });
 
-          if (generation === rootsGeneration && session.sessionCache) {
+          if (generation === rootsGeneration && schemaCache) {
             for (const entry of catalog.formLayouts) {
               const layoutKey = buildFormLayoutCacheKey(
                 dynamicOrgKey,
                 targetProject,
                 entry.workItemTypeName,
               );
-              session.sessionCache.set(layoutKey, entry.layout);
+              schemaCache.set(layoutKey, entry.layout);
             }
           }
 
@@ -974,7 +1105,7 @@ export function createAzureDevOpsServerFromModules(
       );
 
       if (generation === rootsGeneration) {
-        session.sessionCache?.set(cacheKey, {
+        schemaCache?.set(cacheKey, {
           resolved: true,
           result: enrichedResult,
         } satisfies DynamicWorkItemToolsCacheEntry);
@@ -982,6 +1113,8 @@ export function createAzureDevOpsServerFromModules(
       return enrichedResult;
     } catch {
       if (generation === rootsGeneration) {
+        // Cache fallback only in per-request/session state so transient errors
+        // never poison an injected shared cache.
         session.sessionCache?.set(cacheKey, {
           resolved: true,
           result: staticResult,
@@ -1006,9 +1139,9 @@ export function createAzureDevOpsServerFromModules(
 
   server.setRequestHandler(SubscribeRequestSchema, async (request) => {
     try {
-      assertEventsEnabled();
+      const activeEventEngine = requireEventEngine();
       const uri = request.params.uri;
-      await eventEngine.subscribeResource(
+      await activeEventEngine.subscribeResource(
         sessionId,
         uri,
         session,
@@ -1033,8 +1166,8 @@ export function createAzureDevOpsServerFromModules(
 
   server.setRequestHandler(UnsubscribeRequestSchema, (request) => {
     try {
-      assertEventsEnabled();
-      eventEngine.unsubscribeResource(sessionId, request.params.uri);
+      const activeEventEngine = requireEventEngine();
+      activeEventEngine.unsubscribeResource(sessionId, request.params.uri);
       return {};
     } catch (error) {
       toMcpProtocolError(error);
@@ -1043,8 +1176,8 @@ export function createAzureDevOpsServerFromModules(
 
   server.setRequestHandler(EventsListRequestSchema, () => {
     try {
-      assertEventsEnabled();
-      const res = eventEngine.listEvents();
+      const activeEventEngine = requireEventEngine();
+      const res = activeEventEngine.listEvents();
       return {
         resultType: res.resultType,
         events: [...res.events],
@@ -1056,8 +1189,8 @@ export function createAzureDevOpsServerFromModules(
 
   server.setRequestHandler(EventsPollRequestSchema, (request) => {
     try {
-      assertEventsEnabled();
-      const res = eventEngine.pollEvents(request.params ?? {});
+      const activeEventEngine = requireEventEngine();
+      const res = activeEventEngine.pollEvents(request.params ?? {});
       return {
         resultType: res.resultType,
         events: [...res.events],
@@ -1075,8 +1208,8 @@ export function createAzureDevOpsServerFromModules(
     EventsStreamRequestSchema,
     async (request, extra) => {
       try {
-        assertEventsEnabled();
-        await eventEngine.openStream(
+        const activeEventEngine = requireEventEngine();
+        await activeEventEngine.openStream(
           request.params ?? {},
           async (notification) => {
             await extra.sendNotification({
@@ -1099,14 +1232,16 @@ export function createAzureDevOpsServerFromModules(
   );
 
   server.setRequestHandler(EventsSubscribeRequestSchema, () => {
-    assertEventsEnabled();
-    toMcpProtocolError(eventEngine.createUnsupportedError('events/subscribe'));
+    const activeEventEngine = requireEventEngine();
+    toMcpProtocolError(
+      activeEventEngine.createUnsupportedError('events/subscribe'),
+    );
   });
 
   server.setRequestHandler(EventsUnsubscribeRequestSchema, () => {
-    assertEventsEnabled();
+    const activeEventEngine = requireEventEngine();
     toMcpProtocolError(
-      eventEngine.createUnsupportedError('events/unsubscribe'),
+      activeEventEngine.createUnsupportedError('events/unsubscribe'),
     );
   });
 
@@ -1115,8 +1250,8 @@ export function createAzureDevOpsServerFromModules(
     async (request, extra) => {
       try {
         if (isAdoEventResourceUri(request.params.uri)) {
-          assertEventsEnabled();
-          const feed = eventEngine.readEventResource(request.params.uri);
+          const activeEventEngine = requireEventEngine();
+          const feed = activeEventEngine.readEventResource(request.params.uri);
           return {
             contents: [
               {
@@ -1140,7 +1275,7 @@ export function createAzureDevOpsServerFromModules(
           const metadata = await getWorkItemType(connection, {
             projectId: parsedType.project,
             workItemType: parsedType.workItemType,
-            sessionCache: session.sessionCache,
+            sessionCache: session.sharedMetadataCache ?? session.sessionCache,
             organizationKey: parsedType.organization,
           });
           return {

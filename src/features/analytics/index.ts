@@ -8,7 +8,6 @@ export {
   buildSingleOpBatchPayload,
   escapeODataStringLiteral,
   extractODataServiceRelativeTarget,
-  findDateTimeWithoutTimezone,
   mapAnalyticsStatusError,
   normalizeSelectColumns,
   parseSingleOpBatchResponse,
@@ -24,7 +23,14 @@ export {
   executeODataGetOrBatch,
   mapAnalyticsHttpError,
 } from './odata-transport.ts';
-export { getAnalyticsSchema } from './get-analytics-schema/feature.ts';
+export {
+  ANALYTICS_METADATA_CACHE_PREFIX,
+  buildAnalyticsMetadataCacheKey,
+  DEFAULT_ANALYTICS_METADATA_CACHE_MAX_ENTRIES,
+  DEFAULT_ANALYTICS_METADATA_CACHE_TTL_MS,
+  getAnalyticsSchema,
+} from './get-analytics-schema/feature.ts';
+export type { GetAnalyticsSchemaCacheOptions } from './get-analytics-schema/feature.ts';
 export { queryAnalytics } from './query-analytics/feature.ts';
 export {
   compileAnalyticsMetricPreset,
