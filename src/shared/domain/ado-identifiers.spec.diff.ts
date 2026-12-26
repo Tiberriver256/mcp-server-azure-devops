@@ -13,6 +13,7 @@ import {
 function oracleSlashPath(raw?: string): string {
   const parts = (raw ?? '')
     .trim()
+    .replace(/[\s/\\]+$/, '')
     .split(/[/\\]+/)
     .filter((segment) => segment.length > 0);
   return parts.length === 0 ? '/' : `/${parts.join('/')}`;
@@ -21,6 +22,7 @@ function oracleSlashPath(raw?: string): string {
 function oracleFolderPath(raw?: string): string {
   const parts = (raw ?? '')
     .trim()
+    .replace(/[\s/\\]+$/, '')
     .split(/[/\\]+/)
     .filter((segment) => segment.length > 0);
   return parts.length === 0 ? '\\' : `\\${parts.join('\\')}`;

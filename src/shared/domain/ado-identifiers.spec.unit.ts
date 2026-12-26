@@ -27,6 +27,8 @@ void describe('ado-identifiers unit tests', () => {
         ['src\\dir\\file.ts', '/src/dir/file.ts'],
         ['/src/dir/', '/src/dir'],
         ['src\\dir\\', '/src/dir'],
+        ['! /', '/!'],
+        ['a/ /', '/a'],
       ];
       for (const [input, expected] of cases) {
         assert.strictEqual(normalizeGitRepoPath(input), expected);
@@ -180,6 +182,8 @@ void describe('ado-identifiers unit tests', () => {
         ['Team/Sub', '\\Team\\Sub'],
         ['//Team///Sub/', '\\Team\\Sub'],
         ['  \\Team\\\\Sub\\  ', '\\Team\\Sub'],
+        ['! /', '\\!'],
+        ['Team/ /', '\\Team'],
       ];
       for (const [input, expected] of cases) {
         assert.strictEqual(normalizeAdoFolderPath(input), expected);

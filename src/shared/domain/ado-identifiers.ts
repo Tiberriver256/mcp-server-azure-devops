@@ -13,7 +13,7 @@ export function normalizeGitRepoPath(path?: string): string {
     .trim()
     .replaceAll('\\', '/')
     .replace(/\/+/g, '/');
-  const stripped = collapsed.replace(/\/+$/, '');
+  const stripped = collapsed.replace(/[\s/]+$/, '');
   if (stripped === '') {
     return '/';
   }
@@ -127,6 +127,7 @@ export function normalizeAdoFolderPath(path?: string): string {
   const segments = (path ?? '')
     .trim()
     .replaceAll('/', '\\')
+    .replace(/[\s\\]+$/, '')
     .split('\\')
     .filter((segment) => segment.length > 0);
   return segments.length === 0 ? '\\' : `\\${segments.join('\\')}`;
