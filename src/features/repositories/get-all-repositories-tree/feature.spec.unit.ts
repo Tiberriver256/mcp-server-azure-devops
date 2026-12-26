@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import type { Mock } from 'node:test';
 import type { WebApi } from 'azure-devops-node-api';
@@ -6,7 +7,12 @@ import {
   GitObjectType,
   VersionControlRecursionType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
-import { getAllRepositoriesTree, formatRepositoryTree } from './feature.ts';
+import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  getAllRepositoriesTree,
+  formatRepositoryTree,
+  MAX_CONCURRENT_GIT_REQUESTS,
+} from './feature.ts';
 import type { RepositoryTreeItem } from '../types.ts';
 
 void describe('getAllRepositoriesTree', () => {
@@ -246,5 +252,360 @@ void describe('getAllRepositoriesTree', () => {
     } finally {
       stderrSpy.mock.restore();
     }
+  });
+
+  for (const depth of [0, 2, 3]) {
+    void it(`fans out repositories concurrently while capping peak gitApi.getItems concurrency at depth ${depth}`, async () => {
+      const repoCount = 12;
+      const manyRepos = Array.from({ length: repoCount }, (_, idx) => ({
+        id: `repo-${idx}`,
+        name: `repo-${idx}`,
+        defaultBranch: 'refs/heads/main',
+      }));
+
+      let activeCalls = 0;
+      let peakConcurrent = 0;
+      let totalCalls = 0;
+
+      const instrumentedGitApi = {
+        getRepositories: mock.fn(() => Promise.resolve(manyRepos)),
+        getItems: mock.fn(
+          async (
+            _repoId: string,
+            _projectId: string,
+            itemPath: string,
+            recursionLevel: VersionControlRecursionType,
+          ) => {
+            activeCalls += 1;
+            totalCalls += 1;
+            if (activeCalls > peakConcurrent) {
+              peakConcurrent = activeCalls;
+            }
+            try {
+              await delay(10);
+              if (recursionLevel === VersionControlRecursionType.Full) {
+                return [
+                  { path: '/', gitObjectType: GitObjectType.Tree },
+                  {
+                    path: '/src',
+                    isFolder: true,
+                    gitObjectType: GitObjectType.Tree,
+                  },
+                  {
+                    path: '/src/a',
+                    isFolder: true,
+                    gitObjectType: GitObjectType.Tree,
+                  },
+                  {
+                    path: '/src/a/file.ts',
+                    isFolder: false,
+                    gitObjectType: GitObjectType.Blob,
+                  },
+                ];
+              }
+              if (itemPath === '/') {
+                return [
+                  { path: '/', gitObjectType: GitObjectType.Tree },
+                  {
+                    path: '/dirA',
+                    isFolder: true,
+                    gitObjectType: GitObjectType.Tree,
+                  },
+                  {
+                    path: '/dirB',
+                    isFolder: true,
+                    gitObjectType: GitObjectType.Tree,
+                  },
+                  {
+                    path: '/dirC',
+                    isFolder: true,
+                    gitObjectType: GitObjectType.Tree,
+                  },
+                  {
+                    path: '/README.md',
+                    isFolder: false,
+                    gitObjectType: GitObjectType.Blob,
+                  },
+                ];
+              }
+              if (
+                itemPath === '/dirA' ||
+                itemPath === '/dirB' ||
+                itemPath === '/dirC'
+              ) {
+                return [
+                  {
+                    path: itemPath,
+                    isFolder: true,
+                    gitObjectType: GitObjectType.Tree,
+                  },
+                  {
+                    path: `${itemPath}/sub1`,
+                    isFolder: true,
+                    gitObjectType: GitObjectType.Tree,
+                  },
+                  {
+                    path: `${itemPath}/sub2`,
+                    isFolder: true,
+                    gitObjectType: GitObjectType.Tree,
+                  },
+                  {
+                    path: `${itemPath}/index.ts`,
+                    isFolder: false,
+                    gitObjectType: GitObjectType.Blob,
+                  },
+                ];
+              }
+              return [
+                {
+                  path: itemPath,
+                  isFolder: true,
+                  gitObjectType: GitObjectType.Tree,
+                },
+                {
+                  path: `${itemPath}/leaf.ts`,
+                  isFolder: false,
+                  gitObjectType: GitObjectType.Blob,
+                },
+              ];
+            } finally {
+              activeCalls -= 1;
+            }
+          },
+        ),
+      };
+
+      const instrumentedConn = {
+        getGitApi: mock.fn(() => Promise.resolve(instrumentedGitApi)),
+      } as unknown as WebApi;
+
+      const result = await getAllRepositoriesTree(instrumentedConn, {
+        organizationId: 'testOrg',
+        projectId: 'testProject',
+        depth,
+      });
+
+      assert.strictEqual(result.repositories.length, repoCount);
+      assert.strictEqual(activeCalls, 0);
+      assert.ok(
+        peakConcurrent > 1,
+        `expected concurrent execution at depth ${depth}, got peakConcurrent=${peakConcurrent}`,
+      );
+      assert.ok(
+        peakConcurrent <= MAX_CONCURRENT_GIT_REQUESTS,
+        `expected peakConcurrent (${peakConcurrent}) <= ${MAX_CONCURRENT_GIT_REQUESTS} at depth ${depth}`,
+      );
+      if (depth === 0) {
+        assert.strictEqual(totalCalls, repoCount);
+      } else if (depth === 2) {
+        assert.strictEqual(totalCalls, repoCount * 4);
+      } else if (depth === 3) {
+        assert.strictEqual(totalCalls, repoCount * 10);
+        // Verify deterministic folder-before-file ordering at depth 3
+        assert.deepStrictEqual(
+          result.repositories[0]?.tree.map((i) => i.path),
+          [
+            '/dirA',
+            '/dirB',
+            '/dirC',
+            '/README.md',
+            '/dirA/sub1',
+            '/dirA/sub2',
+            '/dirA/index.ts',
+            '/dirA/sub1/leaf.ts',
+            '/dirA/sub2/leaf.ts',
+            '/dirB/sub1',
+            '/dirB/sub2',
+            '/dirB/index.ts',
+            '/dirB/sub1/leaf.ts',
+            '/dirB/sub2/leaf.ts',
+            '/dirC/sub1',
+            '/dirC/sub2',
+            '/dirC/index.ts',
+            '/dirC/sub1/leaf.ts',
+            '/dirC/sub2/leaf.ts',
+          ],
+        );
+      }
+    });
+  }
+
+  void it('preserves deterministic repository order and strictly monotonic progress when repositories finish out of order', async () => {
+    const orderedRepos = [
+      { id: 'slow-1', name: 'alpha', defaultBranch: 'refs/heads/main' },
+      { id: 'med-2', name: 'beta', defaultBranch: 'refs/heads/main' },
+      { id: 'fast-3', name: 'gamma', defaultBranch: 'refs/heads/main' },
+      { id: 'fastest-4', name: 'delta', defaultBranch: 'refs/heads/main' },
+      { id: 'instant-5', name: 'epsilon', defaultBranch: 'refs/heads/main' },
+    ];
+    const delaysMs: Record<string, number> = {
+      'slow-1': 50,
+      'med-2': 35,
+      'fast-3': 20,
+      'fastest-4': 10,
+      'instant-5': 1,
+    };
+
+    const completionOrder: string[] = [];
+    const progressEvents: Array<{
+      progress: number;
+      total?: number;
+      message?: string;
+    }> = [];
+
+    const outOfOrderGitApi = {
+      getRepositories: mock.fn(() => Promise.resolve(orderedRepos)),
+      getItems: mock.fn(async (repoId: string) => {
+        await delay(delaysMs[repoId] ?? 0);
+        completionOrder.push(repoId);
+        return [
+          { path: '/', gitObjectType: GitObjectType.Tree },
+          {
+            path: `/${repoId}.txt`,
+            isFolder: false,
+            gitObjectType: GitObjectType.Blob,
+          },
+        ];
+      }),
+    };
+
+    const outOfOrderConn = {
+      getGitApi: mock.fn(() => Promise.resolve(outOfOrderGitApi)),
+    } as unknown as WebApi;
+
+    const result = await getAllRepositoriesTree(
+      outOfOrderConn,
+      {
+        organizationId: 'testOrg',
+        projectId: 'testProject',
+        depth: 0,
+      },
+      {
+        reportProgress: (progress, total, message) => {
+          progressEvents.push({ progress, total, message });
+          return Promise.resolve();
+        },
+      },
+    );
+
+    // Later repositories finished before earlier ones
+    assert.notDeepStrictEqual(
+      completionOrder,
+      orderedRepos.map((r) => r.id),
+    );
+
+    // Output repository array preserves exact input order
+    assert.deepStrictEqual(
+      result.repositories.map((r) => r.name),
+      ['alpha', 'beta', 'gamma', 'delta', 'epsilon'],
+    );
+
+    // Progress events are strictly monotonic 1..N
+    assert.deepStrictEqual(
+      progressEvents.map((e) => [e.progress, e.total]),
+      [
+        [1, 5],
+        [2, 5],
+        [3, 5],
+        [4, 5],
+        [5, 5],
+      ],
+    );
+  });
+
+  void it('aborts queued and in-flight requests cleanly with AzureDevOpsError', async () => {
+    const ac = new AbortController();
+    const manyRepos = Array.from({ length: 20 }, (_, idx) => ({
+      id: `repo-${idx}`,
+      name: `repo-${idx}`,
+      defaultBranch: 'refs/heads/main',
+    }));
+
+    let callsStarted = 0;
+    const abortGitApi = {
+      getRepositories: mock.fn(() => Promise.resolve(manyRepos)),
+      getItems: mock.fn(async () => {
+        callsStarted += 1;
+        await delay(15);
+        if (callsStarted >= 3 && !ac.signal.aborted) {
+          ac.abort();
+        }
+        return [{ path: '/', gitObjectType: GitObjectType.Tree }];
+      }),
+    };
+
+    const abortConn = {
+      getGitApi: mock.fn(() => Promise.resolve(abortGitApi)),
+    } as unknown as WebApi;
+
+    await assert.rejects(
+      getAllRepositoriesTree(
+        abortConn,
+        {
+          organizationId: 'testOrg',
+          projectId: 'testProject',
+          depth: 0,
+        },
+        { signal: ac.signal },
+      ),
+      AzureDevOpsError,
+    );
+
+    // Should have stopped well before scanning all 20 repositories
+    assert.ok(
+      callsStarted < manyRepos.length,
+      `expected cancellation to stop before scanning all ${manyRepos.length} repos, got ${callsStarted}`,
+    );
+  });
+
+  void it('scopes the concurrency limiter per invocation without shared global state', async () => {
+    const repos = Array.from({ length: 5 }, (_, idx) => ({
+      id: `repo-${idx}`,
+      name: `repo-${idx}`,
+      defaultBranch: 'refs/heads/main',
+    }));
+
+    let activeAcrossInvocations = 0;
+    let peakAcrossInvocations = 0;
+
+    const createConn = (): WebApi =>
+      ({
+        getGitApi: mock.fn(() =>
+          Promise.resolve({
+            getRepositories: mock.fn(() => Promise.resolve(repos)),
+            getItems: mock.fn(async () => {
+              activeAcrossInvocations += 1;
+              if (activeAcrossInvocations > peakAcrossInvocations) {
+                peakAcrossInvocations = activeAcrossInvocations;
+              }
+              try {
+                await delay(25);
+                return [{ path: '/', gitObjectType: GitObjectType.Tree }];
+              } finally {
+                activeAcrossInvocations -= 1;
+              }
+            }),
+          }),
+        ),
+      }) as unknown as WebApi;
+
+    await Promise.all([
+      getAllRepositoriesTree(createConn(), {
+        organizationId: 'testOrg',
+        projectId: 'project-1',
+        depth: 0,
+      }),
+      getAllRepositoriesTree(createConn(), {
+        organizationId: 'testOrg',
+        projectId: 'project-2',
+        depth: 0,
+      }),
+    ]);
+
+    // Each invocation fans out up to 5 repos; running two concurrently can exceed MAX_CONCURRENT_GIT_REQUESTS (8)
+    assert.ok(
+      peakAcrossInvocations > MAX_CONCURRENT_GIT_REQUESTS,
+      `expected independent per-invocation limiters to allow > ${MAX_CONCURRENT_GIT_REQUESTS} combined concurrent calls, got ${peakAcrossInvocations}`,
+    );
   });
 });

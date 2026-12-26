@@ -26,7 +26,77 @@ import {
 
 export { formatRepositoryTree };
 
+export const REPO_FANOUT_CONCURRENCY = 5;
+export const MAX_CONCURRENT_GIT_REQUESTS = 8;
 const FOLDER_TRAVERSAL_CONCURRENCY = 6;
+
+type GitRequestRunner = <T>(
+  fn: () => Promise<T>,
+  signal?: AbortSignal,
+) => Promise<T>;
+
+/**
+ * Create a per-invocation async concurrency limiter that caps concurrent Git API
+ * requests across outer repository fan-out and inner recursive folder expansion.
+ */
+function createConcurrencyLimiter(maxConcurrent: number): GitRequestRunner {
+  const limit = Math.max(
+    1,
+    Number.isFinite(maxConcurrent) ? Math.floor(maxConcurrent) : 1,
+  );
+  let active = 0;
+  const queue: Array<() => void> = [];
+
+  const release = (): void => {
+    const next = queue.shift();
+    if (next) {
+      next();
+    } else {
+      active -= 1;
+    }
+  };
+
+  const waitForSlot = (signal?: AbortSignal): Promise<void> =>
+    new Promise<void>((resolve, reject) => {
+      const onAbort = (): void => {
+        const index = queue.indexOf(onGrant);
+        if (index !== -1) {
+          queue.splice(index, 1);
+        }
+        try {
+          throwIfAborted(signal);
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      const onGrant = (): void => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+      queue.push(onGrant);
+    });
+
+  return async <T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
+    throwIfAborted(signal);
+    if (active < limit) {
+      active += 1;
+    } else {
+      await waitForSlot(signal);
+    }
+
+    try {
+      throwIfAborted(signal);
+      const result = await fn();
+      throwIfAborted(signal);
+      return result;
+    } finally {
+      release();
+    }
+  };
+}
 
 /**
  * Get tree view of files/directories across multiple repositories.
@@ -55,110 +125,133 @@ export async function getAllRepositoriesTree(
       ? compileGlobMatcher(options.pattern)
       : undefined;
 
-    const results: RepositoryTreeResponse[] = [];
+    const runGitRequest = createConcurrencyLimiter(MAX_CONCURRENT_GIT_REQUESTS);
+    const totalRepositories = repositories.length;
+    let completedCount = 0;
 
-    for (let i = 0; i < repositories.length; i += 1) {
+    const reportRepoProgress = async (repoName: string): Promise<void> => {
       throwIfAborted(execution?.signal);
-      const repo = repositories[i];
-      try {
-        const defaultBranch = repo.defaultBranch;
-        if (!defaultBranch) {
-          results.push({
-            name: repo.name || 'Unknown',
+      completedCount += 1;
+      const currentCount = completedCount;
+      await execution?.reportProgress?.(
+        currentCount,
+        totalRepositories,
+        `Processed repository ${currentCount} of ${totalRepositories}: ${repoName}`,
+      );
+    };
+
+    const results = await mapWithConcurrency(
+      repositories,
+      REPO_FANOUT_CONCURRENCY,
+      async (repo): Promise<RepositoryTreeResponse> => {
+        throwIfAborted(execution?.signal);
+        const repoName = repo.name || 'Unknown';
+        let repoResult: RepositoryTreeResponse;
+
+        try {
+          const defaultBranch = repo.defaultBranch;
+          if (!defaultBranch) {
+            repoResult = {
+              name: repoName,
+              tree: [],
+              stats: { directories: 0, files: 0 },
+              error: 'No default branch found',
+            };
+          } else {
+            const branchRef = defaultBranch.replace('refs/heads/', '');
+            const depth = options.depth ?? 0;
+
+            if (depth === 0) {
+              const allItems = await runGitRequest(
+                () =>
+                  gitApi.getItems(
+                    repo.id || '',
+                    options.projectId,
+                    '/',
+                    VersionControlRecursionType.Full,
+                    true,
+                    false,
+                    false,
+                    false,
+                    {
+                      version: branchRef,
+                      versionType: GitVersionType.Branch,
+                    },
+                  ),
+                execution?.signal,
+              );
+
+              const built = buildFullRepositoryTree(
+                allItems ?? [],
+                fileMatcher,
+              );
+              repoResult = {
+                name: repoName,
+                tree: built.items,
+                stats: built.stats,
+              };
+            } else {
+              const rootItems = await runGitRequest(
+                () =>
+                  gitApi.getItems(
+                    repo.id || '',
+                    options.projectId,
+                    '/',
+                    VersionControlRecursionType.OneLevel,
+                    true,
+                    false,
+                    false,
+                    false,
+                    {
+                      version: branchRef,
+                      versionType: GitVersionType.Branch,
+                    },
+                  ),
+                execution?.signal,
+              );
+
+              const treeItems: RepositoryTreeItem[] = [];
+              const stats = { directories: 0, files: 0 };
+
+              await processItems(
+                gitApi,
+                repo.id || '',
+                options.projectId,
+                rootItems ?? [],
+                branchRef,
+                treeItems,
+                stats,
+                1,
+                depth,
+                runGitRequest,
+                fileMatcher,
+                '/',
+                execution?.signal,
+              );
+
+              repoResult = {
+                name: repoName,
+                tree: treeItems,
+                stats,
+              };
+            }
+          }
+        } catch (repoError) {
+          if (execution?.signal?.aborted) {
+            throwIfAborted(execution.signal);
+          }
+          repoResult = {
+            name: repoName,
             tree: [],
             stats: { directories: 0, files: 0 },
-            error: 'No default branch found',
-          });
-          await execution?.reportProgress?.(
-            i + 1,
-            repositories.length,
-            `Processed repository ${i + 1} of ${repositories.length}: ${repo.name || 'Unknown'}`,
-          );
-          continue;
+            error: `Error processing repository: ${repoError instanceof Error ? repoError.message : String(repoError)}`,
+          };
         }
 
-        const branchRef = defaultBranch.replace('refs/heads/', '');
-        const depth = options.depth ?? 0;
-
-        if (depth === 0) {
-          const allItems = await gitApi.getItems(
-            repo.id || '',
-            options.projectId,
-            '/',
-            VersionControlRecursionType.Full,
-            true,
-            false,
-            false,
-            false,
-            {
-              version: branchRef,
-              versionType: GitVersionType.Branch,
-            },
-          );
-
-          const built = buildFullRepositoryTree(allItems ?? [], fileMatcher);
-          results.push({
-            name: repo.name || 'Unknown',
-            tree: built.items,
-            stats: built.stats,
-          });
-        } else {
-          const rootItems = await gitApi.getItems(
-            repo.id || '',
-            options.projectId,
-            '/',
-            VersionControlRecursionType.OneLevel,
-            true,
-            false,
-            false,
-            false,
-            {
-              version: branchRef,
-              versionType: GitVersionType.Branch,
-            },
-          );
-
-          const treeItems: RepositoryTreeItem[] = [];
-          const stats = { directories: 0, files: 0 };
-
-          await processItems(
-            gitApi,
-            repo.id || '',
-            options.projectId,
-            rootItems ?? [],
-            branchRef,
-            treeItems,
-            stats,
-            1,
-            depth,
-            fileMatcher,
-            '/',
-            execution?.signal,
-          );
-
-          results.push({
-            name: repo.name || 'Unknown',
-            tree: treeItems,
-            stats,
-          });
-        }
-      } catch (repoError) {
-        if (execution?.signal?.aborted) {
-          throwIfAborted(execution.signal);
-        }
-        results.push({
-          name: repo.name || 'Unknown',
-          tree: [],
-          stats: { directories: 0, files: 0 },
-          error: `Error processing repository: ${repoError instanceof Error ? repoError.message : String(repoError)}`,
-        });
-      }
-      await execution?.reportProgress?.(
-        i + 1,
-        repositories.length,
-        `Processed repository ${i + 1} of ${repositories.length}: ${repo.name || 'Unknown'}`,
-      );
-    }
+        await reportRepoProgress(repoName);
+        return repoResult;
+      },
+    );
 
     return { repositories: results };
   } catch (error) {
@@ -184,6 +277,7 @@ async function processItems(
   stats: { directories: number; files: number },
   currentDepth: number,
   maxDepth: number,
+  runGitRequest: GitRequestRunner,
   fileMatcher?: (name: string) => boolean,
   excludedPath?: string,
   signal?: AbortSignal,
@@ -218,19 +312,23 @@ async function processItems(
     async (folder) => {
       throwIfAborted(signal);
       try {
-        const childItems = await gitApi.getItems(
-          repoId,
-          projectId,
-          folder.path,
-          VersionControlRecursionType.OneLevel,
-          true,
-          false,
-          false,
-          false,
-          {
-            version: branchRef,
-            versionType: GitVersionType.Branch,
-          },
+        const childItems = await runGitRequest(
+          () =>
+            gitApi.getItems(
+              repoId,
+              projectId,
+              folder.path,
+              VersionControlRecursionType.OneLevel,
+              true,
+              false,
+              false,
+              false,
+              {
+                version: branchRef,
+                versionType: GitVersionType.Branch,
+              },
+            ),
+          signal,
         );
 
         await processItems(
@@ -243,6 +341,7 @@ async function processItems(
           stats,
           currentDepth + 1,
           maxDepth,
+          runGitRequest,
           fileMatcher,
           folder.path,
           signal,
