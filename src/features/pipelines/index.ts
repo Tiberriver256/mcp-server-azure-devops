@@ -268,7 +268,7 @@ export const pipelinesFeature: FeatureModule = {
     defineTool({
       name: 'get_pipeline_run',
       description:
-        'Get details for a specific pipeline run. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
+        'Get details and artifact summaries for a specific pipeline run. Set includeArtifactFiles to true to expand artifact file listings. The run can be identified by runId or by pipelineName (or pipelineId) plus buildNumber.',
       schema: GetPipelineRunSchema,
       outputSchema: PipelineRunOutputSchema,
       readOnly: true,

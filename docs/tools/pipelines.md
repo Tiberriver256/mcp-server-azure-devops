@@ -250,7 +250,7 @@ Returns `{ userId, userDisplayName?, projectId, state, count, totalCount, hasMor
 
 ### `get_pipeline_run`
 
-Get full details and artifact listings for a specific pipeline run identified by `runId` or by `buildNumber` with an optional pipeline scope.
+Get full details and artifact summaries for a specific pipeline run identified by `runId` or by `buildNumber` with an optional pipeline scope. Set `includeArtifactFiles` to `true` to expand artifact file listings.
 
 - **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
 - **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 RTM (API `5.0`) does not support `_apis/pipelines` and returns `AzureDevOpsValidationError`. For classic builds on Server 2019, use `pipeline_timeline`, `get_pipeline_log`, or `get_build_test_results`.
@@ -264,10 +264,11 @@ Get full details and artifact listings for a specific pipeline run identified by
 | `buildNumber` | string | Conditional | Build number as shown in the Azure DevOps UI, such as `20240115.3`. Provide exactly one of `runId` or `buildNumber`. |
 | `pipelineId` | integer | No | Optional pipeline ID that scopes `buildNumber` lookups and verifies the run belongs to that pipeline. Mutually exclusive with `pipelineName`. |
 | `pipelineName` | string | No | Optional pipeline name (optionally `Folder/Name`) as an alternative to `pipelineId`. |
+| `includeArtifactFiles` | boolean | No | If `true`, expand artifact contents to list file and folder paths (downloads `PipelineArtifact` ZIP archives up to 25 MiB). Defaults to `false`, returning artifact metadata summaries only. |
 
 **Response**
 
-Returns the pipeline run object enriched with an `artifacts` array containing `name`, `type` (`PipelineArtifact` or `Container`), download metadata, and listed file/folder `items`.
+Returns the pipeline run object enriched with an `artifacts` array containing `name`, `type` (`PipelineArtifact` or `Container`), and download metadata. When `includeArtifactFiles` is `true`, each artifact also includes listed file and folder `items` and `itemsTruncated`.
 
 **Error Cases**
 
