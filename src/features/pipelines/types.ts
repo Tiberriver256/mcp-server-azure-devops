@@ -80,6 +80,7 @@ export interface GetPipelineRunOptions {
   projectId: string;
   runId: number;
   pipelineId?: number;
+  includeArtifactFiles?: boolean;
 }
 
 export interface PipelineArtifactItem {

@@ -138,6 +138,7 @@ export async function fetchRunArtifacts(
   runId: number,
   pipelineId?: number,
   ctx?: ToolContext,
+  includeArtifactFiles = false,
 ): Promise<PipelineRunArtifact[]> {
   try {
     const buildApi = await connection.getBuildApi();
@@ -151,32 +152,47 @@ export async function fetchRunArtifacts(
     }
 
     const summaries = artifacts.map(mapBuildArtifact);
+    if (!includeArtifactFiles) {
+      return summaries;
+    }
+
     const httpClient = ctx?.http ?? createHttpClient();
 
     if (typeof pipelineId === 'number') {
-      const pipelinesApi = await connection.getPipelinesApi();
-      await mapWithConcurrency(
-        summaries,
-        ARTIFACT_ENRICH_CONCURRENCY,
-        async (summary) => {
-          try {
-            const artifactDetails = await pipelinesApi.getArtifact(
-              projectId,
-              pipelineId,
-              runId,
-              summary.name,
-              GetArtifactExpandOptions.SignedContent,
-            );
+      const pipelineArtifactSummaries = summaries.filter((summary) => {
+        const artifactType = summary.type?.toLowerCase();
+        return (
+          artifactType !== 'container' &&
+          typeof summary.containerId !== 'number' &&
+          Boolean(artifactType?.includes('pipelineartifact'))
+        );
+      });
 
-            const signedContentUrl = artifactDetails?.signedContent?.url;
-            if (signedContentUrl) {
-              summary.signedContentUrl = signedContentUrl;
+      if (pipelineArtifactSummaries.length > 0) {
+        const pipelinesApi = await connection.getPipelinesApi();
+        await mapWithConcurrency(
+          pipelineArtifactSummaries,
+          ARTIFACT_ENRICH_CONCURRENCY,
+          async (summary) => {
+            try {
+              const artifactDetails = await pipelinesApi.getArtifact(
+                projectId,
+                pipelineId,
+                runId,
+                summary.name,
+                GetArtifactExpandOptions.SignedContent,
+              );
+
+              const signedContentUrl = artifactDetails?.signedContent?.url;
+              if (signedContentUrl) {
+                summary.signedContentUrl = signedContentUrl;
+              }
+            } catch {
+              // Ignore failures fetching signed content; best-effort enrichment.
             }
-          } catch {
-            // Ignore failures fetching signed content; best-effort enrichment.
-          }
-        },
-      );
+          },
+        );
+      }
     }
 
     const enriched = await mapWithConcurrency(

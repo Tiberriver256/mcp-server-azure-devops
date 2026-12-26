@@ -319,13 +319,34 @@ void describe('run-reference', () => {
 
   void describe('schema validation', () => {
     void it('accepts pipelineName + buildNumber without runId', () => {
-      assert.strictEqual(
-        GetPipelineRunSchema.safeParse({
-          pipelineName: 'CI',
-          buildNumber: '20240115.3',
-        }).success,
-        true,
-      );
+      const parsed = GetPipelineRunSchema.safeParse({
+        pipelineName: 'CI',
+        buildNumber: '20240115.3',
+      });
+      assert.strictEqual(parsed.success, true);
+      if (parsed.success) {
+        assert.strictEqual(parsed.data.includeArtifactFiles, false);
+      }
+    });
+
+    void it('accepts explicit includeArtifactFiles boolean values', () => {
+      const parsedTrue = GetPipelineRunSchema.safeParse({
+        runId: 1,
+        includeArtifactFiles: true,
+      });
+      assert.strictEqual(parsedTrue.success, true);
+      if (parsedTrue.success) {
+        assert.strictEqual(parsedTrue.data.includeArtifactFiles, true);
+      }
+
+      const parsedFalse = GetPipelineRunSchema.safeParse({
+        runId: 1,
+        includeArtifactFiles: false,
+      });
+      assert.strictEqual(parsedFalse.success, true);
+      if (parsedFalse.success) {
+        assert.strictEqual(parsedFalse.data.includeArtifactFiles, false);
+      }
     });
 
     void it('rejects a request without runId or buildNumber', () => {

@@ -31,5 +31,12 @@ export const GetPipelineRunSchema = z
         'Optional pipeline numeric ID that scopes buildNumber lookups and validates the run belongs to this pipeline',
       ),
     pipelineName: pipelineNameField,
+    includeArtifactFiles: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe(
+        'Opt-in flag to list files and folders inside each published artifact (downloads PipelineArtifact ZIP archives up to 25 MiB and queries container items). Defaults to false to return lightweight artifact metadata only.',
+      ),
   })
   .superRefine(refineRunReference);

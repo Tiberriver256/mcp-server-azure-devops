@@ -264,10 +264,11 @@ Get full details and artifact listings for a specific pipeline run identified by
 | `buildNumber` | string | Conditional | Build number as shown in the Azure DevOps UI, such as `20240115.3`. Provide exactly one of `runId` or `buildNumber`. |
 | `pipelineId` | integer | No | Optional pipeline ID that scopes `buildNumber` lookups and verifies the run belongs to that pipeline. Mutually exclusive with `pipelineName`. |
 | `pipelineName` | string | No | Optional pipeline name (optionally `Folder/Name`) as an alternative to `pipelineId`. |
+| `includeArtifactFiles` | boolean | No | Opt-in flag to list files and folders inside published artifacts. Defaults to `false` to return lightweight artifact metadata only. |
 
 **Response**
 
-Returns the pipeline run object enriched with an `artifacts` array containing `name`, `type` (`PipelineArtifact` or `Container`), download metadata, and listed file/folder `items`.
+Returns the pipeline run object enriched with an `artifacts` array containing `name`, `type` (`PipelineArtifact` or `Container`), and download metadata. When `includeArtifactFiles` is `true`, each artifact also includes listed file and folder `items`.
 
 **Error Cases**
 

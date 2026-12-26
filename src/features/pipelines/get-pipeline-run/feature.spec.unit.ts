@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 import type { Mock } from 'node:test';
 import type { WebApi } from 'azure-devops-node-api';
+import type { BuildArtifact } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
+import type { FileContainerItem } from 'azure-devops-node-api/interfaces/FileContainerInterfaces.js';
 import {
+  ContainerItemStatus,
+  ContainerItemType,
+} from 'azure-devops-node-api/interfaces/FileContainerInterfaces.js';
+import {
+  GetArtifactExpandOptions,
   RunResult,
   RunState,
 } from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
@@ -12,6 +19,8 @@ import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
 } from '../../../shared/errors/index.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import { buildTestZip } from '../../../shared/test/zip-builder.ts';
 import type { Run } from '../types.ts';
 
 type RestGetFn = (
@@ -240,6 +249,243 @@ void describe('getPipelineRun unit', () => {
           pipelineId: 42,
         }),
       AzureDevOpsError,
+    );
+  });
+
+  void it('returns lightweight artifact metadata by default with 0 ZIP bytes transferred and zero enrichment calls', async () => {
+    const containerArtifact: BuildArtifact = {
+      name: 'logs-container',
+      source: 'source-container',
+      resource: {
+        type: 'Container',
+        data: '#/101/logs-container',
+        downloadUrl: 'https://dev.azure.com/testorg/logs-container.zip',
+        url: 'https://dev.azure.com/testorg/logs-container',
+      },
+    };
+    const pipelineArtifact: BuildArtifact = {
+      name: 'build-drop',
+      source: 'source-pipeline',
+      resource: {
+        type: 'PipelineArtifact',
+        downloadUrl: 'https://dev.azure.com/testorg/build-drop.zip',
+        url: 'https://dev.azure.com/testorg/build-drop',
+      },
+    };
+
+    const zipBuffer = buildTestZip([
+      { name: 'build-drop/bundle.js', content: 'x'.repeat(4096) },
+    ]);
+    const arrayBuffer = zipBuffer.buffer.slice(
+      zipBuffer.byteOffset,
+      zipBuffer.byteOffset + zipBuffer.byteLength,
+    );
+
+    let transferredZipBytes = 0;
+    const httpGet = mock.fn(() => {
+      transferredZipBytes += arrayBuffer.byteLength;
+      return Promise.resolve({
+        status: 200,
+        headers: {},
+        data: arrayBuffer,
+      });
+    });
+    const getArtifact = mock.fn(() => Promise.resolve({}));
+    const getItems = mock.fn(() => Promise.resolve([]));
+    const getFileContainerApi = mock.fn(() => Promise.resolve({ getItems }));
+
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.resolve({
+        statusCode: 200,
+        result: baseRun,
+        headers: {},
+      }),
+    );
+
+    const mockPipelinesApi = {
+      rest: { get: mockRestGet },
+      createRequestOptions: mock.fn(() => ({
+        acceptHeader: 'application/json',
+      })),
+      formatResponse: mock.fn((result: unknown) => result),
+      getArtifact,
+    };
+    const mockBuildApi = {
+      getBuild: mockGetBuild,
+      getArtifacts: mock.fn(() =>
+        Promise.resolve([containerArtifact, pipelineArtifact]),
+      ),
+    };
+    const connectionWithArtifacts = {
+      serverUrl: 'https://dev.azure.com/testorg',
+      getPipelinesApi: mock.fn(() => Promise.resolve(mockPipelinesApi)),
+      getBuildApi: mock.fn(() => Promise.resolve(mockBuildApi)),
+      getFileContainerApi,
+    } as unknown as WebApi;
+    const mockCtx = {
+      config: {},
+      resolveProjectId: (id?: string) => id ?? 'test-project',
+      http: { get: httpGet },
+      getAuthHeader: mock.fn(() => Promise.resolve('Basic dGVzdA==')),
+    } as unknown as ToolContext;
+
+    const run = await getPipelineRun(
+      connectionWithArtifacts,
+      {
+        projectId: 'test-project',
+        runId: 200,
+        pipelineId: 42,
+      },
+      mockCtx,
+    );
+
+    assert.strictEqual(transferredZipBytes, 0);
+    assert.strictEqual(httpGet.mock.callCount(), 0);
+    assert.strictEqual(getArtifact.mock.callCount(), 0);
+    assert.strictEqual(getItems.mock.callCount(), 0);
+    assert.strictEqual(getFileContainerApi.mock.callCount(), 0);
+    assert.deepStrictEqual(run.artifacts, [
+      {
+        name: 'logs-container',
+        type: 'Container',
+        source: 'source-container',
+        downloadUrl: 'https://dev.azure.com/testorg/logs-container.zip',
+        resourceUrl: 'https://dev.azure.com/testorg/logs-container',
+        containerId: 101,
+        rootPath: 'logs-container',
+      },
+      {
+        name: 'build-drop',
+        type: 'PipelineArtifact',
+        source: 'source-pipeline',
+        downloadUrl: 'https://dev.azure.com/testorg/build-drop.zip',
+        resourceUrl: 'https://dev.azure.com/testorg/build-drop',
+        containerId: undefined,
+        rootPath: undefined,
+      },
+    ]);
+  });
+
+  void it('populates Container and PipelineArtifact items when includeArtifactFiles is true without SignedContent on Container', async () => {
+    const containerArtifact: BuildArtifact = {
+      name: 'logs-container',
+      source: 'source-container',
+      resource: {
+        type: 'Container',
+        data: '#/101/logs-container',
+        downloadUrl: 'https://dev.azure.com/testorg/logs-container.zip',
+      },
+    };
+    const pipelineArtifact: BuildArtifact = {
+      name: 'build-drop',
+      source: 'source-pipeline',
+      resource: {
+        type: 'PipelineArtifact',
+        downloadUrl: 'https://dev.azure.com/testorg/build-drop.zip',
+      },
+    };
+
+    const zipBuffer = buildTestZip([
+      { name: 'build-drop/dist/app.js', content: 'console.log(1);' },
+    ]);
+    const arrayBuffer = zipBuffer.buffer.slice(
+      zipBuffer.byteOffset,
+      zipBuffer.byteOffset + zipBuffer.byteLength,
+    );
+
+    const httpGet = mock.fn(() =>
+      Promise.resolve({
+        status: 200,
+        headers: {},
+        data: arrayBuffer,
+      }),
+    );
+    const getArtifact = mock.fn(() =>
+      Promise.resolve({
+        signedContent: {
+          url: 'https://artprodcus3.artifacts.visualstudio.com/build-drop.zip',
+        },
+      }),
+    );
+    const getItems = mock.fn(() =>
+      Promise.resolve<FileContainerItem[]>([
+        {
+          containerId: 101,
+          path: 'logs-container/output.log',
+          itemType: ContainerItemType.File,
+          status: ContainerItemStatus.Created,
+          fileLength: 128,
+        },
+      ]),
+    );
+
+    mockRestGet.mock.mockImplementation(() =>
+      Promise.resolve({
+        statusCode: 200,
+        result: baseRun,
+        headers: {},
+      }),
+    );
+
+    const mockPipelinesApi = {
+      rest: { get: mockRestGet },
+      createRequestOptions: mock.fn(() => ({
+        acceptHeader: 'application/json',
+      })),
+      formatResponse: mock.fn((result: unknown) => result),
+      getArtifact,
+    };
+    const mockBuildApi = {
+      getBuild: mockGetBuild,
+      getArtifacts: mock.fn(() =>
+        Promise.resolve([containerArtifact, pipelineArtifact]),
+      ),
+    };
+    const connectionWithArtifacts = {
+      serverUrl: 'https://dev.azure.com/testorg',
+      getPipelinesApi: mock.fn(() => Promise.resolve(mockPipelinesApi)),
+      getBuildApi: mock.fn(() => Promise.resolve(mockBuildApi)),
+      getFileContainerApi: mock.fn(() => Promise.resolve({ getItems })),
+    } as unknown as WebApi;
+    const mockCtx = {
+      config: {},
+      resolveProjectId: (id?: string) => id ?? 'test-project',
+      http: { get: httpGet },
+      getAuthHeader: mock.fn(() => Promise.resolve('Basic dGVzdA==')),
+    } as unknown as ToolContext;
+
+    const run = await getPipelineRun(
+      connectionWithArtifacts,
+      {
+        projectId: 'test-project',
+        runId: 200,
+        pipelineId: 42,
+        includeArtifactFiles: true,
+      },
+      mockCtx,
+    );
+
+    assert.strictEqual(getArtifact.mock.callCount(), 1);
+    assert.deepStrictEqual(getArtifact.mock.calls[0]?.arguments, [
+      'test-project',
+      42,
+      200,
+      'build-drop',
+      GetArtifactExpandOptions.SignedContent,
+    ]);
+    assert.strictEqual(httpGet.mock.callCount(), 1);
+    assert.strictEqual(run.artifacts?.length, 2);
+    assert.deepStrictEqual(run.artifacts?.[0].items, [
+      { path: 'output.log', itemType: 'file', size: 128 },
+    ]);
+    assert.strictEqual(run.artifacts?.[0].signedContentUrl, undefined);
+    assert.deepStrictEqual(run.artifacts?.[1].items, [
+      { path: 'dist', itemType: 'folder' },
+      { path: 'dist/app.js', itemType: 'file', size: 15 },
+    ]);
+    assert.strictEqual(
+      run.artifacts?.[1].signedContentUrl,
+      'https://artprodcus3.artifacts.visualstudio.com/build-drop.zip',
     );
   });
 });

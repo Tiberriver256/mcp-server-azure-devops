@@ -100,6 +100,7 @@ export async function getPipelineRun(
       runId,
       resolvedPipelineId,
       ctx,
+      options.includeArtifactFiles ?? false,
     );
 
     if (typeof options.pipelineId === 'number') {
