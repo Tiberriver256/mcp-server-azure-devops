@@ -8,6 +8,7 @@ import {
   ContainerItemStatus,
   ContainerItemType,
 } from 'azure-devops-node-api/interfaces/FileContainerInterfaces.js';
+import { GetArtifactExpandOptions } from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
 import { fetchRunArtifacts, MAX_ARTIFACT_ZIP_BYTES } from './artifacts.ts';
 import { buildTestZip } from '../../shared/test/zip-builder.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
@@ -232,6 +233,222 @@ void describe('fetchRunArtifacts', () => {
     assert.strictEqual(callArgs[1].maxResponseBytes, MAX_ARTIFACT_ZIP_BYTES);
     assert.deepStrictEqual(artifacts[0].items, [
       { path: 'app.js', itemType: 'file', size: 1 },
+    ]);
+  });
+
+  void it('returns mapped summaries without signed URLs, container queries, or ZIP downloads when includeItems is false', async () => {
+    const containerArtifact: BuildArtifact = {
+      name: 'drop',
+      source: 'source-1',
+      resource: {
+        type: 'Container',
+        data: '#/39106000/drop',
+        downloadUrl: 'https://dev.azure.com/test-org/drop.zip',
+      },
+    };
+    const pipelineArtifact: BuildArtifact = {
+      name: 'bundle',
+      source: 'source-2',
+      resource: {
+        type: 'PipelineArtifact',
+        downloadUrl: 'https://dev.azure.com/test-org/bundle.zip',
+      },
+    };
+
+    const getArtifact = mock.fn(() =>
+      Promise.resolve({ signedContent: { url: 'https://signed.example/b' } }),
+    );
+    const getItems = mock.fn(() => Promise.resolve([]));
+    const httpGet = mock.fn(() =>
+      Promise.reject(new Error('Unexpected http.get call')),
+    );
+    const mockCtx = {
+      http: { get: httpGet },
+      getAuthHeader: mock.fn(() => Promise.resolve('Basic dGVzdA==')),
+    } as unknown as ToolContext;
+
+    getBuildApi.mock.mockImplementation(() =>
+      Promise.resolve({
+        getArtifacts: mock.fn(() =>
+          Promise.resolve([containerArtifact, pipelineArtifact]),
+        ),
+      }),
+    );
+    getPipelinesApi.mock.mockImplementation(() =>
+      Promise.resolve({ getArtifact }),
+    );
+    getFileContainerApi.mock.mockImplementation(() =>
+      Promise.resolve({ getItems }),
+    );
+
+    const artifacts = await fetchRunArtifacts(
+      connection,
+      projectId,
+      runId,
+      42,
+      mockCtx,
+      { includeItems: false },
+    );
+
+    assert.strictEqual(artifacts.length, 2);
+    assert.strictEqual(artifacts[0].name, 'drop');
+    assert.strictEqual(artifacts[0].items, undefined);
+    assert.strictEqual(artifacts[1].name, 'bundle');
+    assert.strictEqual(artifacts[1].items, undefined);
+    assert.strictEqual(artifacts[1].signedContentUrl, undefined);
+    assert.strictEqual(getPipelinesApi.mock.callCount(), 0);
+    assert.strictEqual(getArtifact.mock.callCount(), 0);
+    assert.strictEqual(getFileContainerApi.mock.callCount(), 0);
+    assert.strictEqual(getItems.mock.callCount(), 0);
+    assert.strictEqual(httpGet.mock.callCount(), 0);
+  });
+
+  void it('skips pipelinesApi.getArtifact SignedContent requests for Container artifacts when includeItems is true', async () => {
+    const containerArtifact: BuildArtifact = {
+      name: 'container-only',
+      source: 'source-1',
+      resource: {
+        type: 'Container',
+        data: '#/39106000/container-only',
+        downloadUrl: 'https://dev.azure.com/test-org/container-only.zip',
+      },
+    };
+
+    const items: FileContainerItem[] = [
+      {
+        containerId: 39106000,
+        path: 'container-only/readme.txt',
+        itemType: ContainerItemType.File,
+        status: ContainerItemStatus.Created,
+        fileLength: 42,
+      },
+    ];
+
+    const getArtifact = mock.fn(() =>
+      Promise.resolve({ signedContent: { url: 'https://signed.example/c' } }),
+    );
+
+    getBuildApi.mock.mockImplementation(() =>
+      Promise.resolve({
+        getArtifacts: mock.fn(() => Promise.resolve([containerArtifact])),
+      }),
+    );
+    getPipelinesApi.mock.mockImplementation(() =>
+      Promise.resolve({ getArtifact }),
+    );
+    getFileContainerApi.mock.mockImplementation(() =>
+      Promise.resolve({
+        getItems: mock.fn(() => Promise.resolve(items)),
+      }),
+    );
+
+    const artifacts = await fetchRunArtifacts(
+      connection,
+      projectId,
+      runId,
+      42,
+      undefined,
+      { includeItems: true },
+    );
+
+    assert.strictEqual(getPipelinesApi.mock.callCount(), 0);
+    assert.strictEqual(getArtifact.mock.callCount(), 0);
+    assert.strictEqual(artifacts.length, 1);
+    assert.deepStrictEqual(artifacts[0].items, [
+      { path: 'readme.txt', itemType: 'file', size: 42 },
+    ]);
+  });
+
+  void it('requests SignedContent only for PipelineArtifact items in mixed artifact runs', async () => {
+    const containerArtifact: BuildArtifact = {
+      name: 'drop',
+      source: 'source-1',
+      resource: {
+        type: 'Container',
+        data: '#/101/drop',
+      },
+    };
+    const pipelineArtifact: BuildArtifact = {
+      name: 'pkg',
+      source: 'source-2',
+      resource: {
+        type: 'PipelineArtifact',
+        downloadUrl: 'https://dev.azure.com/test-org/pkg.zip',
+      },
+    };
+
+    const zipBuffer = buildTestZip([{ name: 'pkg/index.js', content: 'hi' }]);
+    const arrayBuffer = zipBuffer.buffer.slice(
+      zipBuffer.byteOffset,
+      zipBuffer.byteOffset + zipBuffer.byteLength,
+    );
+
+    const getArtifact = mock.fn(() =>
+      Promise.resolve({
+        signedContent: { url: 'https://signed.example/pkg.zip' },
+      }),
+    );
+    const httpGet = mock.fn(() =>
+      Promise.resolve({ status: 200, headers: {}, data: arrayBuffer }),
+    );
+    const mockCtx = {
+      http: { get: httpGet },
+      getAuthHeader: mock.fn(() => Promise.resolve('Basic dGVzdA==')),
+    } as unknown as ToolContext;
+
+    getBuildApi.mock.mockImplementation(() =>
+      Promise.resolve({
+        getArtifacts: mock.fn(() =>
+          Promise.resolve([containerArtifact, pipelineArtifact]),
+        ),
+      }),
+    );
+    getPipelinesApi.mock.mockImplementation(() =>
+      Promise.resolve({ getArtifact }),
+    );
+    getFileContainerApi.mock.mockImplementation(() =>
+      Promise.resolve({
+        getItems: mock.fn(() =>
+          Promise.resolve([
+            {
+              containerId: 101,
+              path: 'drop/out.txt',
+              itemType: ContainerItemType.File,
+              status: ContainerItemStatus.Created,
+              fileLength: 5,
+            },
+          ]),
+        ),
+      }),
+    );
+
+    const artifacts = await fetchRunArtifacts(
+      connection,
+      projectId,
+      runId,
+      42,
+      mockCtx,
+      { includeItems: true },
+    );
+
+    assert.strictEqual(getArtifact.mock.callCount(), 1);
+    assert.deepStrictEqual(getArtifact.mock.calls[0]?.arguments, [
+      projectId,
+      42,
+      runId,
+      'pkg',
+      GetArtifactExpandOptions.SignedContent,
+    ]);
+    assert.strictEqual(artifacts[0].signedContentUrl, undefined);
+    assert.deepStrictEqual(artifacts[0].items, [
+      { path: 'out.txt', itemType: 'file', size: 5 },
+    ]);
+    assert.strictEqual(
+      artifacts[1].signedContentUrl,
+      'https://signed.example/pkg.zip',
+    );
+    assert.deepStrictEqual(artifacts[1].items, [
+      { path: 'index.js', itemType: 'file', size: 2 },
     ]);
   });
 });

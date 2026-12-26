@@ -59,4 +59,43 @@ void describe('hydrateWorkItems', () => {
     await hydrateWorkItems(connection, [9], 'Demo', []);
     assert.strictEqual(getWorkItems.mock.calls[0]?.arguments[1], undefined);
   });
+
+  void it('fetches batches concurrently capped at 5 and preserves input batch order', async () => {
+    const totalBatches = 7;
+    const ids = Array.from(
+      { length: totalBatches * MAX_WORK_ITEM_HYDRATION_BATCH_SIZE },
+      (_, i) => i + 1,
+    );
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const getWorkItems = mock.fn(async (batchIds: number[]) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const batchIndex = Math.floor(
+        (batchIds[0] - 1) / MAX_WORK_ITEM_HYDRATION_BATCH_SIZE,
+      );
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, (totalBatches - batchIndex) * 5);
+      });
+      inFlight -= 1;
+      return batchIds.map((id) => ({ id }));
+    });
+    const connection = {
+      getWorkItemTrackingApi: mock.fn(() => Promise.resolve({ getWorkItems })),
+    } as unknown as WebApi;
+
+    const result = await hydrateWorkItems(connection, ids, 'Demo');
+
+    assert.strictEqual(getWorkItems.mock.callCount(), totalBatches);
+    assert.ok(
+      maxInFlight > 1,
+      `Expected concurrent batch fetches, but maxInFlight was ${maxInFlight}`,
+    );
+    assert.strictEqual(maxInFlight, 5);
+    assert.deepStrictEqual(
+      result.map((wi) => wi.id),
+      ids,
+    );
+  });
 });

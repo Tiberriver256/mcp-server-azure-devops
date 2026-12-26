@@ -132,12 +132,17 @@ async function listPipelineArtifactItems(
   }
 }
 
+export interface FetchRunArtifactsOptions {
+  includeItems?: boolean;
+}
+
 export async function fetchRunArtifacts(
   connection: WebApi,
   projectId: string,
   runId: number,
   pipelineId?: number,
   ctx?: ToolContext,
+  options?: FetchRunArtifactsOptions,
 ): Promise<PipelineRunArtifact[]> {
   try {
     const buildApi = await connection.getBuildApi();
@@ -151,32 +156,43 @@ export async function fetchRunArtifacts(
     }
 
     const summaries = artifacts.map(mapBuildArtifact);
+    const includeItems = options?.includeItems ?? true;
+
+    if (!includeItems) {
+      return summaries;
+    }
+
     const httpClient = ctx?.http ?? createHttpClient();
 
     if (typeof pipelineId === 'number') {
-      const pipelinesApi = await connection.getPipelinesApi();
-      await mapWithConcurrency(
-        summaries,
-        ARTIFACT_ENRICH_CONCURRENCY,
-        async (summary) => {
-          try {
-            const artifactDetails = await pipelinesApi.getArtifact(
-              projectId,
-              pipelineId,
-              runId,
-              summary.name,
-              GetArtifactExpandOptions.SignedContent,
-            );
-
-            const signedContentUrl = artifactDetails?.signedContent?.url;
-            if (signedContentUrl) {
-              summary.signedContentUrl = signedContentUrl;
-            }
-          } catch {
-            // Ignore failures fetching signed content; best-effort enrichment.
-          }
-        },
+      const pipelineArtifactSummaries = summaries.filter((summary) =>
+        summary.type?.toLowerCase().includes('pipelineartifact'),
       );
+      if (pipelineArtifactSummaries.length > 0) {
+        const pipelinesApi = await connection.getPipelinesApi();
+        await mapWithConcurrency(
+          pipelineArtifactSummaries,
+          ARTIFACT_ENRICH_CONCURRENCY,
+          async (summary) => {
+            try {
+              const artifactDetails = await pipelinesApi.getArtifact(
+                projectId,
+                pipelineId,
+                runId,
+                summary.name,
+                GetArtifactExpandOptions.SignedContent,
+              );
+
+              const signedContentUrl = artifactDetails?.signedContent?.url;
+              if (signedContentUrl) {
+                summary.signedContentUrl = signedContentUrl;
+              }
+            } catch {
+              // Ignore failures fetching signed content; best-effort enrichment.
+            }
+          },
+        );
+      }
     }
 
     const enriched = await mapWithConcurrency(

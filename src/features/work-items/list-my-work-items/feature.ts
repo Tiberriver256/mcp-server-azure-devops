@@ -8,8 +8,9 @@ import {
 } from '../../../shared/errors/index.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
+import { fetchWorkItemBatches } from '../../../shared/utils/work-item-batches.ts';
 import {
-  chunkWorkItemIds,
+  MAX_WORK_ITEM_BATCH_SIZE,
   getQueryWorkItemRefs,
   paginateWorkItemIds,
 } from '../list-work-items/query-result.ts';
@@ -102,29 +103,25 @@ export async function listMyWorkItems(
       };
     }
 
-    const batches = chunkWorkItemIds(pageIds);
-    const hydrated: WorkItem[] = [];
-    for (let i = 0; i < batches.length; i += 1) {
-      throwIfAborted(execution?.signal);
-      const batch = await witApi.getWorkItems(
-        batches[i],
-        [...DEFAULT_MY_WORK_ITEM_FIELDS],
-        undefined,
-        undefined,
-      );
-      if (batch) {
-        for (const item of batch) {
-          if (item !== undefined) {
-            hydrated.push(item);
-          }
-        }
-      }
-      await execution?.reportProgress?.(
-        i + 1,
-        batches.length,
-        `Fetched work item batch ${i + 1} of ${batches.length}`,
-      );
-    }
+    const fields = [...DEFAULT_MY_WORK_ITEM_FIELDS];
+    const reportProgress = execution?.reportProgress;
+
+    const hydrated = await fetchWorkItemBatches<WorkItem>(
+      pageIds,
+      (batch) => witApi.getWorkItems(batch, fields, undefined, undefined),
+      {
+        batchSize: MAX_WORK_ITEM_BATCH_SIZE,
+        signal: execution?.signal,
+        onBatchComplete: reportProgress
+          ? (completed, total) =>
+              reportProgress(
+                completed,
+                total,
+                `Fetched work item batch ${completed} of ${total}`,
+              )
+          : undefined,
+      },
+    );
 
     const summaries: MyWorkItemSummary[] = [];
     for (const item of hydrated) {

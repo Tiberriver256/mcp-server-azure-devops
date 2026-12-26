@@ -8,6 +8,7 @@ import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-
 import { listWorkItems } from '../list-work-items/feature.ts';
 import {
   normalizeQueryItem,
+  normalizeQueryType,
   planQueryExecution,
   planSavedQuery,
 } from '../saved-query-core.ts';
@@ -74,11 +75,22 @@ export async function getSavedQuery(
 
     if (plan.execute) {
       const runPlan = planQueryExecution(item);
+      const queryType = normalizeQueryType(item.queryType);
       const items = await listWorkItems(
         connection,
         runPlan.kind === 'wiql'
-          ? { projectId, wiql: runPlan.wiql, top: plan.top }
-          : { projectId, queryId: runPlan.queryId, top: plan.top },
+          ? {
+              projectId,
+              wiql: runPlan.wiql,
+              top: plan.top,
+              ...(queryType === undefined ? {} : { queryType }),
+            }
+          : {
+              projectId,
+              queryId: runPlan.queryId,
+              top: plan.top,
+              ...(queryType === undefined ? {} : { queryType }),
+            },
         execution,
       );
       result.execution = {

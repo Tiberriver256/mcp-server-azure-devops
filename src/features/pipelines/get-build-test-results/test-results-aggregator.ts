@@ -91,6 +91,13 @@ const FAILURE_STAT_OUTCOMES = new Set([
   'error',
 ]);
 
+const FAILURE_OUTCOME_ENUMS = new Set<TestOutcome>([
+  TEST_OUTCOME.Failed,
+  TEST_OUTCOME.Aborted,
+  TEST_OUTCOME.Timeout,
+  TEST_OUTCOME.Error,
+]);
+
 export interface ResolvedTestResultsQueryOptions {
   outcomeEnums: TestOutcome[] | undefined;
   detailsEnum: ResultDetails;
@@ -312,6 +319,134 @@ export function computeFailedTestsCount(run: TestRun): number {
   const incomplete = run.incompleteTests ?? 0;
   const notApplicable = run.notApplicableTests ?? 0;
   return Math.max(0, total - passed - incomplete - notApplicable);
+}
+
+function isValidNonNegativeCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function hasPositiveOrInvalidRunStatistics(run: TestRun): boolean {
+  if (!Array.isArray(run.runStatistics)) {
+    return false;
+  }
+  return run.runStatistics.some(
+    (stat) => !stat || !isValidNonNegativeCount(stat.count) || stat.count > 0,
+  );
+}
+
+/**
+ * Conservatively determines whether a test run can be skipped because its
+ * summary counts prove zero results matching `outcomeEnums`.
+ *
+ * Returns `false` whenever counts are missing, non-numeric, partial, or
+ * ambiguous for the requested outcomes.
+ */
+export function canSkipTestRun(
+  run: TestRun,
+  outcomeEnums: readonly TestOutcome[] | undefined,
+): boolean {
+  if (isValidNonNegativeCount(run.totalTests) && run.totalTests === 0) {
+    return !hasPositiveOrInvalidRunStatistics(run);
+  }
+
+  if (outcomeEnums === undefined || outcomeEnums.length === 0) {
+    return false;
+  }
+
+  const requestedOutcomes = new Set<TestOutcome>(outcomeEnums);
+
+  if (Array.isArray(run.runStatistics) && run.runStatistics.length > 0) {
+    let allStatsValid = true;
+    let statsTotal = 0;
+
+    for (const stat of run.runStatistics) {
+      if (
+        !stat ||
+        typeof stat.outcome !== 'string' ||
+        !isValidNonNegativeCount(stat.count)
+      ) {
+        allStatsValid = false;
+        continue;
+      }
+
+      const mapped =
+        TEST_OUTCOME_BY_LOWER_NAME[stat.outcome.trim().toLowerCase()];
+      if (mapped === undefined) {
+        allStatsValid = false;
+        continue;
+      }
+
+      if (requestedOutcomes.has(mapped) && stat.count > 0) {
+        return false;
+      }
+
+      statsTotal += stat.count;
+    }
+
+    if (
+      allStatsValid &&
+      isValidNonNegativeCount(run.totalTests) &&
+      statsTotal === run.totalTests
+    ) {
+      return true;
+    }
+  }
+
+  if (
+    requestedOutcomes.size === 1 &&
+    requestedOutcomes.has(TEST_OUTCOME.Passed)
+  ) {
+    return isValidNonNegativeCount(run.passedTests) && run.passedTests === 0;
+  }
+
+  if (
+    requestedOutcomes.size === 1 &&
+    requestedOutcomes.has(TEST_OUTCOME.NotApplicable)
+  ) {
+    return (
+      isValidNonNegativeCount(run.notApplicableTests) &&
+      run.notApplicableTests === 0
+    );
+  }
+
+  const isFailureOnlyFilter = [...requestedOutcomes].every((outcome) =>
+    FAILURE_OUTCOME_ENUMS.has(outcome),
+  );
+  if (isFailureOnlyFilter) {
+    if (
+      requestedOutcomes.size === 1 &&
+      requestedOutcomes.has(TEST_OUTCOME.Failed)
+    ) {
+      const explicitFailed = (run as TestRun & { failedTests?: unknown })
+        .failedTests;
+      if (explicitFailed !== undefined) {
+        return isValidNonNegativeCount(explicitFailed) && explicitFailed === 0;
+      }
+    }
+
+    if (isValidNonNegativeCount(run.totalTests)) {
+      if (
+        (run.passedTests !== undefined &&
+          !isValidNonNegativeCount(run.passedTests)) ||
+        (run.notApplicableTests !== undefined &&
+          !isValidNonNegativeCount(run.notApplicableTests))
+      ) {
+        return false;
+      }
+
+      const hasExplicitNonFailureCount =
+        run.passedTests !== undefined || run.notApplicableTests !== undefined;
+      if (hasExplicitNonFailureCount) {
+        const accountedNonFailures =
+          (run.passedTests ?? 0) + (run.notApplicableTests ?? 0);
+        if (accountedNonFailures >= run.totalTests) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
 }
 
 function summarizeTestRun(run: TestRun): BuildTestRunSummary {

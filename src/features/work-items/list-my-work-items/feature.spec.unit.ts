@@ -138,4 +138,87 @@ void describe('listMyWorkItems handler unit tests', () => {
     } as unknown as WebApi;
     await assert.rejects(() => listMyWorkItems(genericConn), AzureDevOpsError);
   });
+
+  void it('hydrates work items via fetchWorkItemBatches, filtering null/undefined items and honoring AbortSignal', async () => {
+    const queryByWiql = mock.fn(() =>
+      Promise.resolve({ workItems: [{ id: 1 }, { id: 2 }, { id: 3 }] }),
+    );
+    const getWorkItems = mock.fn(() =>
+      Promise.resolve([
+        {
+          id: 1,
+          fields: {
+            'System.Title': 'First',
+            'System.State': 'Active',
+            'System.ChangedDate': '2026-12-10T00:00:00Z',
+          },
+        },
+        null,
+        undefined,
+        {
+          id: 3,
+          fields: {
+            'System.Title': 'Third',
+            'System.State': 'New',
+            'System.ChangedDate': '2026-12-11T00:00:00Z',
+          },
+        },
+      ]),
+    );
+    const progressCalls: Array<{
+      progress: number;
+      total?: number;
+      message?: string;
+    }> = [];
+
+    const connection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({ queryByWiql, getWorkItems }),
+      ),
+    } as unknown as WebApi;
+
+    const result = await listMyWorkItems(
+      connection,
+      { projectId: 'Demo', mode: 'assigned', top: 200 },
+      {
+        reportProgress: (progress, total, message) => {
+          progressCalls.push({ progress, total, message });
+          return Promise.resolve();
+        },
+      },
+    );
+
+    assert.strictEqual(getWorkItems.mock.callCount(), 1);
+    assert.deepStrictEqual(
+      result.items.map((item) => item.id),
+      [3, 1],
+    );
+    assert.deepStrictEqual(progressCalls, [
+      { progress: 1, total: 1, message: 'Fetched work item batch 1 of 1' },
+    ]);
+
+    const controller = new AbortController();
+    const abortingConn = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql,
+          getWorkItems: mock.fn(() => {
+            controller.abort(new Error('cancelled during hydration'));
+            return Promise.resolve([]);
+          }),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await assert.rejects(
+      () =>
+        listMyWorkItems(
+          abortingConn,
+          { projectId: 'Demo', mode: 'assigned', top: 50 },
+          { signal: controller.signal },
+        ),
+      (err: unknown) =>
+        err instanceof AzureDevOpsError && /cancelled/i.test(err.message),
+    );
+  });
 });

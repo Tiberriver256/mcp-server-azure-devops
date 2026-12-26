@@ -4,12 +4,13 @@ import {
   AzureDevOpsResourceNotFoundError,
   isNotFoundError,
 } from '../../../shared/errors/index.ts';
+import { fetchWorkItemBatches } from '../../../shared/utils/work-item-batches.ts';
 import {
   BATCH_ERROR_POLICY_VALUES,
   orderBatchResults,
 } from '../batch-work-items-core.ts';
 import {
-  chunkWorkItemIds,
+  MAX_WORK_ITEM_BATCH_SIZE,
   mergeWorkItemFields,
 } from '../list-work-items/query-result.ts';
 import type { WorkItem } from '../types.ts';
@@ -101,18 +102,15 @@ export async function listWorkItemsForArtifact(
 
     if (options.includeWorkItemDetails) {
       const fields = mergeWorkItemFields(options.fields);
-      const returned: WorkItem[] = [];
-      for (const batch of chunkWorkItemIds(workItemIds)) {
-        const items = await witApi.getWorkItemsBatch(
-          { ids: batch, fields, errorPolicy: BATCH_ERROR_POLICY_VALUES.omit },
-          options.projectId,
-        );
-        for (const item of items ?? []) {
-          if (item) {
-            returned.push(item);
-          }
-        }
-      }
+      const returned = await fetchWorkItemBatches<WorkItem>(
+        workItemIds,
+        (batch) =>
+          witApi.getWorkItemsBatch(
+            { ids: batch, fields, errorPolicy: BATCH_ERROR_POLICY_VALUES.omit },
+            options.projectId,
+          ),
+        { batchSize: MAX_WORK_ITEM_BATCH_SIZE },
+      );
       result.items = orderBatchResults(workItemIds, returned).items;
     }
 

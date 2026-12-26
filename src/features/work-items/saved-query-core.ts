@@ -18,14 +18,41 @@ export const SAVED_QUERY_EXPAND_VALUES = {
   minimal: 4,
 } as const;
 
+export type SavedQueryType = 'flat' | 'tree' | 'oneHop';
+
 /**
  * Names mirror `QueryType` from `azure-devops-node-api`.
  */
-const QUERY_TYPE_NAMES: Readonly<Record<number, string>> = {
+const QUERY_TYPE_NAMES: Readonly<Record<number, SavedQueryType>> = {
   1: 'flat',
   2: 'tree',
   3: 'oneHop',
 };
+
+/**
+ * Normalize an Azure DevOps `QueryType` enum value or string name to a known
+ * saved query type (`flat`, `tree`, or `oneHop`).
+ */
+export function normalizeQueryType(
+  queryType: number | string | null | undefined,
+): SavedQueryType | undefined {
+  if (typeof queryType === 'number') {
+    return QUERY_TYPE_NAMES[queryType];
+  }
+  if (typeof queryType === 'string') {
+    const normalized = queryType.trim().toLowerCase();
+    if (normalized === 'flat') {
+      return 'flat';
+    }
+    if (normalized === 'tree') {
+      return 'tree';
+    }
+    if (normalized === 'onehop') {
+      return 'oneHop';
+    }
+  }
+  return undefined;
+}
 
 export type SavedQueryExpand = keyof typeof SAVED_QUERY_EXPAND_VALUES;
 

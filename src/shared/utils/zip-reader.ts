@@ -37,6 +37,21 @@ export interface ZipArchive {
   readEntryText(entry: ZipEntryMeta, maxBytes?: number): string;
 }
 
+export type ExtractedZipEntry =
+  | {
+      readonly kind: 'directory';
+    }
+  | {
+      readonly kind: 'stored';
+      readonly data: Buffer;
+      readonly maxAllowedBytes: number;
+    }
+  | {
+      readonly kind: 'deflate';
+      readonly data: Buffer;
+      readonly maxAllowedBytes: number;
+    };
+
 function toBuffer(input: Buffer | Uint8Array | ArrayBuffer): Buffer {
   if (Buffer.isBuffer(input)) {
     return input;
@@ -115,6 +130,84 @@ function parseZip64ExtraField(
     cursor = dataEnd;
   }
   return {};
+}
+
+/**
+ * Validates ZIP entry metadata, bounds, size limits, and compression method
+ * and returns the validated raw entry slice for synchronous or asynchronous
+ * decompression.
+ */
+export function extractZipEntrySlice(
+  data: Buffer | Uint8Array | ArrayBuffer,
+  entry: ZipEntryMeta,
+  maxBytes: number = DEFAULT_MAX_ZIP_ENTRY_BYTES,
+): ExtractedZipEntry {
+  if (entry.isDirectory) {
+    return { kind: 'directory' };
+  }
+
+  if (!Number.isFinite(maxBytes) || maxBytes < 0) {
+    throw new AzureDevOpsError(`Invalid maxBytes limit: ${maxBytes}`);
+  }
+  const maxAllowedBytes = Math.floor(maxBytes);
+
+  if (entry.uncompressedSize > maxAllowedBytes) {
+    throw new AzureDevOpsError(
+      `ZIP entry '${entry.name}' exceeds maximum allowed size of ${maxAllowedBytes} bytes`,
+    );
+  }
+
+  const buf = toBuffer(data);
+  const offset = entry.localHeaderOffset;
+  if (offset < 0 || offset + 30 > buf.length) {
+    throw new AzureDevOpsError(
+      `Invalid ZIP archive: local file header out of bounds for '${entry.name}'`,
+    );
+  }
+
+  if (buf.readUInt32LE(offset) !== LOCAL_FILE_HEADER_SIGNATURE) {
+    throw new AzureDevOpsError(
+      `Invalid ZIP archive: invalid local file header signature for '${entry.name}'`,
+    );
+  }
+
+  const localNameLen = buf.readUInt16LE(offset + 26);
+  const localExtraLen = buf.readUInt16LE(offset + 28);
+  const dataStart = offset + 30 + localNameLen + localExtraLen;
+  const dataEnd = dataStart + entry.compressedSize;
+
+  if (dataStart < 0 || dataEnd > buf.length || dataEnd < dataStart) {
+    throw new AzureDevOpsError(
+      `Invalid ZIP archive: entry data out of bounds for '${entry.name}'`,
+    );
+  }
+
+  const compressedData = buf.subarray(dataStart, dataEnd);
+
+  if (entry.compressionMethod === 0) {
+    if (compressedData.length > maxAllowedBytes) {
+      throw new AzureDevOpsError(
+        `ZIP entry '${entry.name}' exceeds maximum allowed size of ${maxAllowedBytes} bytes`,
+      );
+    }
+    return {
+      kind: 'stored',
+      data: compressedData,
+      maxAllowedBytes,
+    };
+  }
+
+  if (entry.compressionMethod === 8) {
+    return {
+      kind: 'deflate',
+      data: compressedData,
+      maxAllowedBytes,
+    };
+  }
+
+  throw new AzureDevOpsError(
+    `Unsupported ZIP compression method ${entry.compressionMethod} for '${entry.name}'`,
+  );
 }
 
 /**
@@ -271,83 +364,37 @@ export function readZipArchive(
     entry: ZipEntryMeta,
     maxBytes: number = defaultMaxEntryBytes,
   ): Buffer => {
-    if (entry.isDirectory) {
+    const extracted = extractZipEntrySlice(buf, entry, maxBytes);
+
+    if (extracted.kind === 'directory') {
       return Buffer.alloc(0);
     }
 
-    if (!Number.isFinite(maxBytes) || maxBytes < 0) {
-      throw new AzureDevOpsError(`Invalid maxBytes limit: ${maxBytes}`);
-    }
-    const maxAllowedBytes = Math.floor(maxBytes);
-
-    if (entry.uncompressedSize > maxAllowedBytes) {
-      throw new AzureDevOpsError(
-        `ZIP entry '${entry.name}' exceeds maximum allowed size of ${maxAllowedBytes} bytes`,
-      );
+    if (extracted.kind === 'stored') {
+      return Buffer.from(extracted.data);
     }
 
-    const offset = entry.localHeaderOffset;
-    if (offset < 0 || offset + 30 > buf.length) {
-      throw new AzureDevOpsError(
-        `Invalid ZIP archive: local file header out of bounds for '${entry.name}'`,
-      );
-    }
-
-    if (buf.readUInt32LE(offset) !== LOCAL_FILE_HEADER_SIGNATURE) {
-      throw new AzureDevOpsError(
-        `Invalid ZIP archive: invalid local file header signature for '${entry.name}'`,
-      );
-    }
-
-    const localNameLen = buf.readUInt16LE(offset + 26);
-    const localExtraLen = buf.readUInt16LE(offset + 28);
-    const dataStart = offset + 30 + localNameLen + localExtraLen;
-    const dataEnd = dataStart + entry.compressedSize;
-
-    if (dataStart < 0 || dataEnd > buf.length || dataEnd < dataStart) {
-      throw new AzureDevOpsError(
-        `Invalid ZIP archive: entry data out of bounds for '${entry.name}'`,
-      );
-    }
-
-    const compressedData = buf.subarray(dataStart, dataEnd);
-
-    if (entry.compressionMethod === 0) {
-      if (compressedData.length > maxAllowedBytes) {
+    try {
+      // Node's zlib.inflateRawSync requires integer maxOutputLength >= 1; for 0,
+      // inflate with a 1-byte cap and reject if output is non-empty.
+      const inflated = inflateRawSync(extracted.data, {
+        maxOutputLength: Math.max(1, extracted.maxAllowedBytes),
+      });
+      if (inflated.length > extracted.maxAllowedBytes) {
         throw new AzureDevOpsError(
-          `ZIP entry '${entry.name}' exceeds maximum allowed size of ${maxAllowedBytes} bytes`,
+          `ZIP entry '${entry.name}' exceeds maximum allowed size of ${extracted.maxAllowedBytes} bytes`,
         );
       }
-      return Buffer.from(compressedData);
-    }
-
-    if (entry.compressionMethod === 8) {
-      try {
-        // Node's zlib.inflateRawSync requires integer maxOutputLength >= 1; for 0,
-        // inflate with a 1-byte cap and reject if output is non-empty.
-        const inflated = inflateRawSync(compressedData, {
-          maxOutputLength: Math.max(1, maxAllowedBytes),
-        });
-        if (inflated.length > maxAllowedBytes) {
-          throw new AzureDevOpsError(
-            `ZIP entry '${entry.name}' exceeds maximum allowed size of ${maxAllowedBytes} bytes`,
-          );
-        }
-        return inflated;
-      } catch (error) {
-        if (error instanceof AzureDevOpsError) {
-          throw error;
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        throw new AzureDevOpsError(
-          `Failed to decompress ZIP entry '${entry.name}': ${message}`,
-        );
+      return inflated;
+    } catch (error) {
+      if (error instanceof AzureDevOpsError) {
+        throw error;
       }
+      const message = error instanceof Error ? error.message : String(error);
+      throw new AzureDevOpsError(
+        `Failed to decompress ZIP entry '${entry.name}': ${message}`,
+      );
     }
-
-    throw new AzureDevOpsError(
-      `Unsupported ZIP compression method ${entry.compressionMethod} for '${entry.name}'`,
-    );
   };
 
   return {
