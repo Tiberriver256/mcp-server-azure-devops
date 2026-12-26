@@ -579,11 +579,11 @@ export function createAzureDevOpsServerFromModules(
   ): Promise<readonly string[]> => {
     const now = Date.now();
     const rawCached = session.sessionCache?.get(cacheKey);
-    if (
-      isCompletionCacheEntry(rawCached) &&
-      isCompletionCacheFresh(rawCached, now)
-    ) {
-      return rawCached.candidates;
+    if (isCompletionCacheEntry(rawCached)) {
+      if (isCompletionCacheFresh(rawCached, now)) {
+        return rawCached.candidates;
+      }
+      session.sessionCache?.delete(cacheKey);
     }
     try {
       const live = await fetcher();
