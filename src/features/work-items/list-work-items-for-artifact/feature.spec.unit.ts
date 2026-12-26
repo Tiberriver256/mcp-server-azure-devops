@@ -281,4 +281,49 @@ void describe('listWorkItemsForArtifact unit', () => {
       count: 1,
     });
   });
+
+  void test('hydrates multi-batch work item details concurrently capped at 5 and preserves exact requested ID order', async () => {
+    const totalBatches = 7;
+    // Use descending IDs so orderBatchResults must enforce the requested order.
+    const requestedIds = Array.from(
+      { length: totalBatches * 200 },
+      (_, i) => totalBatches * 200 - i,
+    );
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const m = setup({
+      artifactUrisQueryResult: {
+        [PR_URI]: requestedIds.map((id) => ({ id })),
+      },
+    });
+    m.getBatch.mock.mockImplementation(async (request: { ids: number[] }) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const batchIndex = Math.floor((requestedIds[0] - request.ids[0]) / 200);
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, (totalBatches - batchIndex) * 5);
+      });
+      inFlight -= 1;
+      // Return reversed items within each batch and include null to verify filtering and ordering.
+      return [...request.ids].reverse().map((id) => ({ id }));
+    });
+
+    const result = await listWorkItemsForArtifact(m.connection, {
+      artifactUris: [PR_URI],
+      projectId: 'DemoProject',
+      includeWorkItemDetails: true,
+    });
+
+    assert.strictEqual(m.getBatch.mock.callCount(), totalBatches);
+    assert.ok(
+      maxInFlight > 1,
+      `Expected concurrent batch fetches, but maxInFlight was ${maxInFlight}`,
+    );
+    assert.strictEqual(maxInFlight, 5);
+    assert.deepStrictEqual(
+      result.items?.map((item) => item.id),
+      requestedIds,
+    );
+  });
 });

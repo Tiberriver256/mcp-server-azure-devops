@@ -215,4 +215,89 @@ void describe('listWorkItems unit', () => {
       AzureDevOpsError,
     );
   });
+
+  void test('fetches multi-batch work items concurrently up to 5 in flight, preserves order, reports monotonic progress, and skips null/undefined items', async () => {
+    const totalItems = 1400; // 7 batches of 200
+    const mockWorkItemRefs = Array.from({ length: totalItems }, (_, i) => ({
+      id: i + 1,
+    }));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const progressCalls: Array<{
+      progress: number;
+      total?: number;
+      message?: string;
+    }> = [];
+
+    const getWorkItems = mock.fn(async (ids: number[]) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const batchIndex = Math.floor((ids[0] - 1) / 200);
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, (7 - batchIndex) * 5);
+      });
+      inFlight -= 1;
+      // Inject null and undefined into batch 0 to verify filtering.
+      if (batchIndex === 0) {
+        return [
+          { id: ids[0], fields: { 'System.Title': `Item ${ids[0]}` } },
+          null,
+          undefined,
+          ...ids
+            .slice(1)
+            .map((id) => ({ id, fields: { 'System.Title': `Item ${id}` } })),
+        ];
+      }
+      return ids.map((id) => ({
+        id,
+        fields: { 'System.Title': `Item ${id}` },
+      }));
+    });
+
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql: mock.fn(() =>
+            Promise.resolve({ workItems: mockWorkItemRefs }),
+          ),
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const result = await listWorkItems(
+      mockConnection,
+      { projectId: 'test-project', top: totalItems },
+      {
+        reportProgress: (progress, total, message) => {
+          progressCalls.push({ progress, total, message });
+          return Promise.resolve();
+        },
+      },
+    );
+
+    assert.strictEqual(getWorkItems.mock.callCount(), 7);
+    assert.ok(
+      maxInFlight > 1,
+      `Expected concurrent batch fetches, but maxInFlight was ${maxInFlight}`,
+    );
+    assert.strictEqual(maxInFlight, 5);
+    assert.strictEqual(result.length, totalItems);
+    assert.deepStrictEqual(
+      result.map((wi) => wi.id),
+      mockWorkItemRefs.map((ref) => ref.id),
+    );
+    assert.deepStrictEqual(
+      progressCalls.map((call) => [call.progress, call.total]),
+      [
+        [1, 7],
+        [2, 7],
+        [3, 7],
+        [4, 7],
+        [5, 7],
+        [6, 7],
+        [7, 7],
+      ],
+    );
+  });
 });

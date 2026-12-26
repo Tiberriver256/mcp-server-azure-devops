@@ -11,12 +11,13 @@ import {
 } from '../../../shared/errors/index.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
+import { fetchWorkItemBatches } from '../../../shared/utils/work-item-batches.ts';
 import type {
   ListWorkItemsOptions,
   WorkItem as WorkItemType,
 } from '../types.ts';
 import {
-  chunkWorkItemIds,
+  MAX_WORK_ITEM_BATCH_SIZE,
   constructDefaultWiql,
   getQueryWorkItemRefs,
   mergeWorkItemFields,
@@ -71,32 +72,24 @@ export async function listWorkItems(
     }
 
     const fields = mergeWorkItemFields(options.fields);
-    const batches = chunkWorkItemIds(workItemIds);
-    const allWorkItems: WorkItem[] = [];
-    for (let i = 0; i < batches.length; i += 1) {
-      throwIfAborted(execution?.signal);
-      const batch = batches[i];
-      const workItems = await witApi.getWorkItems(
-        batch,
-        fields,
-        undefined,
-        undefined,
-      );
-      if (workItems) {
-        for (const wi of workItems) {
-          if (wi !== undefined) {
-            allWorkItems.push(wi);
-          }
-        }
-      }
-      await execution?.reportProgress?.(
-        i + 1,
-        batches.length,
-        `Fetched work item batch ${i + 1} of ${batches.length}`,
-      );
-    }
+    const reportProgress = execution?.reportProgress;
 
-    return allWorkItems;
+    return await fetchWorkItemBatches<WorkItem>(
+      workItemIds,
+      (batch) => witApi.getWorkItems(batch, fields, undefined, undefined),
+      {
+        batchSize: MAX_WORK_ITEM_BATCH_SIZE,
+        signal: execution?.signal,
+        onBatchComplete: reportProgress
+          ? (completed, total) =>
+              reportProgress(
+                completed,
+                total,
+                `Fetched work item batch ${completed} of ${total}`,
+              )
+          : undefined,
+      },
+    );
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;
