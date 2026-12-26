@@ -14,6 +14,7 @@ import {
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { streamToBuffer } from '../../../shared/utils/stream.ts';
 import { readZipArchive } from '../../../shared/utils/zip-reader.ts';
+import { readZipEntryTextAsync } from '../../../shared/utils/zip-reader-async.ts';
 import {
   buildContainerPathCandidates,
   extractContainerInfo,
@@ -194,7 +195,11 @@ async function downloadFromPipelineArtifact(
     );
   }
 
-  const content = zip.readEntryText(file, MAX_ARTIFACT_ZIP_BYTES);
+  const content = await readZipEntryTextAsync(
+    response.data,
+    file,
+    MAX_ARTIFACT_ZIP_BYTES,
+  );
   return {
     artifact: artifactName,
     path: file.name,
