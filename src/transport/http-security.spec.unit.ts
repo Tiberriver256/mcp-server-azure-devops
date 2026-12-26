@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import { AzureDevOpsValidationError } from '../shared/errors/index.ts';
 import {
   SlidingWindowRateLimiter,
+  compileHostOriginPolicy,
   isLoopbackHost,
   readBoundedBody,
   timingSafeTokenEqual,
@@ -190,6 +191,132 @@ void describe('http-security', () => {
         },
       );
       assert.equal(wrongScheme.ok, false);
+    });
+  });
+
+  void describe('compileHostOriginPolicy', () => {
+    void it('includes loopback defaults and normalizes custom hosts and origins port-agnostically', () => {
+      const defaultPolicy = compileHostOriginPolicy();
+      assert.equal(defaultPolicy.allowedHosts.has('127.0.0.1'), true);
+      assert.equal(defaultPolicy.allowedHosts.has('localhost'), true);
+      assert.equal(defaultPolicy.allowedHosts.has('::1'), true);
+      assert.equal(defaultPolicy.allowedOrigins.has('http://localhost'), true);
+      assert.equal(defaultPolicy.allowedOrigins.has('https://::1'), true);
+
+      const customPolicy = compileHostOriginPolicy({
+        allowedHosts: ['  MCP.Corp.Internal:8443 ', '[2001:db8::1]:443'],
+        allowedOrigins: ['HTTPS://Portal.Corp.Internal:9443'],
+      });
+      assert.equal(customPolicy.allowedHosts.has('mcp.corp.internal'), true);
+      assert.equal(customPolicy.allowedHosts.has('2001:db8::1'), true);
+      assert.equal(customPolicy.allowedHosts.has('localhost'), true);
+      assert.equal(
+        customPolicy.allowedOrigins.has('https://portal.corp.internal'),
+        true,
+      );
+      assert.equal(customPolicy.allowedOrigins.has('http://localhost'), true);
+    });
+
+    void it('silently skips malformed allowlist entries without throwing', () => {
+      const policy = compileHostOriginPolicy({
+        allowedHosts: [
+          '',
+          '   ',
+          'bad/path',
+          'user@evil.example',
+          'valid.corp.internal:3000',
+        ],
+        allowedOrigins: [
+          '',
+          'not-a-url',
+          'ftp://files.corp.internal',
+          'https://user:pass@portal.corp.internal',
+          'https://portal.corp.internal/extra',
+          'https://portal.corp.internal:8443',
+        ],
+      });
+
+      assert.equal(policy.allowedHosts.has('valid.corp.internal'), true);
+      assert.equal(policy.allowedHosts.size, 4);
+      assert.equal(
+        policy.allowedOrigins.has('https://portal.corp.internal'),
+        true,
+      );
+      assert.equal(policy.allowedOrigins.size, 7);
+    });
+
+    void it('is immune to caller mutations of input arrays after compilation', () => {
+      const allowedHosts = ['mcp.corp.internal'];
+      const allowedOrigins = ['https://portal.corp.internal'];
+      const policy = compileHostOriginPolicy({ allowedHosts, allowedOrigins });
+
+      allowedHosts.push('injected.evil.example');
+      allowedHosts.shift();
+      allowedOrigins.push('https://injected.evil.example');
+      allowedOrigins.shift();
+
+      assert.deepEqual(
+        validateHostAndOrigin(
+          makeMockRequest({
+            host: 'mcp.corp.internal:443',
+            origin: 'https://portal.corp.internal:8443',
+          }),
+          policy,
+        ),
+        { ok: true },
+      );
+
+      const rejectedHost = validateHostAndOrigin(
+        makeMockRequest({ host: 'injected.evil.example' }),
+        policy,
+      );
+      assert.equal(rejectedHost.ok, false);
+      if (!rejectedHost.ok) {
+        assert.equal(rejectedHost.status, 403);
+      }
+
+      const rejectedOrigin = validateHostAndOrigin(
+        makeMockRequest({
+          host: 'mcp.corp.internal',
+          origin: 'https://injected.evil.example',
+        }),
+        policy,
+      );
+      assert.equal(rejectedOrigin.ok, false);
+      if (!rejectedOrigin.ok) {
+        assert.equal(rejectedOrigin.status, 403);
+      }
+    });
+
+    void it('matches raw HostAndOriginValidationOptions results identically', () => {
+      const rawOptions = {
+        allowedHosts: ['mcp.corp.internal:8443', 'bad/host'],
+        allowedOrigins: ['https://portal.corp.internal:9443', 'ftp://bad.test'],
+      };
+      const compiledPolicy = compileHostOriginPolicy(rawOptions);
+
+      const cases: Array<Record<string, string | string[] | undefined>> = [
+        { host: 'localhost:3000' },
+        {
+          host: 'mcp.corp.internal:443',
+          origin: 'https://portal.corp.internal:443',
+        },
+        {
+          host: 'mcp.corp.internal:443',
+          origin: 'http://portal.corp.internal:443',
+        },
+        { host: 'evil.example:443' },
+        { host: undefined },
+        { host: 'bad/host' },
+        { host: 'mcp.corp.internal', origin: 'not-a-valid-origin' },
+      ];
+
+      for (const headers of cases) {
+        assert.deepEqual(
+          validateHostAndOrigin(makeMockRequest(headers), compiledPolicy),
+          validateHostAndOrigin(makeMockRequest(headers), rawOptions),
+        );
+      }
     });
   });
 
