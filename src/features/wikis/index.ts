@@ -5,7 +5,7 @@ export { getWikis } from './get-wikis/feature.ts';
 export { getWikiPage } from './get-wiki-page/feature.ts';
 export { createWiki } from './create-wiki/feature.ts';
 export { updateWikiPage } from './update-wiki-page/feature.ts';
-export { listWikiPages } from './list-wiki-pages/feature.ts';
+export { listWikiPages, listWikiPagesPage } from './list-wiki-pages/feature.ts';
 export { createWikiPage } from './create-wiki-page/feature.ts';
 
 import {
@@ -33,7 +33,7 @@ import { getWikis } from './get-wikis/feature.ts';
 import { getWikiPage } from './get-wiki-page/feature.ts';
 import { createWiki } from './create-wiki/feature.ts';
 import { updateWikiPage } from './update-wiki-page/feature.ts';
-import { listWikiPages } from './list-wiki-pages/feature.ts';
+import { listWikiPagesPage } from './list-wiki-pages/feature.ts';
 import { createWikiPage } from './create-wiki-page/feature.ts';
 
 export const wikisFeature: FeatureModule = {
@@ -117,8 +117,15 @@ export const wikisFeature: FeatureModule = {
       outputSchema: ListWikiPagesOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
-        const result = await listWikiPages(args, ctx);
-        return jsonToolResult({ items: result, count: result.length }, result);
+        const result = await listWikiPagesPage(args, ctx);
+        return jsonToolResult({
+          items: result.items,
+          count: result.count,
+          hasMore: result.hasMore,
+          ...(result.continuationToken
+            ? { continuationToken: result.continuationToken }
+            : {}),
+        });
       },
     }),
     defineTool({

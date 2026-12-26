@@ -52,6 +52,42 @@ interface WikiPagesBatchResponse {
   continuationToken?: string;
 }
 
+export interface ListWikiPagesPageOptions {
+  top?: number;
+  continuationToken?: string;
+}
+
+export interface WikiPagesPageResult {
+  items: WikiPageSummary[];
+  hasMore: boolean;
+  continuationToken?: string;
+}
+
+function sortWikiPages(pages: WikiPageSummary[]): WikiPageSummary[] {
+  return pages.sort((a, b) => {
+    const aOrder = a.order ?? Number.MAX_SAFE_INTEGER;
+    const bOrder = b.order ?? Number.MAX_SAFE_INTEGER;
+    if (aOrder !== bOrder) {
+      return aOrder - bOrder;
+    }
+    return a.path.localeCompare(b.path);
+  });
+}
+
+function extractWikiBatchContinuationToken(response: {
+  headers: Record<string, string>;
+  data?: WikiPagesBatchResponse;
+}): string | undefined {
+  const rawBodyToken =
+    typeof response.data?.continuationToken === 'string'
+      ? response.data.continuationToken.trim()
+      : '';
+  return (
+    extractContinuationToken(response.headers) ??
+    (rawBodyToken.length > 0 ? rawBodyToken : undefined)
+  );
+}
+
 export interface PageUpdateOptions {
   comment?: string;
   /** Optional caller-supplied ETag for optimistic concurrency instead of blind read-then-write. */
@@ -366,6 +402,54 @@ export class WikiClient {
     };
   }
 
+  async listWikiPagesPage(
+    projectId: string,
+    wikiId: string,
+    options: ListWikiPagesPageOptions = {},
+  ): Promise<WikiPagesPageResult> {
+    const project = this.session.resolveProjectId(projectId);
+    const apiVersion = await negotiateWikiApiVersion(
+      this.session,
+      this.baseUrl,
+      {
+        area: WIKI_AREA,
+        locationId: WIKI_PAGES_BATCH_LOCATION_ID,
+        resourceName: 'pagesBatch',
+        missingLocationErrorMessage: WIKI_PAGES_BATCH_UNSUPPORTED_MESSAGE,
+      },
+    );
+
+    const trimmedToken = options.continuationToken?.trim();
+    const continuationToken =
+      trimmedToken && trimmedToken.length > 0 ? trimmedToken : undefined;
+
+    const req = buildListWikiPagesBatchRequest({
+      baseUrl: this.baseUrl,
+      project,
+      wikiId,
+      apiVersion,
+      top: options.top,
+      continuationToken,
+    });
+    const response =
+      await this.session.requestAzureDevOps<WikiPagesBatchResponse>({
+        ...req,
+        context: `listing wiki pages in wiki '${wikiId}'`,
+      });
+
+    const rawItems = Array.isArray(response.data?.value)
+      ? [...response.data.value]
+      : [];
+    const items = sortWikiPages(rawItems);
+    const nextToken = extractWikiBatchContinuationToken(response);
+
+    return {
+      items,
+      hasMore: Boolean(nextToken),
+      ...(nextToken ? { continuationToken: nextToken } : {}),
+    };
+  }
+
   async listWikiPages(
     projectId: string,
     wikiId: string,
@@ -410,13 +494,7 @@ export class WikiClient {
         allPages.push(...response.data.value);
       }
 
-      const rawBodyToken =
-        typeof response.data?.continuationToken === 'string'
-          ? response.data.continuationToken.trim()
-          : '';
-      const nextToken =
-        extractContinuationToken(response.headers) ??
-        (rawBodyToken.length > 0 ? rawBodyToken : undefined);
+      const nextToken = extractWikiBatchContinuationToken(response);
       if (nextToken && seenTokens.has(nextToken)) {
         throw new AzureDevOpsError(
           `Detected repeated continuation token while listing wiki pages in '${wikiId}'`,
@@ -428,14 +506,7 @@ export class WikiClient {
       continuationToken = nextToken;
     } while (continuationToken);
 
-    return allPages.sort((a, b) => {
-      const aOrder = a.order ?? Number.MAX_SAFE_INTEGER;
-      const bOrder = b.order ?? Number.MAX_SAFE_INTEGER;
-      if (aOrder !== bOrder) {
-        return aOrder - bOrder;
-      }
-      return a.path.localeCompare(b.path);
-    });
+    return sortWikiPages(allPages);
   }
 }
 

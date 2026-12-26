@@ -14,7 +14,10 @@ import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
 import { clearWikiApiVersionCache } from './api-version.ts';
 import { createWiki } from './create-wiki/feature.ts';
 import { createWikiPage } from './create-wiki-page/feature.ts';
-import { WikiType } from './schemas.ts';
+import { wikisFeature } from './index.ts';
+import { listWikiPagesPage } from './list-wiki-pages/feature.ts';
+import { ListWikiPagesOutputSchema } from './output-schemas.ts';
+import { ListWikiPagesSchema, WikiType } from './schemas.ts';
 import { WikiClient } from './wiki-client.ts';
 
 function createFakeContext(
@@ -350,5 +353,252 @@ void describe('WikiClient & Wiki feature operations', () => {
       'https://dev.azure.com/test-org/My%20Project/_apis/wiki/wikis/My%23Wiki/pages',
     );
     assert.strictEqual(captured[1].query?.path, '/Guide/Intro');
+  });
+
+  void it('validates ListWikiPagesSchema top bounds and trims continuationToken before HTTP', () => {
+    const defaults = ListWikiPagesSchema.parse({
+      wikiId: 'my-wiki',
+    });
+    assert.strictEqual(defaults.top, 100);
+    assert.strictEqual(defaults.continuationToken, undefined);
+
+    const parsed = ListWikiPagesSchema.parse({
+      projectId: 'test-proj',
+      wikiId: 'my-wiki',
+      top: 25,
+      continuationToken: '  tok-page-2  ',
+    });
+    assert.strictEqual(parsed.top, 25);
+    assert.strictEqual(parsed.continuationToken, 'tok-page-2');
+
+    for (const invalidTop of [0, -1, 101, 1.5]) {
+      const res = ListWikiPagesSchema.safeParse({
+        wikiId: 'my-wiki',
+        top: invalidTop,
+      });
+      assert.strictEqual(
+        res.success,
+        false,
+        `Expected top=${String(invalidTop)} to fail validation`,
+      );
+    }
+
+    for (const invalidToken of ['', '   ']) {
+      const res = ListWikiPagesSchema.safeParse({
+        wikiId: 'my-wiki',
+        continuationToken: invalidToken,
+      });
+      assert.strictEqual(
+        res.success,
+        false,
+        `Expected continuationToken=${JSON.stringify(invalidToken)} to fail validation`,
+      );
+    }
+  });
+
+  void it('fetches a single sorted page in WikiClient.listWikiPagesPage and extracts body or header tokens', async () => {
+    const capturedBodies: unknown[] = [];
+    let call = 0;
+    const ctx = createFakeContext(async (req) => {
+      call += 1;
+      capturedBodies.push(req.body);
+      if (call === 1) {
+        return {
+          status: 200,
+          data: {
+            value: [
+              { id: 3, path: '/Zeta', order: 2 },
+              { id: 2, path: '/Beta', order: 1 },
+              { id: 1, path: '/Alpha', order: 1 },
+            ],
+            continuationToken: 'body-tok-2',
+          },
+        };
+      }
+      if (call === 2) {
+        return {
+          status: 200,
+          headers: { 'x-ms-continuationtoken': 'hdr-tok-3' },
+          data: {
+            value: [{ id: 4, path: '/Delta', order: 3 }],
+          },
+        };
+      }
+      return {
+        status: 200,
+        data: {
+          value: [{ id: 5, path: '/Omega', order: 4 }],
+          continuationToken: '   ',
+        },
+      };
+    });
+
+    const client = new WikiClient(ctx);
+
+    const page1 = await client.listWikiPagesPage('test-proj', 'my-wiki', {
+      top: 3,
+    });
+    assert.strictEqual(call, 1);
+    assert.deepStrictEqual(capturedBodies[0], { top: 3 });
+    assert.deepStrictEqual(
+      page1.items.map((p) => p.path),
+      ['/Alpha', '/Beta', '/Zeta'],
+    );
+    assert.strictEqual(page1.hasMore, true);
+    assert.strictEqual(page1.continuationToken, 'body-tok-2');
+
+    const page2 = await client.listWikiPagesPage('test-proj', 'my-wiki', {
+      top: 1,
+      continuationToken: page1.continuationToken,
+    });
+    assert.strictEqual(call, 2);
+    assert.deepStrictEqual(capturedBodies[1], {
+      top: 1,
+      continuationToken: 'body-tok-2',
+    });
+    assert.strictEqual(page2.hasMore, true);
+    assert.strictEqual(page2.continuationToken, 'hdr-tok-3');
+
+    const page3 = await client.listWikiPagesPage('test-proj', 'my-wiki', {
+      continuationToken: page2.continuationToken,
+    });
+    assert.strictEqual(call, 3);
+    assert.deepStrictEqual(capturedBodies[2], {
+      top: 100,
+      continuationToken: 'hdr-tok-3',
+    });
+    assert.strictEqual(page3.hasMore, false);
+    assert.strictEqual(Object.hasOwn(page3, 'continuationToken'), false);
+  });
+
+  void it('returns cursor-paginated structuredContent from list_wiki_pages tool handler', async () => {
+    const listTool = wikisFeature.tools.find(
+      (t) => t.name === 'list_wiki_pages',
+    );
+    assert.notStrictEqual(listTool, undefined);
+
+    let calls = 0;
+    const ctx = createFakeContext(async (req) => {
+      calls += 1;
+      const body = req.body as { top?: number; continuationToken?: string };
+      if (!body.continuationToken) {
+        return {
+          status: 200,
+          headers: { 'x-ms-continuationtoken': 'cursor-2' },
+          data: {
+            value: [
+              { id: 2, path: '/Second', order: 2 },
+              { id: 1, path: '/First', order: 1 },
+            ],
+          },
+        };
+      }
+      return {
+        status: 200,
+        data: {
+          value: [{ id: 3, path: '/Third', order: 3 }],
+        },
+      };
+    });
+
+    // Invalid top fails schema validation before any HTTP request runs
+    await assert.rejects(() =>
+      listTool!.execute(ctx, {
+        projectId: 'test-proj',
+        wikiId: 'my-wiki',
+        top: 101,
+      }),
+    );
+    assert.strictEqual(calls, 0);
+
+    // First page without pagination params defaults to top=100 and executes 1 HTTP request
+    const res1 = await listTool!.execute(ctx, {
+      projectId: 'test-proj',
+      wikiId: 'my-wiki',
+    });
+    assert.strictEqual(calls, 1);
+    assert.notStrictEqual(res1.structuredContent, undefined);
+    const validated1 = ListWikiPagesOutputSchema.parse(res1.structuredContent);
+    assert.strictEqual(validated1.count, 2);
+    assert.strictEqual(validated1.hasMore, true);
+    assert.strictEqual(validated1.continuationToken, 'cursor-2');
+    assert.deepStrictEqual(
+      validated1.items.map((item) => item.path),
+      ['/First', '/Second'],
+    );
+
+    // Second (final) page forwards continuationToken and omits it when done
+    const res2 = await listTool!.execute(ctx, {
+      projectId: 'test-proj',
+      wikiId: 'my-wiki',
+      continuationToken: validated1.continuationToken ?? undefined,
+    });
+    assert.strictEqual(calls, 2);
+    assert.notStrictEqual(res2.structuredContent, undefined);
+    const validated2 = ListWikiPagesOutputSchema.parse(res2.structuredContent);
+    assert.strictEqual(validated2.count, 1);
+    assert.strictEqual(validated2.hasMore, false);
+    assert.strictEqual(
+      Object.hasOwn(res2.structuredContent!, 'continuationToken'),
+      false,
+    );
+  });
+
+  void it('reduces 500-page mock wiki listing from 5 sequential HTTP calls to 1 HTTP call', async () => {
+    const totalPages = 500;
+    const allMockPages = Array.from({ length: totalPages }, (_, index) => ({
+      id: index + 1,
+      path: `/Page-${String(index + 1).padStart(3, '0')}`,
+      order: index + 1,
+    }));
+
+    const create500PageContext = () => {
+      let httpCalls = 0;
+      const ctx = createFakeContext(async (req) => {
+        httpCalls += 1;
+        const body = (req.body ?? {}) as {
+          top?: number;
+          continuationToken?: string;
+        };
+        const top = body.top ?? 100;
+        const offset = body.continuationToken
+          ? Number.parseInt(body.continuationToken, 10)
+          : 0;
+        const slice = allMockPages.slice(offset, offset + top);
+        const nextOffset = offset + slice.length;
+        const nextToken =
+          nextOffset < allMockPages.length ? String(nextOffset) : undefined;
+        return {
+          status: 200,
+          ...(nextToken
+            ? { headers: { 'x-ms-continuationtoken': nextToken } }
+            : {}),
+          data: { value: slice },
+        };
+      });
+      return { ctx, getHttpCalls: () => httpCalls };
+    };
+
+    // Before (legacy full-drain client): 5 sequential pagesbatch calls for 500 pages
+    const before = create500PageContext();
+    const legacyClient = new WikiClient(before.ctx);
+    const fullTree = await legacyClient.listWikiPages('test-proj', 'big-wiki');
+    assert.strictEqual(fullTree.length, 500);
+    assert.strictEqual(before.getHttpCalls(), 5);
+
+    // After (cursor-paginated listWikiPagesPage): 1 pagesbatch call per invocation
+    const after = create500PageContext();
+    const firstPage = await listWikiPagesPage(
+      {
+        projectId: 'test-proj',
+        wikiId: 'big-wiki',
+      },
+      after.ctx,
+    );
+    assert.strictEqual(after.getHttpCalls(), 1);
+    assert.strictEqual(firstPage.count, 100);
+    assert.strictEqual(firstPage.items.length, 100);
+    assert.strictEqual(firstPage.hasMore, true);
+    assert.strictEqual(firstPage.continuationToken, '100');
   });
 });

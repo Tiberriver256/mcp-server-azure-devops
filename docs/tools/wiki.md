@@ -183,7 +183,7 @@ Returns the wiki page object containing `path`, `content`, `version` (extracted 
 
 ### `list_wiki_pages`
 
-List all pages in an Azure DevOps wiki with summary metadata.
+List pages in an Azure DevOps wiki with summary metadata and cursor pagination.
 
 - **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
 - **Compatibility**: Azure DevOps Services and Azure DevOps Server 2020+ (REST API `6.0-preview.1` or newer). Azure DevOps Server 2019 Release to Manufacturing (RTM) (API `5.0`) does not support `wiki/pagesbatch` and returns `AzureDevOpsValidationError`.
@@ -193,28 +193,35 @@ List all pages in an Azure DevOps wiki with summary metadata.
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `wikiId` | string | Yes | ID or name of the wiki to list pages from. |
+| `top` | integer | No | Maximum number of wiki pages to return per request (`1`-`100`). Defaults to `100`. |
+| `continuationToken` | string | No | Continuation token returned from a previous `list_wiki_pages` response to fetch the next page. |
 | `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
 | `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
 
 **Response**
 
-Returns a JSON array of `WikiPageSummary` entries sorted by `order` and `path`. The tool paginates `POST /_apis/wiki/wikis/{wikiId}/pagesbatch` using `continuationToken` with repeated-token cycle detection. Each object contains `id`, `path`, `url`, and `order`.
+Returns a JSON object containing `items`, `count`, `hasMore`, and an optional `continuationToken`. Each call issues one `POST /_apis/wiki/wikis/{wikiId}/pagesbatch` request and sorts the returned slice by `order` and `path`. Each entry in `items` contains `id`, `path`, `url`, and `order`. When `hasMore` is `true`, pass `continuationToken` to the next call. On the final page, `hasMore` is `false` and `continuationToken` is omitted.
 
 ```json
-[
-  {
-    "id": 1,
-    "path": "/Home",
-    "url": "https://dev.azure.com/MyOrganization/MyProject/_wiki/wikis/MyWiki/1/Home",
-    "order": 0
-  },
-  {
-    "id": 2,
-    "path": "/Documentation/Getting-Started",
-    "url": "https://dev.azure.com/MyOrganization/MyProject/_wiki/wikis/MyWiki/2/Documentation/Getting-Started",
-    "order": 1
-  }
-]
+{
+  "items": [
+    {
+      "id": 1,
+      "path": "/Home",
+      "url": "https://dev.azure.com/MyOrganization/MyProject/_wiki/wikis/MyWiki/1/Home",
+      "order": 0
+    },
+    {
+      "id": 2,
+      "path": "/Documentation/Getting-Started",
+      "url": "https://dev.azure.com/MyOrganization/MyProject/_wiki/wikis/MyWiki/2/Documentation/Getting-Started",
+      "order": 1
+    }
+  ],
+  "count": 2,
+  "hasMore": true,
+  "continuationToken": "next-page-token"
+}
 ```
 
 **Error Cases**
@@ -228,7 +235,8 @@ Returns a JSON array of `WikiPageSummary` entries sorted by `order` and `path`. 
 ```json
 {
   "projectId": "MyProject",
-  "wikiId": "MyWiki"
+  "wikiId": "MyWiki",
+  "top": 50
 }
 ```
 
