@@ -55,6 +55,7 @@ import {
 } from './shared/security/spotlighting.ts';
 import {
   createAzureDevOpsSession,
+  disposeAzureDevOpsSession,
   throwIfAborted,
   withToolExecutionContext,
 } from './shared/session/azure-devops-session.ts';
@@ -786,6 +787,7 @@ export function createAzureDevOpsServerFromModules(
     taskStoreState = createTaskStoreState<McpCallToolResult>();
     sessionLogLevels.clear();
     session.sessionCache?.clear();
+    disposeAzureDevOpsSession(session);
     eventEngine.cleanupSession(sessionId);
     if (ownsEventEngine) {
       eventEngine.close();
