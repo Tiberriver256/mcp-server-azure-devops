@@ -7,8 +7,6 @@ import { truncateEventText } from './catalog.ts';
 import type { EventOccurrence } from './catalog.ts';
 import { extractOrganizationFromUrl } from './event-uri.ts';
 
-export const MAX_WEBHOOK_BODY_BYTES = 256 * 1024; // 256 KiB
-
 const ALL_ZERO_UUID = '00000000-0000-0000-0000-000000000000';
 
 export type NormalizedWebhookResult =

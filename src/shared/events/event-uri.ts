@@ -228,13 +228,6 @@ export function parseEventResourceUri(
   return null;
 }
 
-/**
- * Return `true` when `uriString` is a recognized `ado://.../events/...` resource URI.
- */
-export function isEventResourceUri(uriString: string): boolean {
-  return parseEventResourceUri(uriString) !== null;
-}
-
 function encodeEventUriSegment(segment: string): string {
   if (segment === '.') {
     return '%2E';

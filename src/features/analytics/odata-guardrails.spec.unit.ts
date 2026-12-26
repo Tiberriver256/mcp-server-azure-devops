@@ -15,7 +15,6 @@ import {
   buildODataQueryParams,
   buildSingleOpBatchPayload,
   extractODataServiceRelativeTarget,
-  findDateTimeWithoutTimezone,
   parseSingleOpBatchResponse,
   validateAnalyticsQuery,
   validateEntitySet,
@@ -189,46 +188,39 @@ void describe('OData Analytics Poka-Yoke Guardrails', () => {
   });
 
   void it('Guard #6: requires timezone offset on DateTimeOffset literals (VS403494)', () => {
-    assert.equal(
-      findDateTimeWithoutTimezone('ChangedDate ge 2026-11-01T00:00:00'),
-      '2026-11-01T00:00:00',
-    );
-    assert.equal(
-      findDateTimeWithoutTimezone('ChangedDate ge 2026-11-01'),
-      '2026-11-01',
-    );
-    assert.equal(
-      findDateTimeWithoutTimezone('ChangedDate ge 2026-11-01T00:00:00Z'),
-      undefined,
-    );
-    assert.equal(
-      findDateTimeWithoutTimezone('ChangedDate ge 2026-11-01T00:00:00+05:30'),
-      undefined,
-    );
-    assert.equal(
-      findDateTimeWithoutTimezone("Title eq 'Release 2026-11-01'"),
-      undefined,
-    );
-    // GUIDs must never false-positive
-    assert.equal(
-      findDateTimeWithoutTimezone(
-        'AreaSK eq 10000000-0000-4000-8000-000000000002',
-      ),
-      undefined,
-    );
+    for (const [filter, expectedLiteral] of [
+      ['ChangedDate ge 2026-11-01T00:00:00', '2026-11-01T00:00:00'],
+      ['ChangedDate ge 2026-11-01', '2026-11-01'],
+    ] as const) {
+      assert.throws(
+        () =>
+          validateAnalyticsQuery({
+            entitySet: 'WorkItems',
+            select: ['WorkItemId'],
+            filter,
+          }),
+        (err: unknown) =>
+          err instanceof AzureDevOpsValidationError &&
+          /VS403494/i.test(err.message) &&
+          /timezone/i.test(err.message) &&
+          err.message.includes(expectedLiteral),
+      );
+    }
 
-    assert.throws(
-      () =>
-        validateAnalyticsQuery({
-          entitySet: 'WorkItems',
-          select: ['WorkItemId'],
-          filter: 'ChangedDate ge 2026-11-01T00:00:00',
-        }),
-      (err: unknown) =>
-        err instanceof AzureDevOpsValidationError &&
-        /VS403494/i.test(err.message) &&
-        /timezone/i.test(err.message),
-    );
+    for (const validFilter of [
+      'ChangedDate ge 2026-11-01T00:00:00Z',
+      'ChangedDate ge 2026-11-01T00:00:00+05:30',
+      "Title eq 'Release 2026-11-01'",
+      // GUIDs must never false-positive
+      'AreaSK eq 10000000-0000-4000-8000-000000000002',
+    ]) {
+      const validated = validateAnalyticsQuery({
+        entitySet: 'WorkItems',
+        select: ['WorkItemId'],
+        filter: validFilter,
+      });
+      assert.equal(validated.filter, validFilter);
+    }
   });
 
   void it('Guard #7 & #8: enforces <=800 columns, injects default $select, and caps $top <= 1000', () => {

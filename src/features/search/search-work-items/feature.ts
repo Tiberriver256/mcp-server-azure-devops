@@ -1,13 +1,8 @@
 import type { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsValidationError } from '../../../shared/errors/index.ts';
 import type { AzureDevOpsBaseUrls } from '../../../shared/azure-devops-url.ts';
-import { resolveAzureDevOpsBaseUrls } from '../../../shared/azure-devops-url.ts';
-import { createSessionFromEnv } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
-import {
-  WORK_ITEM_SEARCH_LOCATION_ID,
-  negotiateSearchApiVersion,
-} from '../api-version.ts';
+import { WORK_ITEM_SEARCH_LOCATION_ID } from '../api-version.ts';
+import { executeSearch, resolveSearchProjectId } from '../execute-search.ts';
 import type {
   SearchWorkItemsOptions,
   WorkItemSearchRequest,
@@ -26,18 +21,12 @@ export function buildWorkItemSearchRequest(params: {
   readonly body: WorkItemSearchRequest;
 } {
   const { baseUrls, apiVersion, options, defaultProject } = params;
-  const explicitProjectId = options.projectId?.trim() || undefined;
-  const effectiveProjectId =
-    explicitProjectId ??
-    (baseUrls.type === 'server'
-      ? (defaultProject ?? baseUrls.projectFromUrl)
-      : undefined);
-
-  if (baseUrls.type === 'server' && !effectiveProjectId) {
-    throw new AzureDevOpsValidationError(
-      'Project ID is required for Azure DevOps Server work item search',
-    );
-  }
+  const effectiveProjectId = resolveSearchProjectId({
+    baseUrls,
+    projectId: options.projectId,
+    defaultProject,
+    searchLabel: 'work item',
+  });
 
   const searchRequest: WorkItemSearchRequest = {
     searchText: options.searchText,
@@ -72,46 +61,12 @@ export async function searchWorkItems(
   connectionOrContext: WebApi | ToolContext,
   options: SearchWorkItemsOptions,
 ): Promise<WorkItemSearchResponse> {
-  const isContext = 'requestAzureDevOps' in connectionOrContext;
-  const serverUrl = isContext
-    ? connectionOrContext.config.organizationUrl
-    : connectionOrContext.serverUrl;
-  const session = isContext
-    ? connectionOrContext
-    : createSessionFromEnv({ organizationUrl: serverUrl });
-
-  const explicitProjectId = options.projectId?.trim() || undefined;
-  const baseUrls = resolveAzureDevOpsBaseUrls(serverUrl, {
-    organizationId: options.organizationId,
-    projectId: explicitProjectId ?? session.config.defaultProject,
-  });
-
-  // Validate server projectId requirement before issuing an OPTIONS negotiation call.
-  buildWorkItemSearchRequest({
-    baseUrls,
-    apiVersion: session.config.apiVersion,
+  return await executeSearch({
+    connectionOrContext,
     options,
-    defaultProject: session.config.defaultProject,
-  });
-
-  const apiVersion = await negotiateSearchApiVersion(
-    session,
-    baseUrls.searchBaseUrl,
-    WORK_ITEM_SEARCH_LOCATION_ID,
-    'workItemSearchResults',
-  );
-
-  const req = buildWorkItemSearchRequest({
-    baseUrls,
-    apiVersion,
-    options,
-    defaultProject: session.config.defaultProject,
-  });
-
-  const response = await session.requestAzureDevOps<WorkItemSearchResponse>({
-    ...req,
+    buildRequest: buildWorkItemSearchRequest,
+    locationId: WORK_ITEM_SEARCH_LOCATION_ID,
+    resourceName: 'workItemSearchResults',
     context: 'searching work items',
   });
-
-  return response.data;
 }

@@ -13,10 +13,6 @@ import {
   PollEventsOutputSchema,
 } from './output-schemas.ts';
 
-export interface ToolContextWithEvents extends ToolContext {
-  readonly eventEngine?: EventEngine;
-}
-
 export interface EventsFeatureModule {
   readonly toolset: 'events';
   readonly tools: readonly RegisteredTool[];

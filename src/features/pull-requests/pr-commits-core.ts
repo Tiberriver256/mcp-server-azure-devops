@@ -3,6 +3,10 @@ import type {
   GitPullRequestQuery,
   GitPullRequestQueryType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import {
+  normalizeIdentityRef,
+  toIsoDateStringPreservingRaw,
+} from '../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 
 export const PR_COMMITS_MAX = 100;
@@ -118,23 +122,6 @@ export function buildPullRequestQueryInput(
   };
 }
 
-function isDate(value: unknown): value is Date {
-  return Object.prototype.toString.call(value) === '[object Date]';
-}
-
-function toIsoDateString(
-  value: Date | string | null | undefined,
-): string | undefined {
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-  }
-  if (isDate(value)) {
-    return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
-  }
-  return undefined;
-}
-
 function normalizeStatus(status: unknown): string {
   if (typeof status === 'number') {
     return PR_STATUS_LABEL_BY_CODE[status] ?? 'unknown';
@@ -157,22 +144,6 @@ function normalizeMergeStatus(mergeStatus: unknown): string | undefined {
   return undefined;
 }
 
-function normalizeIdentity(
-  identity:
-    | { id?: string; displayName?: string; uniqueName?: string }
-    | undefined,
-): CommitPrIdentitySummary | undefined {
-  if (!identity) {
-    return undefined;
-  }
-  const summary: CommitPrIdentitySummary = {
-    ...(identity.id ? { id: identity.id } : {}),
-    ...(identity.displayName ? { displayName: identity.displayName } : {}),
-    ...(identity.uniqueName ? { uniqueName: identity.uniqueName } : {}),
-  };
-  return Object.keys(summary).length > 0 ? summary : undefined;
-}
-
 /**
  * Normalize a raw `GitPullRequest` into a deterministic summary object.
  */
@@ -188,9 +159,9 @@ export function normalizeCommitPullRequest(
     return null;
   }
 
-  const createdBy = normalizeIdentity(pr.createdBy);
-  const creationDate = toIsoDateString(pr.creationDate);
-  const closedDate = toIsoDateString(pr.closedDate);
+  const createdBy = normalizeIdentityRef(pr.createdBy);
+  const creationDate = toIsoDateStringPreservingRaw(pr.creationDate);
+  const closedDate = toIsoDateStringPreservingRaw(pr.closedDate);
   const mergeStatus = normalizeMergeStatus(pr.mergeStatus);
   const lastMergeCommitId = pr.lastMergeCommit?.commitId;
 

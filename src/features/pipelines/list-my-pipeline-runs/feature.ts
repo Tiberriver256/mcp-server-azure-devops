@@ -1,12 +1,8 @@
 import type { Build } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import type { PagedList } from 'azure-devops-node-api/interfaces/common/VSSInterfaces.js';
-import {
-  AzureDevOpsAuthenticationError,
-  AzureDevOpsError,
-  AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveCurrentUserId } from '../../../shared/session/identity-resolver.ts';
+import { mapPipelineError } from '../errors.ts';
 import {
   BUILD_QUERY_ORDER_QUEUE_TIME_DESC,
   normalizeMyPipelineRuns,
@@ -88,35 +84,9 @@ export async function listMyPipelineRuns(
       top,
     });
   } catch (error) {
-    if (error instanceof AzureDevOpsError) {
-      throw error;
-    }
-
-    if (error instanceof Error) {
-      const message = error.message.toLowerCase();
-      if (
-        message.includes('authentication') ||
-        message.includes('unauthorized') ||
-        message.includes('401')
-      ) {
-        throw new AzureDevOpsAuthenticationError(
-          `Failed to authenticate: ${error.message}`,
-        );
-      }
-
-      if (
-        message.includes('not found') ||
-        message.includes('does not exist') ||
-        message.includes('404')
-      ) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Project not found: ${error.message}`,
-        );
-      }
-    }
-
-    throw new AzureDevOpsError(
-      `Failed to list my pipeline runs: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    mapPipelineError(error, {
+      notFoundPrefix: 'Project not found',
+      fallbackPrefix: 'Failed to list my pipeline runs',
+    });
   }
 }

@@ -13,7 +13,7 @@ export function normalizeGitRepoPath(path?: string): string {
     .trim()
     .replaceAll('\\', '/')
     .replace(/\/+/g, '/');
-  const stripped = collapsed.replace(/\/+$/, '');
+  const stripped = collapsed.replace(/[\s/]+$/, '');
   if (stripped === '') {
     return '/';
   }
@@ -124,10 +124,10 @@ export function normalizeWikiPagePath(path?: string): string {
  * (`\` for root, `\Team\Sub` for nested folders).
  */
 export function normalizeAdoFolderPath(path?: string): string {
-  const segments = (path ?? '')
+  const cleaned = (path ?? '')
     .trim()
     .replaceAll('/', '\\')
-    .split('\\')
-    .filter((segment) => segment.length > 0);
+    .replace(/[\s\\]+$/, '');
+  const segments = cleaned.split('\\').filter((segment) => segment.length > 0);
   return segments.length === 0 ? '\\' : `\\${segments.join('\\')}`;
 }

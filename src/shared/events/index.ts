@@ -42,7 +42,6 @@ export type {
 export {
   ADO_EVENT_RESOURCE_TEMPLATES,
   canonicalizeEventResourceUri,
-  isEventResourceUri,
   matchesEventResourceUri,
   parseEventResourceUri,
 } from './event-uri.ts';
@@ -52,7 +51,6 @@ export type {
 } from './event-uri.ts';
 
 export {
-  MAX_WEBHOOK_BODY_BYTES,
   normalizeAdoWebhookPayload,
   verifyWebhookAuth,
 } from './webhook-normalizer.ts';

@@ -2,11 +2,11 @@ import type { WebApi } from 'azure-devops-node-api';
 import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
 import { orderBatchResults } from '../batch-work-items-core.ts';
 import { hydrateWorkItemBatches } from '../hydrate-work-items.ts';
 import { mergeWorkItemFields } from '../list-work-items/query-result.ts';
-import { isNotFoundError } from '../resolve-work-item-project.ts';
 import type { WorkItem } from '../types.ts';
 import {
   buildGitArtifactUris,
