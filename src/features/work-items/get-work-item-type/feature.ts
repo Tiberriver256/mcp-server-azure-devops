@@ -5,6 +5,7 @@ import {
   AzureDevOpsValidationError,
   isNotFoundError,
 } from '../../../shared/errors/index.ts';
+import type { SharedMetadataCacheHandle } from '../../../shared/session/azure-devops-session.ts';
 import {
   buildFormLayoutCacheKey,
   extractWorkItemTypeMetadata,
@@ -18,7 +19,7 @@ import type {
 export interface GetWorkItemTypeOptions {
   readonly projectId: string;
   readonly workItemType: string;
-  readonly sessionCache?: Map<string, unknown>;
+  readonly sessionCache?: SharedMetadataCacheHandle;
   readonly organizationKey?: string;
 }
 

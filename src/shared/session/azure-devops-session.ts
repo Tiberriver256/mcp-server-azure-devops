@@ -4,6 +4,7 @@ import {
   AuthenticationMethod,
   createAuthClient,
   createAuthProvider,
+  disposeApiHttpClients,
   normalizeAuthMethod,
 } from '../auth/auth-factory.ts';
 import type { AuthProvider } from '../auth/auth-factory.ts';
@@ -27,8 +28,23 @@ import {
 } from '../errors/index.ts';
 import type { EventEngine } from '../events/event-engine.ts';
 import { logInfo } from '../logging.ts';
+import { BoundedLruMap } from './bounded-cache.ts';
 
 export const DEFAULT_API_VERSION = '7.1';
+export const DEFAULT_MAX_WEB_API_ENTRIES = 32;
+export const DEFAULT_MAX_SESSION_CACHE_ENTRIES = 256;
+
+function isExpiredSessionCacheEntry(value: unknown): boolean {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('expiresAtMs' in value)
+  ) {
+    return false;
+  }
+  const expiresAtMs = (value as { readonly expiresAtMs?: unknown }).expiresAtMs;
+  return typeof expiresAtMs === 'number' && expiresAtMs <= Date.now();
+}
 
 /**
  * Immutable, validated server configuration.
@@ -89,12 +105,25 @@ export function throwIfAborted(signal?: AbortSignal): void {
  * - Single `getAuthHeader()` source of truth (no per-feature `process.env` reads)
  * - Native `fetch`-backed `http` client with automatic auth injection for Azure DevOps hosts
  */
+export interface WebApiCacheHandle {
+  get(key: string): Promise<WebApi> | undefined;
+  set(key: string, value: Promise<WebApi>): void;
+  delete(key: string, expected?: Promise<WebApi>): boolean | void;
+}
+
+export interface SharedMetadataCacheHandle {
+  get(key: string): unknown;
+  set(key: string, value: unknown): void;
+  delete(key: string): boolean | void;
+}
+
 export interface ToolContext {
   readonly config: ResolvedAzureDevOpsConfig;
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly http: HttpClient;
   readonly eventEngine?: EventEngine;
   readonly sessionCache?: Map<string, unknown>;
+  readonly sharedMetadataCache?: SharedMetadataCacheHandle;
   readonly signal?: AbortSignal;
   readonly reportProgress?: ReportProgressFn;
 
@@ -197,11 +226,170 @@ export interface CreateSessionOptions {
   authProvider?: AuthProvider;
   eventEngine?: EventEngine;
   sessionId?: string;
-  detectGitRemote?: (cwd: string) => DetectedGitRemoteInfo | undefined;
+  webApiCache?: WebApiCacheHandle;
+  sharedMetadataCache?: SharedMetadataCacheHandle;
+  detectGitRemote?: (
+    cwd: string,
+  ) =>
+    | DetectedGitRemoteInfo
+    | undefined
+    | Promise<DetectedGitRemoteInfo | undefined>;
   webApiFactory?: (
     organizationUrl: string,
     provider: AuthProvider,
   ) => Promise<WebApi>;
+  maxWebApiEntries?: number;
+  maxSessionCacheEntries?: number;
+}
+
+const SUB_CLIENT_GETTER_PATTERN = /^get[A-Z].*Api$/;
+
+const sessionDisposers = new WeakMap<ToolContext, () => void>();
+const wrappedWebApiDisposers = new WeakMap<WebApi, () => void>();
+
+/**
+ * Dispose all cached `WebApi` and sub-client HTTP agents owned by a session so
+ * keep-alive sockets do not keep short-lived processes alive after close.
+ */
+export function disposeAzureDevOpsSession(session: ToolContext): void {
+  const dispose = sessionDisposers.get(session);
+  if (dispose) {
+    dispose();
+  }
+}
+
+/**
+ * Dispose a `WebApi` instance along with any memoized sub-client HTTP agents
+ * attached by `createAzureDevOpsSession`.
+ */
+export function disposeWebApiInstance(webApi: WebApi): void {
+  const dispose = wrappedWebApiDisposers.get(webApi);
+  if (dispose) {
+    wrappedWebApiDisposers.delete(webApi);
+    dispose();
+    return;
+  }
+  disposeApiHttpClients(webApi);
+}
+
+type MethodFn = (this: unknown, ...args: unknown[]) => unknown;
+
+function isMethodFn(value: unknown): value is MethodFn {
+  return typeof value === 'function';
+}
+
+function readProperty(target: object, prop: PropertyKey): unknown {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return (target as Record<PropertyKey, unknown>)[prop];
+}
+
+function hasSubClientGetter(target: object): boolean {
+  let current: object | null = target;
+  while (current !== null && current !== Object.prototype) {
+    for (const key of Object.getOwnPropertyNames(current)) {
+      if (SUB_CLIENT_GETTER_PATTERN.test(key)) {
+        const descriptor = Object.getOwnPropertyDescriptor(current, key);
+        if (
+          descriptor &&
+          (typeof descriptor.value === 'function' ||
+            typeof descriptor.get === 'function')
+        ) {
+          return true;
+        }
+      }
+    }
+    const proto: unknown = Object.getPrototypeOf(current);
+    current = typeof proto === 'object' ? proto : null;
+  }
+  return false;
+}
+
+interface WrappedWebApi {
+  readonly webApi: WebApi;
+  readonly dispose: () => void;
+}
+
+function wrapWebApiWithSubClientCache(api: WebApi): WrappedWebApi {
+  if (typeof api !== 'object' || api === null || !hasSubClientGetter(api)) {
+    const dispose = (): void => {
+      disposeApiHttpClients(api);
+    };
+    if (typeof api === 'object' && api !== null) {
+      wrappedWebApiDisposers.set(api, dispose);
+    }
+    return {
+      webApi: api,
+      dispose,
+    };
+  }
+
+  const subClientCache = new Map<string, Promise<unknown>>();
+  const memoizedGetters = new Map<string, (...args: unknown[]) => unknown>();
+
+  const proxy = new Proxy(api, {
+    get(target, prop, _receiver) {
+      if (typeof prop === 'string' && SUB_CLIENT_GETTER_PATTERN.test(prop)) {
+        const original = readProperty(target, prop);
+        if (isMethodFn(original)) {
+          let wrapped = memoizedGetters.get(prop);
+          if (!wrapped) {
+            wrapped = (...args: unknown[]): unknown => {
+              const hasCustomArgs = args.some((arg) => arg !== undefined);
+              if (hasCustomArgs) {
+                return original.apply(target, args);
+              }
+
+              const cached = subClientCache.get(prop);
+              if (cached) {
+                return cached;
+              }
+
+              const result: unknown = original.apply(target, args);
+              const pending = Promise.resolve(result).catch(
+                (error: unknown) => {
+                  if (subClientCache.get(prop) === pending) {
+                    subClientCache.delete(prop);
+                  }
+                  throw error;
+                },
+              );
+              subClientCache.set(prop, pending);
+              return pending;
+            };
+            memoizedGetters.set(prop, wrapped);
+          }
+          return wrapped;
+        }
+        return original;
+      }
+
+      const value = readProperty(target, prop);
+      if (isMethodFn(value)) {
+        const bound: unknown = value.bind(target);
+        return bound;
+      }
+      return value;
+    },
+  });
+
+  const dispose = (): void => {
+    disposeApiHttpClients(api);
+    for (const pending of subClientCache.values()) {
+      void pending.then(
+        (subClient) => {
+          disposeApiHttpClients(subClient);
+        },
+        () => {
+          // Ignore rejected sub-client promises during teardown
+        },
+      );
+    }
+    subClientCache.clear();
+    memoizedGetters.clear();
+  };
+
+  wrappedWebApiDisposers.set(proxy, dispose);
+  return { webApi: proxy, dispose };
 }
 
 /**
@@ -229,8 +417,19 @@ export function createAzureDevOpsSession(
     return authProvider;
   };
 
-  // Cache WebApi per target URL; evict failed promises so transient errors can recover
-  const webApiCache = new Map<string, Promise<WebApi>>();
+  // Cache WebApi per target URL with LRU bounds; evict failed promises so transient errors can recover
+  let ownedWebApiCache: BoundedLruMap<string, Promise<WebApi>> | undefined;
+  let webApiCache: WebApiCacheHandle;
+  if (deps.webApiCache) {
+    webApiCache = deps.webApiCache;
+  } else {
+    ownedWebApiCache = new BoundedLruMap<string, Promise<WebApi>>(
+      deps.maxWebApiEntries ?? DEFAULT_MAX_WEB_API_ENTRIES,
+    );
+    webApiCache = ownedWebApiCache;
+  }
+  const webApiDisposers = new Set<() => void>();
+  let sessionDisposed = false;
 
   const getWebApi = async (organizationId?: string): Promise<WebApi> => {
     const trimmedOrg = organizationId?.trim();
@@ -281,10 +480,26 @@ export function createAzureDevOpsSession(
     const pending = factory(targetUrl, provider)
       .then((api) => {
         logInfo('Azure DevOps: connection ok');
-        return api;
+        const wrapped = wrapWebApiWithSubClientCache(api);
+        // Only register per-session disposal when this session owns webApiCache.
+        // Shared caches (injected via deps.webApiCache) own disposal on eviction/clear.
+        if (ownedWebApiCache !== undefined) {
+          if (sessionDisposed) {
+            wrapped.dispose();
+          } else {
+            webApiDisposers.add(wrapped.dispose);
+          }
+        }
+        return wrapped.webApi;
       })
       .catch((error: unknown) => {
-        webApiCache.delete(targetUrl);
+        if (ownedWebApiCache !== undefined) {
+          if (ownedWebApiCache.peek(targetUrl) === pending) {
+            ownedWebApiCache.delete(targetUrl);
+          }
+        } else {
+          webApiCache.delete(targetUrl, pending);
+        }
         throw error;
       });
 
@@ -354,15 +569,21 @@ export function createAzureDevOpsSession(
     return resolved;
   };
 
-  // Session-scoped metadata cache (e.g. parsed work item form layouts)
-  const sessionCache = new Map<string, unknown>();
+  // Session-scoped metadata cache (e.g. parsed work item form layouts, completion candidates)
+  const sessionCache = new BoundedLruMap<string, unknown>(
+    deps.maxSessionCacheEntries ?? DEFAULT_MAX_SESSION_CACHE_ENTRIES,
+    { isExpired: isExpiredSessionCacheEntry },
+  );
 
-  return {
+  const session: ToolContext = {
     config,
     baseUrls,
     http,
     ...(deps.eventEngine ? { eventEngine: deps.eventEngine } : {}),
     sessionCache,
+    ...(deps.sharedMetadataCache
+      ? { sharedMetadataCache: deps.sharedMetadataCache }
+      : {}),
     getWebApi,
     getAuthHeader,
     requestAzureDevOps,
@@ -370,6 +591,17 @@ export function createAzureDevOpsSession(
     resolveProjectId,
     resolveOptionalProjectId,
   };
+
+  sessionDisposers.set(session, () => {
+    sessionDisposed = true;
+    ownedWebApiCache?.clear();
+    for (const dispose of webApiDisposers) {
+      dispose();
+    }
+    webApiDisposers.clear();
+  });
+
+  return session;
 }
 
 /**

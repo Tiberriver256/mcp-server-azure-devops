@@ -135,6 +135,7 @@ import {
   sanitizeUrlForError,
 } from '../shared/http/http-primitives.ts';
 import {
+  compileHostOriginPolicy,
   normalizeClientIp,
   normalizeTrustedProxies,
   parseIpAddress,
@@ -3671,6 +3672,81 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
         assert.strictEqual(res.status, 403);
       }
     }
+  });
+
+  void it('compileHostOriginPolicy produces exact validation equivalence with raw HostAndOriginValidationOptions', () => {
+    const portArb = fc.option(fc.integer({ min: 1, max: 65535 }), {
+      nil: undefined,
+    });
+    const hostLabelArb = fc.stringMatching(/^[a-z][a-z0-9-]{0,10}[a-z0-9]$/);
+    const schemeArb = fc.constantFrom('http', 'https');
+    const hostCandidateArb = fc.oneof(
+      fc.constantFrom(
+        'localhost',
+        '127.0.0.1',
+        '[::1]',
+        '::1',
+        '',
+        '   ',
+        'bad/host',
+        'user@evil.test',
+      ),
+      fc
+        .tuple(hostLabelArb, portArb)
+        .map(
+          ([sub, port]) =>
+            `${sub}.contoso.test${port !== undefined ? `:${port}` : ''}`,
+        ),
+    );
+    const originCandidateArb = fc.oneof(
+      fc.constantFrom(
+        '',
+        'null',
+        'ftp://files.contoso.test',
+        'http://localhost/path',
+        'https://user@contoso.test',
+      ),
+      fc
+        .tuple(
+          schemeArb,
+          fc.oneof(
+            fc.constantFrom('localhost', '127.0.0.1', '[::1]'),
+            hostLabelArb.map((sub) => `${sub}.contoso.test`),
+          ),
+          portArb,
+        )
+        .map(
+          ([scheme, host, port]) =>
+            `${scheme}://${host}${port !== undefined ? `:${port}` : ''}`,
+        ),
+    );
+
+    fc.assert(
+      fc.property(
+        fc.option(fc.oneof(hostCandidateArb, fc.constant(['localhost'])), {
+          nil: undefined,
+        }),
+        fc.option(
+          fc.oneof(originCandidateArb, fc.constant(['http://localhost'])),
+          { nil: undefined },
+        ),
+        fc.option(fc.array(hostCandidateArb, { maxLength: 8 }), {
+          nil: undefined,
+        }),
+        fc.option(fc.array(originCandidateArb, { maxLength: 8 }), {
+          nil: undefined,
+        }),
+        (host, origin, allowedHosts, allowedOrigins) => {
+          const rawOptions = { allowedHosts, allowedOrigins };
+          const compiled = compileHostOriginPolicy(rawOptions);
+          assert.deepStrictEqual(
+            validateHostAndOriginHeaders({ host, origin }, compiled),
+            validateHostAndOriginHeaders({ host, origin }, rawOptions),
+          );
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 
   void it('verifyHttpBearerAuthHeaders enforces case-insensitive Bearer, X-API-Key fallback only when Authorization is absent, and constant-time equality', () => {

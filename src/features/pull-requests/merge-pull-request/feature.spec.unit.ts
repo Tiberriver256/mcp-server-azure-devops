@@ -15,6 +15,9 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../../../shared/errors/index.ts';
+import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import { resolveCurrentUserId } from '../../../shared/session/identity-resolver.ts';
+import { pullRequestsFeature } from '../index.ts';
 import { mergePullRequest } from './feature.ts';
 
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
@@ -390,6 +393,100 @@ void describe('mergePullRequest unit', () => {
       assert.strictEqual(Object.hasOwn(patch, 'completionOptions'), false);
       assert.strictEqual(Object.hasOwn(patch, 'status'), false);
       assert.strictEqual(Object.hasOwn(patch, 'isDraft'), false);
+    });
+
+    void it('should reuse cached current user identity via resolveCurrentUserId when ctx is provided', async () => {
+      const sessionCache = new Map<string, unknown>();
+      const ctx = {
+        config: {
+          organizationUrl: 'https://dev.azure.com/myorg',
+          apiVersion: '7.1',
+        },
+        baseUrls: {
+          type: 'services',
+          coreBaseUrl: 'https://dev.azure.com/myorg',
+          identityBaseUrl: 'https://vssps.dev.azure.com/myorg',
+        },
+        sessionCache,
+        getWebApi: mock.fn(async () => mockConnection),
+        resolveOptionalProjectId: (projectId?: string) => projectId,
+      } as unknown as ToolContext;
+
+      // Pre-warm the session cache via resolveCurrentUserId
+      const currentUser = await resolveCurrentUserId(ctx);
+      assert.strictEqual(currentUser.id, 'auth-user-guid-999');
+      assert.strictEqual(mockConnect.mock.callCount(), 1);
+
+      // Calling mergePullRequest with ctx should reuse the cached user ID with zero extra connect() calls
+      await mergePullRequest(
+        mockConnection,
+        {
+          projectId: 'my-project',
+          repositoryId: 'explicit-repo-id',
+          pullRequestId: 42,
+          autoComplete: true,
+        },
+        ctx,
+      );
+
+      assert.strictEqual(mockConnect.mock.callCount(), 1);
+      assert.strictEqual(mockGitApi.updatePullRequest.mock.callCount(), 1);
+      const callArgs = mockGitApi.updatePullRequest.mock.calls[0]?.arguments;
+      assert.ok(callArgs);
+      assert.deepStrictEqual(callArgs[0], {
+        autoCompleteSetBy: { id: 'auth-user-guid-999' },
+      });
+
+      // Calling through the registered merge_pull_request tool handler also passes ctx and reuses cache
+      const mergeTool = pullRequestsFeature.tools.find(
+        (tool) => tool.name === 'merge_pull_request',
+      );
+      assert.ok(mergeTool);
+      await mergeTool.execute(ctx, {
+        projectId: 'my-project',
+        repositoryId: 'explicit-repo-id',
+        pullRequestId: 42,
+        autoComplete: true,
+      });
+
+      assert.strictEqual(mockConnect.mock.callCount(), 1);
+      assert.strictEqual(mockGitApi.updatePullRequest.mock.callCount(), 2);
+    });
+
+    void it('should throw AzureDevOpsAuthenticationError when ctx resolveCurrentUserId finds no user ID', async () => {
+      mockConnect.mock.mockImplementation(() =>
+        Promise.resolve({ authenticatedUser: {} }),
+      );
+      const ctx = {
+        config: {
+          organizationUrl: 'https://dev.azure.com/myorg',
+          apiVersion: '7.1',
+        },
+        baseUrls: {
+          type: 'services',
+          coreBaseUrl: 'https://dev.azure.com/myorg',
+          identityBaseUrl: 'https://vssps.dev.azure.com/myorg',
+        },
+        sessionCache: new Map<string, unknown>(),
+        getWebApi: mock.fn(async () => mockConnection),
+      } as unknown as ToolContext;
+
+      await assert.rejects(
+        () =>
+          mergePullRequest(
+            mockConnection,
+            {
+              projectId: 'my-project',
+              repositoryId: 'explicit-repo-id',
+              pullRequestId: 42,
+              autoComplete: true,
+            },
+            ctx,
+          ),
+        AzureDevOpsAuthenticationError,
+      );
+
+      assert.strictEqual(mockGitApi.updatePullRequest.mock.callCount(), 0);
     });
   });
 

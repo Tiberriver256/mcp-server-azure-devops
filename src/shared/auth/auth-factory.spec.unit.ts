@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 import { Readable } from 'stream';
 import type * as http from 'http';
-import type { IRequestHandler } from 'azure-devops-node-api/interfaces/common/VsoBaseInterfaces.js';
+import type {
+  IRequestHandler,
+  IRequestOptions,
+} from 'azure-devops-node-api/interfaces/common/VsoBaseInterfaces.js';
 import type {
   IHttpClient,
   IHttpClientResponse,
@@ -45,18 +48,25 @@ interface AuthDepsHarness {
   webApiCalls: Array<{
     organizationUrl: string;
     authHandler: IRequestHandler;
+    options?: IRequestOptions;
   }>;
+  mockLocationsDispose: ReturnType<typeof mock.fn<() => void>>;
 }
 
 function createAuthDepsHarness(): AuthDepsHarness {
   const mockGetResourceAreas = mock.fn<() => Promise<unknown[]>>(() =>
     Promise.resolve([]),
   );
+  const mockLocationsDispose = mock.fn<() => void>();
   const mockGetLocationsApi = mock.fn<
-    () => Promise<{ getResourceAreas: () => Promise<unknown[]> }>
+    () => Promise<{
+      getResourceAreas: () => Promise<unknown[]>;
+      rest: { client: { dispose: () => void } };
+    }>
   >(() =>
     Promise.resolve({
       getResourceAreas: (...args: []) => mockGetResourceAreas(...args),
+      rest: { client: { dispose: () => mockLocationsDispose() } },
     }),
   );
   const mockGetToken = mock.fn<
@@ -68,11 +78,16 @@ function createAuthDepsHarness(): AuthDepsHarness {
   const webApiCalls: Array<{
     organizationUrl: string;
     authHandler: IRequestHandler;
+    options?: IRequestOptions;
   }> = [];
 
   class FakeWebApi {
-    constructor(organizationUrl: string, authHandler: IRequestHandler) {
-      webApiCalls.push({ organizationUrl, authHandler });
+    constructor(
+      organizationUrl: string,
+      authHandler: IRequestHandler,
+      options?: IRequestOptions,
+    ) {
+      webApiCalls.push({ organizationUrl, authHandler, options });
     }
 
     getLocationsApi(...args: []) {
@@ -110,6 +125,7 @@ function createAuthDepsHarness(): AuthDepsHarness {
     mockGetToken,
     mockGetPersonalAccessTokenHandler,
     webApiCalls,
+    mockLocationsDispose,
   };
 }
 
@@ -167,6 +183,10 @@ void describe('createAuthClient server auth guard', () => {
       harness.webApiCalls[0]?.organizationUrl,
       'https://ado.local/tfs/DefaultCollection',
     );
+    assert.deepStrictEqual(harness.webApiCalls[0]?.options, {
+      keepAlive: true,
+    });
+    assert.strictEqual(harness.mockLocationsDispose.mock.callCount(), 1);
   });
 });
 

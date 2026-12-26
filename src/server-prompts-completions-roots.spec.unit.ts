@@ -615,4 +615,253 @@ void describe('MCP prompts, argument completions, and stdio roots/list workspace
       await noDefaultPair.close();
     }
   });
+
+  void it('deduplicates concurrent cold-cache workspace root lookups into a single roots/list and single Git probe pass while preserving root order', async () => {
+    let listRootsCalls = 0;
+    const probedPaths: string[] = [];
+
+    let releaseFirstProbe!: () => void;
+    const firstProbeGate = new Promise<void>((resolve) => {
+      releaseFirstProbe = resolve;
+    });
+    let firstProbeStartedResolve!: () => void;
+    const firstProbeStarted = new Promise<void>((resolve) => {
+      firstProbeStartedResolve = resolve;
+    });
+
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getRepositories: mock.fn((projectId: string) =>
+            Promise.resolve([{ id: 'r1', name: `${projectId}-repo` }]),
+          ),
+        }),
+      ),
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          getWorkItemTypes: mock.fn(() => Promise.resolve([])),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const server = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'test-pat-secret-value-123456',
+        transport: 'stdio',
+        toolsets: ['repositories', 'work-items'],
+      },
+      {
+        webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)),
+        detectGitRemote: async (cwd: string) => {
+          probedPaths.push(cwd);
+          if (cwd.endsWith('/other-org')) {
+            firstProbeStartedResolve();
+            await firstProbeGate;
+            return {
+              orgUrl: 'https://dev.azure.com/other',
+              project: 'WrongOrgProject',
+              isCloud: true,
+            };
+          }
+          if (cwd.endsWith('/first-match')) {
+            return {
+              orgUrl: 'https://dev.azure.com/contoso',
+              project: 'FirstMatchProject',
+              repository: 'first-repo',
+              isCloud: true,
+            };
+          }
+          return {
+            orgUrl: 'https://dev.azure.com/contoso',
+            project: 'SecondMatchProject',
+            repository: 'second-repo',
+            isCloud: true,
+          };
+        },
+      },
+    );
+
+    const pair = await connectClient(server, {
+      advertiseRoots: true,
+      rootsHandler: () => {
+        listRootsCalls += 1;
+        return Promise.resolve({
+          roots: [
+            { uri: 'file:///workspace/other-org', name: 'Other Org' },
+            { uri: 'file:///workspace/first-match', name: 'First Match' },
+            { uri: 'file:///workspace/second-match', name: 'Second Match' },
+          ],
+        });
+      },
+    });
+
+    try {
+      const promptReq = pair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      const toolReq = pair.client.callTool({
+        name: 'list_repositories',
+        arguments: {},
+      });
+      const completeReq = pair.client.complete({
+        ref: { type: 'ref/prompt', name: 'pr-review' },
+        argument: { name: 'repositoryId', value: '' },
+      });
+      const listToolsReq = pair.client.listTools();
+
+      await firstProbeStarted;
+      releaseFirstProbe();
+
+      const [promptRes, toolRes, completeRes, listToolsRes] = await Promise.all(
+        [promptReq, toolReq, completeReq, listToolsReq],
+      );
+
+      assert.match(promptRes.description ?? '', /FirstMatchProject/);
+      assert.ok(toolRes);
+      assert.deepStrictEqual(
+        CompleteResultSchema.parse(completeRes).completion.values,
+        ['first-repo', 'FirstMatchProject-repo'],
+      );
+      assert.ok(listToolsRes.tools.length > 0);
+
+      assert.strictEqual(listRootsCalls, 1);
+      assert.deepStrictEqual(probedPaths, [
+        '/workspace/other-org',
+        '/workspace/first-match',
+        '/workspace/second-match',
+      ]);
+
+      // Subsequent request uses warm cache without re-probing
+      const cachedPrompt = await pair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      assert.match(cachedPrompt.description ?? '', /FirstMatchProject/);
+      assert.strictEqual(listRootsCalls, 1);
+      assert.strictEqual(probedPaths.length, 3);
+    } finally {
+      await pair.close();
+    }
+  });
+
+  void it('clears in-flight promise on roots/list_changed without clobbering the new generation lookup or poisoning cache', async () => {
+    let activeRoot = 'file:///workspace/alpha';
+    let listRootsCalls = 0;
+    const probedPaths: string[] = [];
+
+    let alphaStartedResolve!: () => void;
+    const alphaStarted = new Promise<void>((resolve) => {
+      alphaStartedResolve = resolve;
+    });
+    let releaseAlpha!: () => void;
+    const alphaGate = new Promise<void>((resolve) => {
+      releaseAlpha = resolve;
+    });
+
+    let betaStartedResolve!: () => void;
+    const betaStarted = new Promise<void>((resolve) => {
+      betaStartedResolve = resolve;
+    });
+    let releaseBeta!: () => void;
+    const betaGate = new Promise<void>((resolve) => {
+      releaseBeta = resolve;
+    });
+
+    const server = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'test-pat-secret-value-123456',
+        transport: 'stdio',
+        toolsets: ['repositories'],
+      },
+      {
+        detectGitRemote: async (cwd: string) => {
+          probedPaths.push(cwd);
+          if (cwd.endsWith('/alpha')) {
+            alphaStartedResolve();
+            await alphaGate;
+            return {
+              orgUrl: 'https://dev.azure.com/contoso',
+              project: 'AlphaProject',
+              isCloud: true,
+            };
+          }
+          betaStartedResolve();
+          await betaGate;
+          return {
+            orgUrl: 'https://dev.azure.com/contoso',
+            project: 'BetaProject',
+            isCloud: true,
+          };
+        },
+      },
+    );
+
+    const pair = await connectClient(server, {
+      advertiseRoots: true,
+      rootsHandler: () => {
+        listRootsCalls += 1;
+        return Promise.resolve({ roots: [{ uri: activeRoot }] });
+      },
+    });
+
+    try {
+      // Generation 0: two concurrent requests share one in-flight lookup for alpha
+      const gen0Req1 = pair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      const gen0Req2 = pair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      await alphaStarted;
+
+      // Switch roots mid-flight while alpha is still running
+      activeRoot = 'file:///workspace/beta';
+      await pair.client.sendRootsListChanged();
+
+      // Generation 1: start lookup for beta while alpha is still pending
+      const gen1Req1 = pair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      await betaStarted;
+
+      // Finish stale generation 0 first; its finally() must not clear generation 1's in-flight promise
+      releaseAlpha();
+      await Promise.all([gen0Req1, gen0Req2]);
+
+      // Another generation 1 request arriving before beta completes must join beta's in-flight promise
+      const gen1Req2 = pair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      releaseBeta();
+
+      const [gen1Res1, gen1Res2] = await Promise.all([gen1Req1, gen1Req2]);
+      assert.match(gen1Res1.description ?? '', /BetaProject/);
+      assert.match(gen1Res2.description ?? '', /BetaProject/);
+      assert.strictEqual(listRootsCalls, 2);
+      assert.deepStrictEqual(probedPaths, [
+        '/workspace/alpha',
+        '/workspace/beta',
+      ]);
+
+      // Warm cache holds BetaProject (not stale AlphaProject)
+      const cachedRes = await pair.client.getPrompt({
+        name: 'sprint-standup',
+        arguments: {},
+      });
+      assert.match(cachedRes.description ?? '', /BetaProject/);
+      assert.strictEqual(listRootsCalls, 2);
+    } finally {
+      await pair.close();
+    }
+  });
 });
