@@ -379,4 +379,93 @@ void describe('createHttpServerFactory with an entra-obo caller', () => {
       shared.close();
     }
   });
+
+  void it('reuses WebApi for repeat requests with the same user provider and isolates distinct users', async () => {
+    const { createAzureDevOpsSession } =
+      await import('../shared/session/azure-devops-session.ts');
+    const shared = new EventEngine({ bufferSize: 10, pollIntervalMs: 60_000 });
+    const sessions: Array<ReturnType<typeof createAzureDevOpsSession>> = [];
+    const seenProvidersByApi = new Map<object, AuthProvider>();
+    let webApiFactoryCalls = 0;
+
+    const factory = createHttpServerFactory(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.EntraObo,
+      },
+      {
+        allowPerRequestPat: false,
+        eventBufferSize: 10,
+        eventPollIntervalMs: 60_000,
+      },
+      shared,
+      (cfg, sessionDeps) => {
+        const session = createAzureDevOpsSession(cfg, {
+          ...sessionDeps,
+          webApiFactory: (url, provider) => {
+            webApiFactoryCalls += 1;
+            const api = {
+              serverUrl: `${url}#${webApiFactoryCalls}`,
+            } as Awaited<ReturnType<typeof session.getWebApi>>;
+            seenProvidersByApi.set(api, provider);
+            return Promise.resolve(api);
+          },
+        });
+        sessions.push(session);
+        return new Server(
+          { name: 'test', version: '1.0.0' },
+          { capabilities: { tools: {} } },
+        );
+      },
+    );
+
+    try {
+      const aliceProvider = fakeProvider('ado-token-alice');
+      const bobProvider = fakeProvider('ado-token-bob');
+
+      const runRequest = async (
+        provider: AuthProvider,
+        oid: string,
+      ): Promise<{
+        api: Awaited<ReturnType<(typeof sessions)[number]['getWebApi']>>;
+        authHeader: string;
+      }> => {
+        const { server, cleanup } = factory({
+          disabledTools: [],
+          authProvider: provider,
+          user: { oid, tid: 'tenant-1' },
+        });
+        const session = sessions.at(-1);
+        assert.ok(session);
+        const api = await session.getWebApi();
+        const authHeader = await session.getAuthHeader();
+        await server.close();
+        await cleanup?.();
+        return { api, authHeader };
+      };
+
+      const alice1 = await runRequest(aliceProvider, 'oid-alice');
+      const alice2 = await runRequest(aliceProvider, 'oid-alice');
+      const bob1 = await runRequest(bobProvider, 'oid-bob');
+      const bob2 = await runRequest(bobProvider, 'oid-bob');
+
+      assert.equal(alice1.api, alice2.api);
+      assert.equal(bob1.api, bob2.api);
+      assert.notEqual(alice1.api, bob1.api);
+      assert.equal(alice1.authHeader, 'Bearer ado-token-alice');
+      assert.equal(bob1.authHeader, 'Bearer ado-token-bob');
+      assert.equal(seenProvidersByApi.get(alice1.api), aliceProvider);
+      assert.equal(seenProvidersByApi.get(bob1.api), bobProvider);
+      assert.equal(webApiFactoryCalls, 2);
+
+      // A refreshed/new AuthProvider instance (e.g. after authenticator eviction) gets a fresh WebApi.
+      const aliceRefreshedProvider = fakeProvider('ado-token-alice-v2');
+      const alice3 = await runRequest(aliceRefreshedProvider, 'oid-alice');
+      assert.notEqual(alice3.api, alice1.api);
+      assert.equal(alice3.authHeader, 'Bearer ado-token-alice-v2');
+      assert.equal(webApiFactoryCalls, 3);
+    } finally {
+      shared.close();
+    }
+  });
 });

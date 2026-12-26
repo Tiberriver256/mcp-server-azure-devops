@@ -27,6 +27,10 @@ import {
 } from '../errors/index.ts';
 import type { EventEngine } from '../events/event-engine.ts';
 import { logInfo } from '../logging.ts';
+import { createLocalWebApiCache } from './web-api-cache.ts';
+import type { WebApiCache } from './web-api-cache.ts';
+
+export type { WebApiCache };
 
 export const DEFAULT_API_VERSION = '7.1';
 
@@ -195,6 +199,7 @@ export function resolveAzureDevOpsConfig(
 export interface CreateSessionOptions {
   httpClient?: HttpClient;
   authProvider?: AuthProvider;
+  webApiCache?: WebApiCache;
   eventEngine?: EventEngine;
   sessionId?: string;
   detectGitRemote?: (cwd: string) => DetectedGitRemoteInfo | undefined;
@@ -230,7 +235,7 @@ export function createAzureDevOpsSession(
   };
 
   // Cache WebApi per target URL; evict failed promises so transient errors can recover
-  const webApiCache = new Map<string, Promise<WebApi>>();
+  const webApiCache = deps.webApiCache ?? createLocalWebApiCache();
 
   const getWebApi = async (organizationId?: string): Promise<WebApi> => {
     const trimmedOrg = organizationId?.trim();
@@ -278,13 +283,13 @@ export function createAzureDevOpsSession(
         ));
 
     logInfo('Azure DevOps: connecting...');
-    const pending = factory(targetUrl, provider)
+    const pending: Promise<WebApi> = factory(targetUrl, provider)
       .then((api) => {
         logInfo('Azure DevOps: connection ok');
         return api;
       })
       .catch((error: unknown) => {
-        webApiCache.delete(targetUrl);
+        webApiCache.delete(targetUrl, pending);
         throw error;
       });
 
