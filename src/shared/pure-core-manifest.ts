@@ -13,6 +13,7 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/shared/api-version.ts',
   'src/shared/azure-devops-url.ts',
   'src/shared/domain/ado-identifiers.ts',
+  'src/shared/domain/ado-normalization.ts',
   'src/shared/errors/azure-devops-errors.ts',
   'src/shared/events/catalog.ts',
   'src/shared/events/errors.ts',
