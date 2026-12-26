@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.11](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.10...mcp-server-azure-devops-v0.2.11) (2026-12-26)
+
+
+### Features
+
+* **tools:** roll up 9 Stitch perf and wiki pagination PRs ([#546](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/546)) ([9158314](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/9158314411eb55eec21b551b06e20b683d43053c))
+
+
+### Performance Improvements
+
+* **session:** roll up 7 Stitch session, HTTP, and caching PRs ([#544](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/544)) ([b3da5bd](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/b3da5bda57322f00d9b16fa5d0a8ae82b0ab4ce6))
+
 ## [0.2.10](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.9...mcp-server-azure-devops-v0.2.10) (2026-12-19)
 
 
