@@ -362,19 +362,6 @@ export const GetPullRequestChecksSchema = z.object({
   pullRequestId: z.number().describe('The ID of the pull request'),
 });
 
-export const PullRequestFileChangeSchema = z.object({
-  path: z.string().describe('Path of the changed file'),
-  patch: z.string().describe('Unified diff of the file'),
-});
-
-export const GetPullRequestChangesResponseSchema = z.object({
-  changes: z.any(),
-  evaluations: z.array(z.any()),
-  files: z.array(PullRequestFileChangeSchema),
-  sourceRefName: z.string().optional(),
-  targetRefName: z.string().optional(),
-});
-
 /**
  * Schema for updating pull request thread status
  */
