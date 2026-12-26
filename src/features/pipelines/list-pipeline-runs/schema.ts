@@ -61,13 +61,11 @@ export const ListPipelineRunsSchema = z
       .describe(
         'Filter by final run result: "unknown", "succeeded", "partiallySucceeded", "failed", "canceled", or "none"',
       ),
-    createdFrom: z
-      .string()
+    createdFrom: z.iso
       .datetime()
       .optional()
       .describe('Filter runs created at or after this time (ISO 8601)'),
-    createdTo: z
-      .string()
+    createdTo: z.iso
       .datetime()
       .optional()
       .describe('Filter runs created at or before this time (ISO 8601)'),
