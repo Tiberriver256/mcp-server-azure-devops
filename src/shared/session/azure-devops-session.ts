@@ -212,7 +212,12 @@ export interface CreateSessionOptions {
   authProvider?: AuthProvider;
   eventEngine?: EventEngine;
   sessionId?: string;
-  detectGitRemote?: (cwd: string) => DetectedGitRemoteInfo | undefined;
+  detectGitRemote?: (
+    cwd: string,
+  ) =>
+    | DetectedGitRemoteInfo
+    | undefined
+    | Promise<DetectedGitRemoteInfo | undefined>;
   webApiFactory?: (
     organizationUrl: string,
     provider: AuthProvider,

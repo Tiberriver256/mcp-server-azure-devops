@@ -1,8 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import {
   isAzureDevOpsServicesUrl,
   resolveAzureDevOpsBaseUrls,
 } from '../shared/azure-devops-url.ts';
+
+const execFileAsync = promisify(execFile);
 
 export interface DetectedGitRemote {
   readonly orgUrl: string;
@@ -159,6 +162,30 @@ export function detectAzureDevOpsFromGitCwd(
       timeout: 3_000,
     }).trim();
     return parseAzureDevOpsGitRemote(remote);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Asynchronously inspect `git remote get-url origin` in the given working directory.
+ * Returns `undefined` cleanly when not inside a git repo, on timeout, or when origin is not Azure DevOps.
+ */
+export async function detectAzureDevOpsFromGitCwdAsync(
+  cwd: string = process.cwd(),
+): Promise<DetectedGitRemote | undefined> {
+  try {
+    const { stdout } = await execFileAsync(
+      'git',
+      ['remote', 'get-url', 'origin'],
+      {
+        cwd,
+        encoding: 'utf8',
+        timeout: 3_000,
+        windowsHide: true,
+      },
+    );
+    return parseAzureDevOpsGitRemote(stdout.trim());
   } catch {
     return undefined;
   }

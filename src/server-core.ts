@@ -488,6 +488,12 @@ export function createAzureDevOpsServerFromModules(
 
   const WORKSPACE_HINT_CACHE_KEY = 'workspace:roots-hint';
   let rootsGeneration = 0;
+  let workspaceHintInFlight:
+    | {
+        readonly generation: number;
+        readonly promise: Promise<WorkspaceHint | undefined>;
+      }
+    | undefined;
   interface WorkspaceHintCacheEntry {
     readonly resolved: true;
     readonly hint: WorkspaceHint | undefined;
@@ -526,50 +532,66 @@ export function createAzureDevOpsServerFromModules(
     }
 
     const generation = rootsGeneration;
-    let hint: WorkspaceHint | undefined;
-    try {
-      const rootsResult = await server.listRoots();
-      const localPaths = parseFileRootUris(rootsResult.roots ?? []);
-      if (localPaths.length > 0) {
-        const detectGitRemote: (
-          cwd: string,
-        ) => DetectedGitRemoteInfo | undefined =
-          sessionDeps?.detectGitRemote ??
-          (await loadLazy('./cli/probe.js', () => import('./cli/probe.ts')))
-            .detectAzureDevOpsFromGitCwd;
-        const detected: DetectedWorkspaceRemote[] = [];
-        for (const localPath of localPaths) {
-          try {
-            const remote = detectGitRemote(localPath);
-            if (remote) {
-              detected.push({
-                path: localPath,
-                orgUrl: remote.orgUrl,
-                project: remote.project,
-                repository: remote.repository,
-                isCloud: remote.isCloud,
-              });
-            }
-          } catch {
-            // Skip unreadable or non-Git roots without failing the request.
-          }
-        }
-        hint = selectMatchingWorkspaceHint(
-          session.config.organizationUrl,
-          detected,
-        );
-      }
-    } catch {
-      hint = undefined;
+    if (workspaceHintInFlight?.generation === generation) {
+      return workspaceHintInFlight.promise;
     }
 
-    if (generation === rootsGeneration) {
-      session.sessionCache?.set(WORKSPACE_HINT_CACHE_KEY, {
-        resolved: true,
-        hint,
-      } satisfies WorkspaceHintCacheEntry);
-    }
-    return hint;
+    const lookupPromise = (async (): Promise<WorkspaceHint | undefined> => {
+      let hint: WorkspaceHint | undefined;
+      try {
+        const rootsResult = await server.listRoots();
+        const localPaths = parseFileRootUris(rootsResult.roots ?? []);
+        if (localPaths.length > 0) {
+          const detectGitRemote: (
+            cwd: string,
+          ) =>
+            | DetectedGitRemoteInfo
+            | undefined
+            | Promise<DetectedGitRemoteInfo | undefined> =
+            sessionDeps?.detectGitRemote ??
+            (await loadLazy('./cli/probe.js', () => import('./cli/probe.ts')))
+              .detectAzureDevOpsFromGitCwdAsync;
+          const detected: DetectedWorkspaceRemote[] = [];
+          for (const localPath of localPaths) {
+            try {
+              const remote = await detectGitRemote(localPath);
+              if (remote) {
+                detected.push({
+                  path: localPath,
+                  orgUrl: remote.orgUrl,
+                  project: remote.project,
+                  repository: remote.repository,
+                  isCloud: remote.isCloud,
+                });
+              }
+            } catch {
+              // Skip unreadable or non-Git roots without failing the request.
+            }
+          }
+          hint = selectMatchingWorkspaceHint(
+            session.config.organizationUrl,
+            detected,
+          );
+        }
+      } catch {
+        hint = undefined;
+      }
+
+      if (generation === rootsGeneration) {
+        session.sessionCache?.set(WORKSPACE_HINT_CACHE_KEY, {
+          resolved: true,
+          hint,
+        } satisfies WorkspaceHintCacheEntry);
+      }
+      return hint;
+    })().finally(() => {
+      if (workspaceHintInFlight?.generation === generation) {
+        workspaceHintInFlight = undefined;
+      }
+    });
+
+    workspaceHintInFlight = { generation, promise: lookupPromise };
+    return lookupPromise;
   };
 
   const getCachedCompletionCandidates = async (
@@ -786,6 +808,7 @@ export function createAzureDevOpsServerFromModules(
 
   server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
     rootsGeneration += 1;
+    workspaceHintInFlight = undefined;
     session.sessionCache?.delete(WORKSPACE_HINT_CACHE_KEY);
     if (session.sessionCache) {
       for (const key of Array.from(session.sessionCache.keys())) {
