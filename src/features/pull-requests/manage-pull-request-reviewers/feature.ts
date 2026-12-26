@@ -6,6 +6,7 @@ import {
   AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
+  extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
@@ -52,29 +53,12 @@ interface GitApiRestClientLike {
   };
 }
 
-function extractStatusCode(error: unknown): number | undefined {
-  if (!error || typeof error !== 'object') {
-    return undefined;
-  }
-  const err = error as {
-    statusCode?: unknown;
-    response?: { status?: unknown };
-  };
-  if (typeof err.statusCode === 'number') {
-    return err.statusCode;
-  }
-  if (typeof err.response?.status === 'number') {
-    return err.response.status;
-  }
-  return undefined;
-}
-
 function mapReviewerError(error: unknown, context: string): AzureDevOpsError {
   if (error instanceof AzureDevOpsError) {
     return error;
   }
 
-  const statusCode = extractStatusCode(error);
+  const statusCode = extractErrorStatusCode(error);
   const message = error instanceof Error ? error.message : String(error);
 
   switch (statusCode) {
@@ -343,7 +327,7 @@ export async function managePullRequestReviewers(
                 resolvedProjectId,
               );
             } catch (lookupError) {
-              if (extractStatusCode(lookupError) !== 404) {
+              if (extractErrorStatusCode(lookupError) !== 404) {
                 throw lookupError;
               }
               existing = undefined;

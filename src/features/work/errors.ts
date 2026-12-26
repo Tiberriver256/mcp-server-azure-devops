@@ -4,23 +4,11 @@ import {
   AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
+  extractErrorStatusCode,
 } from '../../shared/errors/azure-devops-errors.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
-}
-
-function extractStatusCode(error: unknown): number | undefined {
-  if (!isRecord(error)) {
-    return undefined;
-  }
-  if (typeof error.statusCode === 'number') {
-    return error.statusCode;
-  }
-  if (isRecord(error.response) && typeof error.response.status === 'number') {
-    return error.response.status;
-  }
-  return undefined;
 }
 
 function extractDetailMessage(error: unknown): string {
@@ -47,7 +35,7 @@ export function mapWorkApiError(error: unknown, context: string): never {
     throw error;
   }
 
-  const statusCode = extractStatusCode(error);
+  const statusCode = extractErrorStatusCode(error);
   const message = extractDetailMessage(error);
 
   switch (statusCode) {
