@@ -12,7 +12,103 @@ import type {
   AnalyticsEntitySchemaResult,
   AnalyticsSchemaSummaryResult,
   GetAnalyticsSchemaResult,
+  ODataVersion,
+  ParsedEdmxMetadata,
 } from '../types.ts';
+
+const ANALYTICS_EDMX_CACHE_TTL_MS = 15 * 60 * 1000;
+const ANALYTICS_EDMX_CACHE_KEY_PREFIX = 'analytics:edmx:';
+
+interface AnalyticsEdmxCacheEntry {
+  readonly parsed?: ParsedEdmxMetadata;
+  readonly expiresAtMs: number;
+  readonly inFlight?: Promise<ParsedEdmxMetadata>;
+}
+
+function isAnalyticsEdmxCacheEntry(
+  value: unknown,
+): value is AnalyticsEdmxCacheEntry {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const candidate = value as Partial<AnalyticsEdmxCacheEntry>;
+  return (
+    typeof candidate.expiresAtMs === 'number' &&
+    (candidate.parsed !== undefined || candidate.inFlight !== undefined)
+  );
+}
+
+async function fetchAndParseEdmxMetadata(
+  ctx: ToolContext,
+  metadataUrl: string,
+  version: ODataVersion,
+): Promise<ParsedEdmxMetadata> {
+  const response = await executeAnalyticsHttpRequest<string>(ctx, {
+    method: 'GET',
+    url: metadataUrl,
+    headers: {
+      Accept: 'application/xml, text/xml',
+    },
+    responseType: 'text',
+    context: `fetching Analytics OData $metadata (${version})`,
+    version,
+  });
+
+  return parseEdmxMetadata(response.data);
+}
+
+async function loadAnalyticsEdmxMetadata(
+  ctx: ToolContext,
+  metadataUrl: string,
+  version: ODataVersion,
+): Promise<ParsedEdmxMetadata> {
+  const cache = ctx.sessionCache;
+  if (!cache) {
+    return fetchAndParseEdmxMetadata(ctx, metadataUrl, version);
+  }
+
+  const cacheKey = `${ANALYTICS_EDMX_CACHE_KEY_PREFIX}${metadataUrl}`;
+  const cached = cache.get(cacheKey);
+  if (isAnalyticsEdmxCacheEntry(cached)) {
+    if (cached.parsed !== undefined && Date.now() < cached.expiresAtMs) {
+      return cached.parsed;
+    }
+    if (cached.inFlight !== undefined) {
+      return cached.inFlight;
+    }
+  }
+
+  const inFlight: Promise<ParsedEdmxMetadata> = fetchAndParseEdmxMetadata(
+    ctx,
+    metadataUrl,
+    version,
+  ).then(
+    (parsed) => {
+      const current = cache.get(cacheKey);
+      if (isAnalyticsEdmxCacheEntry(current) && current.inFlight === inFlight) {
+        cache.set(cacheKey, {
+          parsed,
+          expiresAtMs: Date.now() + ANALYTICS_EDMX_CACHE_TTL_MS,
+        } satisfies AnalyticsEdmxCacheEntry);
+      }
+      return parsed;
+    },
+    (error: unknown) => {
+      const current = cache.get(cacheKey);
+      if (isAnalyticsEdmxCacheEntry(current) && current.inFlight === inFlight) {
+        cache.delete(cacheKey);
+      }
+      throw error;
+    },
+  );
+
+  cache.set(cacheKey, {
+    expiresAtMs: 0,
+    inFlight,
+  } satisfies AnalyticsEdmxCacheEntry);
+
+  return inFlight;
+}
 
 /**
  * Fetch and parse Azure DevOps Analytics OData `$metadata` EDMX XML.
@@ -44,18 +140,7 @@ export async function getAnalyticsSchema(
   });
 
   const metadataUrl = `${odataBaseUrl}/$metadata`;
-  const response = await executeAnalyticsHttpRequest<string>(ctx, {
-    method: 'GET',
-    url: metadataUrl,
-    headers: {
-      Accept: 'application/xml, text/xml',
-    },
-    responseType: 'text',
-    context: `fetching Analytics OData $metadata (${version})`,
-    version,
-  });
-
-  const parsed = parseEdmxMetadata(response.data);
+  const parsed = await loadAnalyticsEdmxMetadata(ctx, metadataUrl, version);
 
   if (!requestedEntitySet) {
     const entitySets = parsed.entitySets.map((es) => {
