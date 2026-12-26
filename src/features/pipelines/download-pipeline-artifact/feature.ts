@@ -3,14 +3,9 @@ import type { BuildArtifact } from 'azure-devops-node-api/interfaces/BuildInterf
 import { GetArtifactExpandOptions } from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
 import {
   AzureDevOpsAuthenticationError,
-  AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
 } from '../../../shared/errors/index.ts';
-import {
-  createHttpClient,
-  isHttpError,
-  mapHttpErrorToAzureDevOpsError,
-} from '../../../shared/http/http-client.ts';
+import { createHttpClient } from '../../../shared/http/http-client.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { streamToBuffer } from '../../../shared/utils/stream.ts';
 import { readZipArchive } from '../../../shared/utils/zip-reader.ts';
@@ -21,6 +16,7 @@ import {
   selectZipEntry,
 } from '../artifact-mapping.ts';
 import { MAX_ARTIFACT_ZIP_BYTES } from '../artifacts.ts';
+import { mapPipelineError } from '../errors.ts';
 import {
   isSameOrigin,
   resolvePipelineId,
@@ -257,44 +253,10 @@ export async function downloadPipelineArtifact(
       ctx,
     );
   } catch (error) {
-    if (error instanceof AzureDevOpsError) {
-      throw error;
-    }
-
-    if (isHttpError(error)) {
-      throw mapHttpErrorToAzureDevOpsError(
-        error,
-        'downloading pipeline artifact',
-      );
-    }
-
-    if (error instanceof Error) {
-      const message = error.message.toLowerCase();
-      if (
-        message.includes('authentication') ||
-        message.includes('unauthorized') ||
-        message.includes('401')
-      ) {
-        throw new AzureDevOpsAuthenticationError(
-          `Failed to authenticate: ${error.message}`,
-        );
-      }
-
-      if (
-        message.includes('not found') ||
-        message.includes('does not exist') ||
-        message.includes('404')
-      ) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Pipeline artifact or project not found: ${error.message}`,
-        );
-      }
-    }
-
-    throw new AzureDevOpsError(
-      `Failed to download pipeline artifact: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+    mapPipelineError(error, {
+      httpErrorContext: 'downloading pipeline artifact',
+      notFoundPrefix: 'Pipeline artifact or project not found',
+      fallbackPrefix: 'Failed to download pipeline artifact',
+    });
   }
 }

@@ -1,4 +1,8 @@
 import type { Comment } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import {
+  normalizeIdentityRef,
+  toIsoDateStringPreservingRaw,
+} from '../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 
 const COMMENT_TYPE_LABEL_BY_CODE: Readonly<Record<number, string>> = {
@@ -70,23 +74,6 @@ export function validatePrCommentEditInput(input: {
   };
 }
 
-function isDate(value: unknown): value is Date {
-  return Object.prototype.toString.call(value) === '[object Date]';
-}
-
-function toIsoDateString(
-  value: Date | string | null | undefined,
-): string | undefined {
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-  }
-  if (isDate(value)) {
-    return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
-  }
-  return undefined;
-}
-
 function normalizeCommentType(commentType: unknown): string | undefined {
   if (typeof commentType === 'number') {
     return COMMENT_TYPE_LABEL_BY_CODE[commentType];
@@ -96,22 +83,6 @@ function normalizeCommentType(commentType: unknown): string | undefined {
     return trimmed.length > 0 ? trimmed : undefined;
   }
   return undefined;
-}
-
-function normalizeAuthor(
-  author:
-    | { id?: string; displayName?: string; uniqueName?: string }
-    | undefined,
-): PrCommentAuthorSummary | undefined {
-  if (!author) {
-    return undefined;
-  }
-  const summary: PrCommentAuthorSummary = {
-    ...(author.id ? { id: author.id } : {}),
-    ...(author.displayName ? { displayName: author.displayName } : {}),
-    ...(author.uniqueName ? { uniqueName: author.uniqueName } : {}),
-  };
-  return Object.keys(summary).length > 0 ? summary : undefined;
 }
 
 /**
@@ -129,10 +100,10 @@ export function normalizeUpdatedPrComment(
   },
 ): UpdatePullRequestCommentResult {
   const commentType = normalizeCommentType(comment.commentType);
-  const author = normalizeAuthor(comment.author);
-  const publishedDate = toIsoDateString(comment.publishedDate);
-  const lastUpdatedDate = toIsoDateString(comment.lastUpdatedDate);
-  const lastContentUpdatedDate = toIsoDateString(
+  const author = normalizeIdentityRef(comment.author);
+  const publishedDate = toIsoDateStringPreservingRaw(comment.publishedDate);
+  const lastUpdatedDate = toIsoDateStringPreservingRaw(comment.lastUpdatedDate);
+  const lastContentUpdatedDate = toIsoDateStringPreservingRaw(
     comment.lastContentUpdatedDate,
   );
 

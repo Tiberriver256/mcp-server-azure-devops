@@ -4,11 +4,9 @@ import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
-} from '../../../shared/errors/index.ts';
-import {
   isNotFoundError,
-  resolveWorkItemProjectId,
-} from '../resolve-work-item-project.ts';
+} from '../../../shared/errors/index.ts';
+import { resolveWorkItemProjectId } from '../resolve-work-item-project.ts';
 import type {
   AddWorkItemCommentOptions,
   AddWorkItemCommentResult,

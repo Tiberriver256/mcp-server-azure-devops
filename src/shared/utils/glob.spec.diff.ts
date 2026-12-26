@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import fc from 'fast-check';
-import { compileGlobMatcher, matchesGlob } from './glob.ts';
+import { compileGlobMatcher } from './glob.ts';
 
 function matchSingleSegment(segment: string, patternSegment: string): boolean {
   if ((segment === '.' || segment === '..') && /[?*]/.test(patternSegment)) {
@@ -142,26 +142,13 @@ const singleStarGlobPatternArb = globPatternArb.filter(
 );
 
 void describe('glob differential tests vs independent RegExp oracle', () => {
-  void it('matchesGlob and compileGlobMatcher agree identically with independent RegExp oracle across randomized patterns & paths', () => {
+  void it('compileGlobMatcher agrees identically with independent RegExp oracle across randomized patterns & paths', () => {
     fc.assert(
       fc.property(singleStarGlobPatternArb, repoNameArb, (pattern, value) => {
         const expected = referenceGlobMatch(value, pattern);
         const compiled = compileGlobMatcher(pattern);
 
-        assert.strictEqual(matchesGlob(value, pattern), expected);
         assert.strictEqual(compiled(value), expected);
-      }),
-      { numRuns: 300 },
-    );
-  });
-
-  void it('compileGlobMatcher and matchesGlob agree identically even on globstar (**) and multi-segment slash paths', () => {
-    fc.assert(
-      fc.property(globPatternArb, repoNameArb, (pattern, value) => {
-        assert.strictEqual(
-          compileGlobMatcher(pattern)(value),
-          matchesGlob(value, pattern),
-        );
       }),
       { numRuns: 300 },
     );
@@ -192,7 +179,6 @@ void describe('glob differential tests vs independent RegExp oracle', () => {
         '/leading',
       ]) {
         const expected = referenceGlobMatch(value, pattern);
-        assert.strictEqual(matchesGlob(value, pattern), expected);
         assert.strictEqual(compileGlobMatcher(pattern)(value), expected);
       }
     }

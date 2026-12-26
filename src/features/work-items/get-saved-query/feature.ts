@@ -2,10 +2,10 @@ import type { WebApi } from 'azure-devops-node-api';
 import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { listWorkItems } from '../list-work-items/feature.ts';
-import { isNotFoundError } from '../resolve-work-item-project.ts';
 import {
   normalizeQueryItem,
   planQueryExecution,

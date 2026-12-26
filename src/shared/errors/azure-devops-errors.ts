@@ -127,65 +127,6 @@ export function isAzureDevOpsError(error: unknown): error is AzureDevOpsError {
 }
 
 /**
- * Format an Azure DevOps error for display.
- * Provides a consistent error message format across different error types.
- *
- * @param {unknown} error - The error to format
- * @returns {string} A formatted error message
- *
- * @example
- * try {
- *   // Some Azure DevOps operation
- * } catch (error) {
- *   console.error(formatAzureDevOpsError(error));
- * }
- */
-export function formatAzureDevOpsError(error: unknown): string {
-  // Handle non-error objects
-  if (error === null) {
-    return 'null';
-  }
-
-  if (error === undefined) {
-    return 'undefined';
-  }
-
-  if (typeof error === 'string') {
-    return error;
-  }
-
-  if (typeof error === 'number' || typeof error === 'boolean') {
-    return String(error);
-  }
-
-  // Handle error-like objects
-  const errorName =
-    typeof error === 'object' && 'name' in error && error.name
-      ? String(error.name)
-      : 'Unknown';
-  const errorMessage =
-    typeof error === 'object' && 'message' in error && error.message
-      ? String(error.message)
-      : 'Unknown error';
-  let message = `${errorName}: ${errorMessage}`;
-
-  if (error instanceof AzureDevOpsValidationError) {
-    if (error.response) {
-      message += `\nResponse: ${JSON.stringify(error.response)}`;
-    } else {
-      message += '\nNo response details available';
-    }
-  } else if (error instanceof AzureDevOpsRateLimitError) {
-    const resetLabel = Number.isFinite(error.resetAt.getTime())
-      ? error.resetAt.toISOString()
-      : 'unknown';
-    message += `\nReset at: ${resetLabel}`;
-  }
-
-  return message;
-}
-
-/**
  * Scrub Authorization header values and URL-embedded credentials from any
  * error message or stack trace before emitting to stderr or MCP tool output.
  */
@@ -197,4 +138,49 @@ export function redactSecrets(input: string): string {
     )
     .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9+/=._-]{16,}/gi, '$1 [REDACTED]')
     .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1[REDACTED]@');
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/**
+ * Extract a numeric HTTP status code from an unknown error object.
+ * Checks `error.statusCode` first, then `error.response.status`.
+ *
+ * @param {unknown} error - The error to inspect
+ * @returns {number | undefined} The numeric HTTP status code, or undefined if not present
+ */
+export function extractErrorStatusCode(error: unknown): number | undefined {
+  if (!isRecord(error)) {
+    return undefined;
+  }
+
+  if (typeof error.statusCode === 'number') {
+    return error.statusCode;
+  }
+
+  if (isRecord(error.response) && typeof error.response.status === 'number') {
+    return error.response.status;
+  }
+
+  return undefined;
+}
+
+/**
+ * Determine whether an unknown error represents an HTTP 404 Not Found response.
+ *
+ * @param {unknown} error - The error to inspect
+ * @returns {boolean} True when `error.statusCode === 404` or `error.response?.status === 404`
+ */
+export function isNotFoundError(error: unknown): boolean {
+  if (!isRecord(error)) {
+    return false;
+  }
+
+  if (error.statusCode === 404) {
+    return true;
+  }
+
+  return isRecord(error.response) && error.response.status === 404;
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import fc from 'fast-check';
 import {
-  findArtifactLinkIndex,
+  findArtifactLinkIndexes,
   planGuidResolution,
   planPullRequestLink,
 } from './pr-link-core.ts';
@@ -84,13 +84,13 @@ function oracleHasLink(
 }
 
 void describe('pr-link-core differential tests', () => {
-  void it('findArtifactLinkIndex matches a naive first-match scan', () => {
+  void it('findArtifactLinkIndexes matches a naive all-matches scan', () => {
     fc.assert(
       fc.property(
         fc.option(fc.array(relationArb, { maxLength: 8 }), { nil: undefined }),
         fc.constantFrom(...URIS),
         (relations, uri) => {
-          let expected = -1;
+          const expected: number[] = [];
           const list = relations ?? [];
           for (let i = 0; i < list.length; i += 1) {
             const relation = list[i];
@@ -99,11 +99,13 @@ void describe('pr-link-core differential tests', () => {
               relation.url !== undefined &&
               relation.url.trim().toLowerCase() === uri.trim().toLowerCase()
             ) {
-              expected = i;
-              break;
+              expected.push(i);
             }
           }
-          assert.strictEqual(findArtifactLinkIndex(relations, uri), expected);
+          assert.deepStrictEqual(
+            findArtifactLinkIndexes(relations, uri),
+            expected,
+          );
         },
       ),
       RUNS,

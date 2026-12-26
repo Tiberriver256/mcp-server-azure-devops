@@ -3,13 +3,13 @@ import type { WorkItemBatchGetRequest } from 'azure-devops-node-api/interfaces/W
 import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
 import {
   orderBatchResults,
   planBatchGetRequest,
 } from '../batch-work-items-core.ts';
 import type { BatchGetInput } from '../batch-work-items-core.ts';
-import { isNotFoundError } from '../resolve-work-item-project.ts';
 import type { WorkItem } from '../types.ts';
 
 export interface GetWorkItemsBatchOptions extends BatchGetInput {

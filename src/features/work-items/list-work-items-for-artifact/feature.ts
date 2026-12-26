@@ -2,6 +2,7 @@ import type { WebApi } from 'azure-devops-node-api';
 import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
 import {
   BATCH_ERROR_POLICY_VALUES,
@@ -11,7 +12,6 @@ import {
   chunkWorkItemIds,
   mergeWorkItemFields,
 } from '../list-work-items/query-result.ts';
-import { isNotFoundError } from '../resolve-work-item-project.ts';
 import type { WorkItem } from '../types.ts';
 import {
   buildGitArtifactUris,

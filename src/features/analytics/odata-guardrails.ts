@@ -175,17 +175,6 @@ function findDateTimeWithoutTimezoneUnquoted(
 }
 
 /**
- * Detect unquoted ISO date/datetime literals missing an explicit timezone
- * offset (`Z` or `±HH:MM`), which Azure DevOps Analytics rejects with `VS403494`.
- */
-export function findDateTimeWithoutTimezone(expr?: string): string | undefined {
-  if (!expr || expr.trim().length === 0) {
-    return undefined;
-  }
-  return findDateTimeWithoutTimezoneUnquoted(stripODataSingleQuotes(expr));
-}
-
-/**
  * Normalize a list of `$select` column entries (supporting individual names
  * or comma-delimited entries) into trimmed non-empty column names.
  */

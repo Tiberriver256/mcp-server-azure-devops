@@ -1,9 +1,5 @@
 import type { WebApi } from 'azure-devops-node-api';
-import {
-  AzureDevOpsAuthenticationError,
-  AzureDevOpsError,
-  AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors/index.ts';
+import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import {
@@ -11,6 +7,7 @@ import {
   BUILD_LOGS_LOCATION_ID,
   negotiatePipelineApiVersion,
 } from '../api-version.ts';
+import { mapPipelineError } from '../errors.ts';
 import {
   resolvePipelineApiVersion,
   resolvePipelineProjectId,
@@ -116,37 +113,9 @@ export async function getPipelineLog(
     );
     return lines.join('\n');
   } catch (error) {
-    if (error instanceof AzureDevOpsError) {
-      throw error;
-    }
-
-    if (error instanceof Error) {
-      const message = error.message.toLowerCase();
-      if (
-        message.includes('authentication') ||
-        message.includes('unauthorized') ||
-        message.includes('401')
-      ) {
-        throw new AzureDevOpsAuthenticationError(
-          `Failed to authenticate: ${error.message}`,
-        );
-      }
-
-      if (
-        message.includes('not found') ||
-        message.includes('does not exist') ||
-        message.includes('404')
-      ) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Pipeline log or project not found: ${error.message}`,
-        );
-      }
-    }
-
-    throw new AzureDevOpsError(
-      `Failed to retrieve pipeline log: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+    mapPipelineError(error, {
+      notFoundPrefix: 'Pipeline log or project not found',
+      fallbackPrefix: 'Failed to retrieve pipeline log',
+    });
   }
 }

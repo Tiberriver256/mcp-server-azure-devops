@@ -1590,5 +1590,28 @@ void describe('Documentation Integrity Suite', () => {
         false,
       );
     });
+
+    void it('keeps docs/assets/banner.svg static without SMIL animations or indefinite repeatCount', () => {
+      const bannerSvg = readRepoFile('docs/assets/banner.svg');
+      const forbiddenTokens = [
+        '<animate',
+        '<animateTransform',
+        '<animateMotion',
+        'repeatCount="indefinite"',
+      ];
+      for (const token of forbiddenTokens) {
+        assert.equal(
+          bannerSvg.includes(token),
+          false,
+          `docs/assets/banner.svg must not contain '${token}' (WCAG 2.2 SC 2.2.2 Pause, Stop, Hide)`,
+        );
+      }
+      assert.ok(
+        bannerSvg.includes('role="img"') &&
+          bannerSvg.includes('aria-label=') &&
+          bannerSvg.includes('<title>'),
+        'docs/assets/banner.svg must preserve role="img", aria-label, and <title> accessibility metadata',
+      );
+    });
   });
 });

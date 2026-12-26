@@ -124,11 +124,10 @@ export function normalizeWikiPagePath(path?: string): string {
  * (`\` for root, `\Team\Sub` for nested folders).
  */
 export function normalizeAdoFolderPath(path?: string): string {
-  const segments = (path ?? '')
+  const cleaned = (path ?? '')
     .trim()
     .replaceAll('/', '\\')
-    .replace(/[\s\\]+$/, '')
-    .split('\\')
-    .filter((segment) => segment.length > 0);
+    .replace(/[\s\\]+$/, '');
+  const segments = cleaned.split('\\').filter((segment) => segment.length > 0);
   return segments.length === 0 ? '\\' : `\\${segments.join('\\')}`;
 }

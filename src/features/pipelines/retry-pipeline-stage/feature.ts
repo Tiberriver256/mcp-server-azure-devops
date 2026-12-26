@@ -11,6 +11,7 @@ import {
   AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
+  extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
 import { resolvePipelineProjectId } from '../helpers.ts';
 import type {
@@ -28,16 +29,6 @@ const STAGE_UPDATE_TYPE_BY_STATE: Readonly<
 };
 
 const STAGE_UPDATE_LOCATION_ID = 'b8aac6c9-744b-46e1-88fc-3550969f9313';
-
-function getErrorStatusCode(error: unknown): number | undefined {
-  if (typeof error === 'object' && error !== null && 'statusCode' in error) {
-    const code = (error as { statusCode?: unknown }).statusCode;
-    if (typeof code === 'number') {
-      return code;
-    }
-  }
-  return undefined;
-}
 
 function isUnsupportedStageEndpointError(
   message: string,
@@ -209,7 +200,7 @@ export async function retryPipelineStage(
       throw error;
     }
 
-    const statusCode = getErrorStatusCode(error);
+    const statusCode = extractErrorStatusCode(error);
     const message = error instanceof Error ? error.message : String(error);
 
     if (isUnsupportedStageEndpointError(message, statusCode)) {
