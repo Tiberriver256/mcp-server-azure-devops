@@ -41,11 +41,15 @@ export async function getRepositoryTree(
     const branchRef = stripBranchRefPrefix(defaultBranch);
 
     const rootPath = normalizeScopePath(options.path);
+    const recursionLevel =
+      options.depth === 1
+        ? VersionControlRecursionType.OneLevel
+        : VersionControlRecursionType.Full;
     const items = await gitApi.getItems(
       repository.id,
       options.projectId,
       rootPath,
-      VersionControlRecursionType.Full,
+      recursionLevel,
       true,
       false,
       false,
