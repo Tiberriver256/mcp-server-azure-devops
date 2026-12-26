@@ -7,6 +7,15 @@
  * and internal system fields (`WEF_*`, `System.Watermark`, etc.).
  */
 
+import {
+  findXmlTagEnd,
+  isXmlNameChar,
+  isXmlNameStart,
+  isXmlWhitespace,
+  scanXmlAttributes,
+  stripXmlComments,
+} from '../../shared/utils/xml-scanner.ts';
+
 export interface WorkItemTypeFieldInput {
   readonly referenceName?: string | null;
   readonly name?: string | null;
@@ -107,159 +116,8 @@ const INTERNAL_HIDDEN_FIELDS_LOWER: ReadonlySet<string> = new Set(
   INTERNAL_HIDDEN_FIELDS.map((field) => field.toLowerCase()),
 );
 
-const XML_ENTITY_RE = /&(#(?:x|X)[0-9a-fA-F]+|#\d+|lt|gt|quot|apos|amp);/g;
-const XML_COMMENT_RE = /<!--[\s\S]*?-->/g;
 const WEB_LAYOUT_RE =
   /<(?:[A-Za-z_][\w.-]*:)?WebLayout\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?WebLayout>/i;
-
-function isXmlNameStart(code: number): boolean {
-  return (
-    (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95
-  );
-}
-
-function isXmlNameChar(code: number): boolean {
-  return (
-    isXmlNameStart(code) ||
-    (code >= 48 && code <= 57) ||
-    code === 45 ||
-    code === 46
-  );
-}
-
-function isXmlAttrNameChar(code: number): boolean {
-  return isXmlNameChar(code) || code === 58;
-}
-
-function isWhitespace(code: number): boolean {
-  return code === 32 || code === 9 || code === 10 || code === 13;
-}
-
-function decodeXmlEntities(value: string): string {
-  if (!value.includes('&')) {
-    return value;
-  }
-  return value.replace(XML_ENTITY_RE, (match, entity: string) => {
-    switch (entity) {
-      case 'lt':
-        return '<';
-      case 'gt':
-        return '>';
-      case 'quot':
-        return '"';
-      case 'apos':
-        return "'";
-      case 'amp':
-        return '&';
-      default: {
-        const isHex = entity.startsWith('#x') || entity.startsWith('#X');
-        const codePoint = Number.parseInt(
-          isHex ? entity.slice(2) : entity.slice(1),
-          isHex ? 16 : 10,
-        );
-        if (
-          Number.isInteger(codePoint) &&
-          codePoint >= 0 &&
-          codePoint <= 0x10ffff
-        ) {
-          return String.fromCodePoint(codePoint);
-        }
-        return match;
-      }
-    }
-  });
-}
-
-function stripXmlComments(xml: string): string {
-  if (!xml.includes('<!--')) {
-    return xml;
-  }
-  let result = xml;
-  let previous: string;
-  do {
-    previous = result;
-    result = result.replace(XML_COMMENT_RE, '');
-  } while (result !== previous);
-  return result;
-}
-
-function findTagEnd(xml: string, startIndex: number): number {
-  let quote = 0;
-  const len = xml.length;
-  for (let i = startIndex; i < len; i += 1) {
-    const code = xml.charCodeAt(i);
-    if (quote !== 0) {
-      if (code === quote) {
-        quote = 0;
-      }
-    } else if (code === 34 || code === 39) {
-      quote = code;
-    } else if (code === 62) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-function scanControlAttributes(
-  xml: string,
-  start: number,
-  end: number,
-  needFieldName: boolean,
-): { fieldName: string; isExplicitlyHidden: boolean } {
-  let fieldName = '';
-  let isExplicitlyHidden = false;
-  let i = start;
-  while (i < end) {
-    while (i < end && isWhitespace(xml.charCodeAt(i))) {
-      i += 1;
-    }
-    if (i >= end) {
-      break;
-    }
-    if (!isXmlNameStart(xml.charCodeAt(i))) {
-      i += 1;
-      continue;
-    }
-    const nameStart = i;
-    i += 1;
-    while (i < end && isXmlAttrNameChar(xml.charCodeAt(i))) {
-      i += 1;
-    }
-    const nameEnd = i;
-    while (i < end && isWhitespace(xml.charCodeAt(i))) {
-      i += 1;
-    }
-    if (i >= end || xml.charCodeAt(i) !== 61) {
-      continue;
-    }
-    i += 1;
-    while (i < end && isWhitespace(xml.charCodeAt(i))) {
-      i += 1;
-    }
-    const quote = xml.charCodeAt(i);
-    if (quote !== 34 && quote !== 39) {
-      continue;
-    }
-    const valStart = i + 1;
-    const valEnd = xml.indexOf(quote === 34 ? '"' : "'", valStart);
-    const nameLen = nameEnd - nameStart;
-    if (needFieldName && nameLen === 9) {
-      if (xml.slice(nameStart, nameEnd).toLowerCase() === 'fieldname') {
-        fieldName = decodeXmlEntities(xml.slice(valStart, valEnd)).trim();
-      }
-    } else if (nameLen === 7) {
-      if (xml.slice(nameStart, nameEnd).toLowerCase() === 'visible') {
-        isExplicitlyHidden =
-          decodeXmlEntities(xml.slice(valStart, valEnd))
-            .trim()
-            .toLowerCase() === 'false';
-      }
-    }
-    i = valEnd + 1;
-  }
-  return { fieldName, isExplicitlyHidden };
-}
 
 function scanControlFields(xml: string): ParsedWorkItemFormLayout {
   const visibleFieldNames: string[] = [];
@@ -288,7 +146,7 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
 
     const first = xml.charCodeAt(lt + 1);
     if (first === 63 || first === 33) {
-      const end = findTagEnd(xml, lt + 2);
+      const end = findXmlTagEnd(xml, lt + 2);
       if (end === -1) {
         break;
       }
@@ -338,13 +196,13 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
       continue;
     }
 
-    const tagEnd = findTagEnd(xml, nameEnd);
+    const tagEnd = findXmlTagEnd(xml, nameEnd);
     if (tagEnd === -1) {
       break;
     }
 
     let attrEnd = tagEnd;
-    while (attrEnd > nameEnd && isWhitespace(xml.charCodeAt(attrEnd - 1))) {
+    while (attrEnd > nameEnd && isXmlWhitespace(xml.charCodeAt(attrEnd - 1))) {
       attrEnd -= 1;
     }
     const isSelfClosing =
@@ -359,12 +217,18 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
       xml.slice(localStart, nameEnd).toLowerCase() === 'control';
     if (isControl) {
       if (nameEnd < attrEnd) {
-        const { fieldName, isExplicitlyHidden } = scanControlAttributes(
-          xml,
-          nameEnd,
-          attrEnd,
-          true,
-        );
+        let fieldName = '';
+        let isExplicitlyHidden = false;
+        scanXmlAttributes(xml, nameEnd, attrEnd, (attrName, attrVal) => {
+          if (attrName.length === 9 && attrName.toLowerCase() === 'fieldname') {
+            fieldName = attrVal.trim();
+          } else if (
+            attrName.length === 7 &&
+            attrName.toLowerCase() === 'visible'
+          ) {
+            isExplicitlyHidden = attrVal.trim().toLowerCase() === 'false';
+          }
+        });
         if (fieldName.length > 0) {
           const lower = fieldName.toLowerCase();
           const hidden = isExplicitlyHidden || hiddenContainerStack.length > 0;
@@ -391,12 +255,12 @@ function scanControlFields(xml: string): ParsedWorkItemFormLayout {
       ) {
         hiddenContainerStack[hiddenContainerStack.length - 1].depth += 1;
       } else if (nameEnd < attrEnd) {
-        const { isExplicitlyHidden } = scanControlAttributes(
-          xml,
-          nameEnd,
-          attrEnd,
-          false,
-        );
+        let isExplicitlyHidden = false;
+        scanXmlAttributes(xml, nameEnd, attrEnd, (attrName, attrVal) => {
+          if (attrName.length === 7 && attrName.toLowerCase() === 'visible') {
+            isExplicitlyHidden = attrVal.trim().toLowerCase() === 'false';
+          }
+        });
         if (isExplicitlyHidden) {
           hiddenContainerStack.push({ tag: localTagLower, depth: 1 });
         }

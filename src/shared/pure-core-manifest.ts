@@ -33,6 +33,7 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/shared/utils/concurrency.ts',
   'src/shared/utils/glob.ts',
   'src/shared/utils/to-json-schema.ts',
+  'src/shared/utils/xml-scanner.ts',
   'src/shared/utils/zip-reader.ts',
   'src/cli/env-template.ts',
   'src/cli/pat-scopes.ts',
