@@ -52,6 +52,8 @@ export type EntraRequestAuthResult =
       readonly ok: true;
       readonly user: VerifiedEntraUser;
       readonly authProvider: AuthProvider;
+      /** Caller access-token expiry timestamp in milliseconds since the epoch. */
+      readonly tokenExpiresAt?: number;
     }
   | {
       readonly ok: false;
@@ -395,7 +397,7 @@ export function createEntraRequestAuthenticator(
       const authProvider = await getProvider(token, expiresAt);
       // Exchange now (cached afterwards) so OBO failures surface as HTTP errors.
       await authProvider.getBearerToken();
-      return { ok: true, user, authProvider };
+      return { ok: true, user, authProvider, tokenExpiresAt: expiresAt };
     } catch (error) {
       return mapOboFailure(error, user, challenge);
     }

@@ -105,12 +105,25 @@ export function throwIfAborted(signal?: AbortSignal): void {
  * - Single `getAuthHeader()` source of truth (no per-feature `process.env` reads)
  * - Native `fetch`-backed `http` client with automatic auth injection for Azure DevOps hosts
  */
+export interface WebApiCacheHandle {
+  get(key: string): Promise<WebApi> | undefined;
+  set(key: string, value: Promise<WebApi>): void;
+  delete(key: string): boolean | void;
+}
+
+export interface SharedMetadataCacheHandle {
+  get(key: string): unknown;
+  set(key: string, value: unknown): void;
+  delete(key: string): boolean | void;
+}
+
 export interface ToolContext {
   readonly config: ResolvedAzureDevOpsConfig;
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly http: HttpClient;
   readonly eventEngine?: EventEngine;
   readonly sessionCache?: Map<string, unknown>;
+  readonly sharedMetadataCache?: SharedMetadataCacheHandle;
   readonly signal?: AbortSignal;
   readonly reportProgress?: ReportProgressFn;
 
@@ -213,6 +226,8 @@ export interface CreateSessionOptions {
   authProvider?: AuthProvider;
   eventEngine?: EventEngine;
   sessionId?: string;
+  webApiCache?: WebApiCacheHandle;
+  sharedMetadataCache?: SharedMetadataCacheHandle;
   detectGitRemote?: (
     cwd: string,
   ) =>
@@ -383,9 +398,16 @@ export function createAzureDevOpsSession(
   };
 
   // Cache WebApi per target URL with LRU bounds; evict failed promises so transient errors can recover
-  const webApiCache = new BoundedLruMap<string, Promise<WebApi>>(
-    deps.maxWebApiEntries ?? DEFAULT_MAX_WEB_API_ENTRIES,
-  );
+  let ownedWebApiCache: BoundedLruMap<string, Promise<WebApi>> | undefined;
+  let webApiCache: WebApiCacheHandle;
+  if (deps.webApiCache) {
+    webApiCache = deps.webApiCache;
+  } else {
+    ownedWebApiCache = new BoundedLruMap<string, Promise<WebApi>>(
+      deps.maxWebApiEntries ?? DEFAULT_MAX_WEB_API_ENTRIES,
+    );
+    webApiCache = ownedWebApiCache;
+  }
   const webApiDisposers = new Set<() => void>();
   let sessionDisposed = false;
 
@@ -447,7 +469,10 @@ export function createAzureDevOpsSession(
         return wrapped.webApi;
       })
       .catch((error: unknown) => {
-        if (webApiCache.peek(targetUrl) === pending) {
+        const current = ownedWebApiCache
+          ? ownedWebApiCache.peek(targetUrl)
+          : webApiCache.get(targetUrl);
+        if (current === pending) {
           webApiCache.delete(targetUrl);
         }
         throw error;
@@ -531,6 +556,9 @@ export function createAzureDevOpsSession(
     http,
     ...(deps.eventEngine ? { eventEngine: deps.eventEngine } : {}),
     sessionCache,
+    ...(deps.sharedMetadataCache
+      ? { sharedMetadataCache: deps.sharedMetadataCache }
+      : {}),
     getWebApi,
     getAuthHeader,
     requestAzureDevOps,
@@ -541,7 +569,7 @@ export function createAzureDevOpsSession(
 
   sessionDisposers.set(session, () => {
     sessionDisposed = true;
-    webApiCache.clear();
+    ownedWebApiCache?.clear();
     for (const dispose of webApiDisposers) {
       dispose();
     }

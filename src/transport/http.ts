@@ -67,12 +67,15 @@ export interface HttpServerFactoryOverrides {
   authProvider?: AuthProvider;
   /** The authenticated caller (entra-obo), for audit logging. */
   user?: VerifiedEntraUser;
+  /** Caller access-token expiry timestamp in ms since epoch (entra-obo). */
+  tokenExpiresAt?: number;
 }
 
 /** Caller identity resolved by `authenticateRequest` for one stateless request. */
 interface RequestCaller {
   readonly authProvider: AuthProvider;
   readonly user: VerifiedEntraUser;
+  readonly tokenExpiresAt?: number;
 }
 
 export interface HttpServerFactoryResult {
@@ -161,9 +164,11 @@ export interface StreamableHttpTransportOptions {
   /** Server version reported by GET /healthz. */
   version: string;
   /** Factory creating an isolated MCP Server instance per session or stateless request. */
-  createServer: (
+  createServer: ((
     overrides: HttpServerFactoryOverrides,
-  ) => HttpServerFactoryResult | Promise<HttpServerFactoryResult>;
+  ) => HttpServerFactoryResult | Promise<HttpServerFactoryResult>) & {
+    clearCaches?: () => void;
+  };
   /** Optional Azure DevOps Service Hook handler for POST /webhooks/ado. */
   onWebhookRequest?: (
     req: IncomingMessage,
@@ -535,7 +540,13 @@ export async function startStreamableHttpServer(
         disabledTools: [...HTTP_LOCKED_OUT_TOOLS],
         supportsTasks: false,
         ...(caller
-          ? { authProvider: caller.authProvider, user: caller.user }
+          ? {
+              authProvider: caller.authProvider,
+              user: caller.user,
+              ...(caller.tokenExpiresAt !== undefined
+                ? { tokenExpiresAt: caller.tokenExpiresAt }
+                : {}),
+            }
           : {}),
       });
 
@@ -923,7 +934,13 @@ export async function startStreamableHttpServer(
         );
         return;
       }
-      caller = { authProvider: authResult.authProvider, user: authResult.user };
+      caller = {
+        authProvider: authResult.authProvider,
+        user: authResult.user,
+        ...(authResult.tokenExpiresAt !== undefined
+          ? { tokenExpiresAt: authResult.tokenExpiresAt }
+          : {}),
+      };
       // The caller may have gone away while Entra was being called; its body
       // events have already fired, so reading it would never settle.
       if (req.destroyed) {
@@ -1137,6 +1154,7 @@ export async function startStreamableHttpServer(
         httpServer.closeIdleConnections();
       });
 
+      options.createServer.clearCaches?.();
       webhookRequestLimiter.clear();
       webhookAuthFailLimiter.clear();
       mcpRequestLimiter.clear();
