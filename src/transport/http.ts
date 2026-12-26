@@ -44,6 +44,7 @@ import {
   MAX_MCP_BODY_BYTES,
   MAX_WEBHOOK_BODY_BYTES,
   SlidingWindowRateLimiter,
+  compileHostOriginPolicy,
   isLoopbackHost,
   isTrustedProxyPeer,
   normalizeTrustedProxies,
@@ -265,6 +266,10 @@ export async function startStreamableHttpServer(
   const sessions = new Map<string, StatefulSessionEntry>();
   const activeStatelessCleanups = new Set<() => Promise<void>>();
   const trustedProxySet = normalizeTrustedProxies(options.trustedProxies);
+  const hostOriginPolicy = compileHostOriginPolicy({
+    allowedHosts: options.allowedHosts,
+    allowedOrigins: options.allowedOrigins,
+  });
   const webhookRequestLimiter = new SlidingWindowRateLimiter({
     limit: config.webhookRateLimitPerMinute,
     windowMs: config.webhookRateLimitWindowMs,
@@ -388,10 +393,7 @@ export async function startStreamableHttpServer(
     }
 
     // 1. DNS rebinding / Host & Origin protection BEFORE reading body
-    const securityResult = validateHostAndOrigin(req, {
-      allowedHosts: options.allowedHosts,
-      allowedOrigins: options.allowedOrigins,
-    });
+    const securityResult = validateHostAndOrigin(req, hostOriginPolicy);
     if (!securityResult.ok) {
       sendJson(
         res,
@@ -835,10 +837,7 @@ export async function startStreamableHttpServer(
     res: ServerResponse,
   ): Promise<void> {
     // 1. DNS rebinding / Host & Origin protection BEFORE reading body
-    const securityResult = validateHostAndOrigin(req, {
-      allowedHosts: options.allowedHosts,
-      allowedOrigins: options.allowedOrigins,
-    });
+    const securityResult = validateHostAndOrigin(req, hostOriginPolicy);
     if (!securityResult.ok) {
       sendJsonRpcError(
         res,
@@ -971,10 +970,7 @@ export async function startStreamableHttpServer(
     req: IncomingMessage,
     res: ServerResponse,
   ): boolean {
-    const securityResult = validateHostAndOrigin(req, {
-      allowedHosts: options.allowedHosts,
-      allowedOrigins: options.allowedOrigins,
-    });
+    const securityResult = validateHostAndOrigin(req, hostOriginPolicy);
     if (!securityResult.ok) {
       sendJson(
         res,
