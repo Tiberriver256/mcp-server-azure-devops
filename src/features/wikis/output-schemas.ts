@@ -41,4 +41,6 @@ export const WikiPageOutputSchema = z.looseObject({
 export const ListWikiPagesOutputSchema = z.object({
   items: z.array(z.record(z.string(), z.unknown())),
   count: z.number().int().nonnegative(),
+  hasMore: z.boolean().optional(),
+  continuationToken: z.string().nullable().optional(),
 });

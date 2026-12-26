@@ -101,9 +101,27 @@ export const ListWikiPagesSchema = z.object({
   organizationId: orgIdField,
   projectId: projectIdField,
   wikiId: z.string().describe('The ID or name of the wiki'),
+  top: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .default(100)
+    .describe(
+      'Maximum number of wiki pages to return per request (1-100, default: 100)',
+    ),
+  continuationToken: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      'Continuation token returned from a previous list_wiki_pages response to fetch the next page',
+    ),
 });
 
-export type ListWikiPagesOptions = z.infer<typeof ListWikiPagesSchema>;
+export type ListWikiPagesOptions = z.input<typeof ListWikiPagesSchema>;
 
 export const CreateWikiPageSchema = z.object({
   organizationId: orgIdField,
