@@ -8,13 +8,17 @@ import type {
 import fc from 'fast-check';
 import {
   DEFAULT_WORK_ITEM_FIELDS,
+  MAX_WIQL_TOP,
   MAX_WORK_ITEM_BATCH_SIZE,
   chunkWorkItemIds,
+  computeServerQueryTop,
   constructDefaultWiql,
   escapeWiqlString,
   getQueryWorkItemRefs,
+  isLinkWiqlQuery,
   mergeWorkItemFields,
   paginateWorkItemIds,
+  shouldFallbackLinkQueryById,
 } from './query-result.ts';
 
 const positiveIdArb = fc.integer({ min: 1, max: 1000 });
@@ -224,6 +228,120 @@ void describe('list-work-items query-result properties', () => {
           for (const field of requested ?? []) {
             assert.strictEqual(merged.includes(field), true);
           }
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  void it('computeServerQueryTop returns undefined or an integer in [1, MAX_WIQL_TOP] matching min(skip + effectiveTop, 20000)', () => {
+    fc.assert(
+      fc.property(
+        fc.option(
+          fc.oneof(
+            fc.integer({ min: -50, max: 25000 }),
+            fc.constantFrom(
+              Number.NaN,
+              Number.POSITIVE_INFINITY,
+              Number.NEGATIVE_INFINITY,
+            ),
+          ),
+          { nil: undefined },
+        ),
+        fc.option(
+          fc.oneof(
+            fc.integer({ min: -50, max: 25000 }),
+            fc.constantFrom(
+              Number.NaN,
+              Number.POSITIVE_INFINITY,
+              Number.NEGATIVE_INFINITY,
+            ),
+          ),
+          { nil: undefined },
+        ),
+        (skip, top) => {
+          const result = computeServerQueryTop({ skip, top });
+          const effectiveSkip = skip ?? 0;
+          const effectiveTop = top ?? MAX_WORK_ITEM_BATCH_SIZE;
+
+          if (
+            !Number.isFinite(effectiveSkip) ||
+            effectiveSkip < 0 ||
+            !Number.isFinite(effectiveTop) ||
+            effectiveTop <= 0
+          ) {
+            assert.strictEqual(result, undefined);
+          } else {
+            if (result === undefined) {
+              assert.fail('Expected bounded server $top to be defined');
+            }
+            assert.strictEqual(Number.isInteger(result), true);
+            assert.ok(result >= 1 && result <= MAX_WIQL_TOP);
+            assert.strictEqual(
+              result,
+              Math.min(MAX_WIQL_TOP, effectiveSkip + effectiveTop),
+            );
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  void it('isLinkWiqlQuery detects FROM WorkItemLinks case-insensitively and ignores FROM WorkItems', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('FROM', 'from', 'From'),
+        fc.constantFrom(' ', '  ', '\n\t'),
+        fc.constantFrom(
+          'WorkItemLinks',
+          'workitemlinks',
+          'WORKITEMLINKS',
+          '[WorkItemLinks]',
+        ),
+        (fromKw, ws, table) => {
+          assert.strictEqual(
+            isLinkWiqlQuery(`SELECT [System.Id] ${fromKw}${ws}${table}`),
+            true,
+          );
+          assert.strictEqual(
+            isLinkWiqlQuery(`SELECT [System.Id] ${fromKw}${ws}WorkItems`),
+            false,
+          );
+        },
+      ),
+      { numRuns: 60 },
+    );
+  });
+
+  void it('shouldFallbackLinkQueryById triggers iff workItemRelations hit serverTop and deduplicated below serverTop', () => {
+    fc.assert(
+      fc.property(
+        fc.array(relationArb, { minLength: 0, maxLength: 40 }),
+        fc.integer({ min: 1, max: 30 }),
+        (relations, serverTop) => {
+          const queryResult: WorkItemQueryResult = {
+            queryResultType: 2,
+            workItemRelations: relations,
+          };
+          const refs = getQueryWorkItemRefs(queryResult);
+          const expected =
+            relations.length >= serverTop && refs.length < serverTop;
+          assert.strictEqual(
+            shouldFallbackLinkQueryById(queryResult, refs, serverTop),
+            expected,
+          );
+
+          // Flat workItems payloads never trigger link fallback
+          const flatResult: WorkItemQueryResult = {
+            queryResultType: 1,
+            workItems: [{ id: 1 }],
+            workItemRelations: relations,
+          };
+          assert.strictEqual(
+            shouldFallbackLinkQueryById(flatResult, [{ id: 1 }], serverTop),
+            false,
+          );
         },
       ),
       { numRuns: 150 },

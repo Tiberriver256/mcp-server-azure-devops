@@ -5,6 +5,8 @@ import type {
   CommentList,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 
+export type WorkItemQueryType = 'flat' | 'tree' | 'oneHop';
+
 /**
  * Options for listing work items
  */
@@ -17,6 +19,8 @@ export interface ListWorkItemsOptions {
   skip?: number;
   /** Additional fields to include beyond the default four (Id, Title, State, AssignedTo). */
   fields?: string[];
+  /** Optional known Azure DevOps query type hint (for example, from `getSavedQuery` metadata). */
+  queryType?: WorkItemQueryType;
 }
 
 export type DescriptionFormat = 'html' | 'markdown';

@@ -15,6 +15,13 @@ export const DEFAULT_WORK_ITEM_FIELDS: readonly string[] = [
  */
 export const MAX_WORK_ITEM_BATCH_SIZE = 200;
 
+/**
+ * Azure DevOps WIQL queries accept a maximum server-side `$top` of 20,000 items.
+ */
+export const MAX_WIQL_TOP = 20000;
+
+const LINK_WIQL_PATTERN = /\bFROM\s+(?:\[WorkItemLinks\]|WorkItemLinks\b)/i;
+
 export function escapeWiqlString(value: string): string {
   return value.replace(/'/g, "''");
 }
@@ -25,6 +32,59 @@ export function escapeWiqlString(value: string): string {
  */
 export function constructDefaultWiql(projectId: string): string {
   return `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '${escapeWiqlString(projectId)}' ORDER BY [System.Id]`;
+}
+
+/**
+ * Detects whether a WIQL query targets `WorkItemLinks` (tree or one-hop link query).
+ */
+export function isLinkWiqlQuery(wiql: string): boolean {
+  return LINK_WIQL_PATTERN.test(wiql);
+}
+
+/**
+ * Computes a bounded server-side `$top` value for Azure DevOps `queryByWiql` / `queryById`.
+ * Returns `undefined` when `skip` is negative/non-finite or `top` is non-finite/`<= 0`,
+ * and otherwise returns an integer clamped to `[1, MAX_WIQL_TOP]`.
+ */
+export function computeServerQueryTop(
+  options: { readonly skip?: number; readonly top?: number } = {},
+): number | undefined {
+  const effectiveSkip = options.skip ?? 0;
+  const effectiveTop = options.top ?? MAX_WORK_ITEM_BATCH_SIZE;
+
+  if (
+    !Number.isFinite(effectiveSkip) ||
+    effectiveSkip < 0 ||
+    !Number.isFinite(effectiveTop) ||
+    effectiveTop <= 0
+  ) {
+    return undefined;
+  }
+
+  return Math.min(
+    MAX_WIQL_TOP,
+    Math.max(1, Math.ceil(effectiveSkip + effectiveTop)),
+  );
+}
+
+/**
+ * Returns `true` when a bounded `queryById` call returned a link-query
+ * (`workItemRelations`) payload that hit the server `$top` cap and deduplicated
+ * to fewer unique target references than requested, requiring an unbounded retry.
+ */
+export function shouldFallbackLinkQueryById(
+  queryResult: WorkItemQueryResult | undefined,
+  deduplicatedRefs: readonly WorkItemReference[],
+  serverTop: number,
+): boolean {
+  if (queryResult?.workItems?.length) {
+    return false;
+  }
+  const relations = queryResult?.workItemRelations;
+  if (!Array.isArray(relations)) {
+    return false;
+  }
+  return relations.length >= serverTop && deduplicatedRefs.length < serverTop;
 }
 
 /**
