@@ -5,6 +5,7 @@ import {
   AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
+  extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import { resolvePipelineProjectId } from '../helpers.ts';
@@ -42,16 +43,6 @@ export {
 };
 
 const TEST_RESULTS_CONCURRENCY = 5;
-
-function getErrorStatusCode(error: unknown): number | undefined {
-  if (typeof error === 'object' && error !== null && 'statusCode' in error) {
-    const code = (error as { statusCode?: unknown }).statusCode;
-    if (typeof code === 'number') {
-      return code;
-    }
-  }
-  return undefined;
-}
 
 /**
  * Retrieve test run summaries and filtered test results for a build/pipeline run
@@ -137,7 +128,7 @@ export async function getBuildTestResults(
       throw error;
     }
 
-    const statusCode = getErrorStatusCode(error);
+    const statusCode = extractErrorStatusCode(error);
     const message = error instanceof Error ? error.message : String(error);
 
     if (statusCode === 401 || /unauthorized|authentication/i.test(message)) {

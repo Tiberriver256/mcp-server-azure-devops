@@ -7,6 +7,7 @@ import {
   AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
+  extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
 import { extractContinuationToken } from '../../../shared/http/http-client.ts';
 import type { ListBranchesOptions, ListBranchesResponse } from '../types.ts';
@@ -62,23 +63,6 @@ function isGitRefsRestClient(value: unknown): value is GitRefsRestClientLike {
 
 function isArrayOf<T>(value: unknown): value is T[] {
   return Array.isArray(value);
-}
-
-function extractStatusCode(error: unknown): number | undefined {
-  if (!error || typeof error !== 'object') {
-    return undefined;
-  }
-  const err = error as {
-    statusCode?: unknown;
-    response?: { status?: unknown };
-  };
-  if (typeof err.statusCode === 'number') {
-    return err.statusCode;
-  }
-  if (typeof err.response?.status === 'number') {
-    return err.response.status;
-  }
-  return undefined;
 }
 
 /**
@@ -185,7 +169,7 @@ export async function listBranches(
       throw error;
     }
 
-    const statusCode = extractStatusCode(error);
+    const statusCode = extractErrorStatusCode(error);
     const message = error instanceof Error ? error.message : String(error);
 
     switch (statusCode) {
