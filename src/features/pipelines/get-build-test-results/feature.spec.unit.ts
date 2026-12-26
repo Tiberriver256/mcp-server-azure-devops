@@ -18,6 +18,7 @@ import {
   AzureDevOpsValidationError,
 } from '../../../shared/errors/index.ts';
 import {
+  canSkipTestRun,
   computePerRunTopLimit,
   getBuildTestResults,
   resolveResultDetails,
@@ -346,6 +347,417 @@ void describe('getBuildTestResults unit', () => {
     // Preserves run order
     assert.strictEqual(response.results[0]?.runId, 800);
     assert.strictEqual(response.results[2]?.runId, 801);
+  });
+
+  const makeRun = (
+    overrides: Partial<TestRun> & { id: number; name: string },
+  ): TestRun => ({
+    isAutomated: true,
+    url: `https://dev.azure.com/testorg/DemoProject/_apis/test/Runs/${overrides.id}`,
+    ...overrides,
+  });
+
+  void test('skips zero-match runs based on summary counts while preserving full run summaries and order', async () => {
+    const runs: TestRun[] = [
+      makeRun({
+        id: 900,
+        name: 'Empty Run',
+        totalTests: 0,
+      }),
+      makeRun({
+        id: 901,
+        name: 'All Passed via runStatistics',
+        totalTests: 4,
+        passedTests: 4,
+        runStatistics: [{ state: 'Completed', outcome: 'Passed', count: 4 }],
+      }),
+      makeRun({
+        id: 902,
+        name: 'Failing Run 1',
+        totalTests: 3,
+        passedTests: 2,
+        runStatistics: [
+          { state: 'Completed', outcome: 'Passed', count: 2 },
+          { state: 'Completed', outcome: 'Failed', count: 1 },
+        ],
+      }),
+      makeRun({
+        id: 903,
+        name: 'All Passed via top-level counts',
+        totalTests: 5,
+        passedTests: 4,
+        notApplicableTests: 1,
+      }),
+      makeRun({
+        id: 904,
+        name: 'Explicit Zero Failures',
+        totalTests: 3,
+        passedTests: 2,
+        incompleteTests: 1,
+        ...({ failedTests: 0 } as Partial<TestRun>),
+      }),
+      makeRun({
+        id: 905,
+        name: 'Failing Run 2',
+        totalTests: 2,
+        passedTests: 1,
+        unanalyzedTests: 1,
+      }),
+    ];
+
+    mockGetTestRuns.mock.mockImplementation(() => Promise.resolve(runs));
+    mockGetTestResults.mock.mockImplementation((_project, runId) =>
+      Promise.resolve([
+        {
+          id: runId * 10 + 1,
+          testCaseTitle: `Failure in ${runId}`,
+          outcome: 'Failed',
+        },
+      ]),
+    );
+
+    const response = await getBuildTestResults(mockConnection, {
+      projectId: 'DemoProject',
+      runId: 500,
+      skip: 1,
+    });
+
+    // Only the 2 runs with potential failures should be fetched (not all 6)
+    assert.strictEqual(mockGetTestResults.mock.callCount(), 2);
+    assert.deepStrictEqual(
+      mockGetTestResults.mock.calls.map((c) => c.arguments[1]),
+      [902, 905],
+    );
+    assert.deepStrictEqual(
+      mockGetTestResults.mock.calls.map((c) => c.arguments[3]),
+      [1, 1],
+    );
+
+    // Full summaries and runs list must still include all 6 runs
+    assert.strictEqual(response.runs.length, 6);
+    assert.strictEqual(response.summary.totalRuns, 6);
+    assert.strictEqual(response.summary.totalTests, 17);
+    assert.strictEqual(response.summary.passedTests, 13);
+    assert.strictEqual(response.summary.failedTests, 2);
+    assert.deepStrictEqual(
+      response.results.map((r) => r.runId),
+      [902, 905],
+    );
+    assert.strictEqual(response.truncated, false);
+  });
+
+  void test('fetches candidate runs in bounded waves, shrinks per-run $top, and stops once maxResults + 1 is collected', async () => {
+    const runs: TestRun[] = Array.from({ length: 12 }, (_, i) =>
+      makeRun({
+        id: 1000 + i,
+        name: `Run ${i + 1}`,
+        totalTests: 5,
+        passedTests: 3,
+        runStatistics: [
+          { state: 'Completed', outcome: 'Passed', count: 3 },
+          { state: 'Completed', outcome: 'Failed', count: 2 },
+        ],
+      }),
+    );
+
+    mockGetTestRuns.mock.mockImplementation(() => Promise.resolve(runs));
+
+    // Wave 1 (runs 1000..1004): returns 3 total results (1 each for first 3, 0 for next 2)
+    // Wave 2 (runs 1005..1009): returns 1 each (total 8 > 5), so Wave 3 (1010..1011) is never fetched
+    mockGetTestResults.mock.mockImplementation((_project, runId) => {
+      if (runId === 1003 || runId === 1004) {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve([
+        {
+          id: runId * 10 + 1,
+          testCaseTitle: `Fail (${runId})`,
+          outcome: 'Failed',
+        },
+      ]);
+    });
+
+    const response = await getBuildTestResults(mockConnection, {
+      projectId: 'DemoProject',
+      runId: 500,
+      maxResults: 5,
+    });
+
+    // Only 2 waves (10 calls) instead of all 12 runs
+    assert.strictEqual(mockGetTestResults.mock.callCount(), 10);
+    // Wave 1 requests $top = 5 + 1 = 6; Wave 2 requests $top = (5 - 3) + 1 = 3
+    assert.deepStrictEqual(
+      mockGetTestResults.mock.calls.slice(0, 5).map((c) => c.arguments[4]),
+      [6, 6, 6, 6, 6],
+    );
+    assert.deepStrictEqual(
+      mockGetTestResults.mock.calls.slice(5, 10).map((c) => c.arguments[4]),
+      [3, 3, 3, 3, 3],
+    );
+
+    assert.strictEqual(response.runs.length, 12);
+    assert.strictEqual(response.summary.totalRuns, 12);
+    assert.strictEqual(response.results.length, 5);
+    assert.deepStrictEqual(
+      response.results.map((r) => r.runId),
+      [1000, 1001, 1002, 1005, 1006],
+    );
+    assert.strictEqual(response.truncated, true);
+  });
+
+  void test('probes next wave with $top=1 on exact boundary when truncated is false, and stops early when truncated is true', async () => {
+    const runs: TestRun[] = Array.from({ length: 7 }, (_, i) =>
+      makeRun({
+        id: 1100 + i,
+        name: `Boundary Run ${i + 1}`,
+        totalTests: 2,
+        passedTests: 1,
+        unanalyzedTests: 1,
+      }),
+    );
+
+    mockGetTestRuns.mock.mockImplementation(() => Promise.resolve(runs));
+
+    // Case 1: Wave 1 returns exactly 5 results (1 each), Wave 2 returns [] -> truncated=false
+    mockGetTestResults.mock.mockImplementation((_project, runId) => {
+      if (runId < 1105) {
+        return Promise.resolve([
+          {
+            id: runId * 10 + 1,
+            testCaseTitle: `Fail (${runId})`,
+            outcome: 'Failed',
+          },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const exactNoMore = await getBuildTestResults(mockConnection, {
+      projectId: 'DemoProject',
+      runId: 500,
+      maxResults: 5,
+    });
+
+    assert.strictEqual(mockGetTestResults.mock.callCount(), 7);
+    assert.deepStrictEqual(
+      mockGetTestResults.mock.calls.slice(0, 5).map((c) => c.arguments[4]),
+      [6, 6, 6, 6, 6],
+    );
+    assert.deepStrictEqual(
+      mockGetTestResults.mock.calls.slice(5, 7).map((c) => c.arguments[4]),
+      [1, 1],
+    );
+    assert.strictEqual(exactNoMore.results.length, 5);
+    assert.strictEqual(exactNoMore.truncated, false);
+
+    // Case 2: Wave 1 returns exactly 5 results, Wave 2 returns 1 result on run 1105 -> truncated=true
+    mockGetTestResults.mock.resetCalls();
+    mockGetTestResults.mock.mockImplementation((_project, runId) => {
+      if (runId <= 1105) {
+        return Promise.resolve([
+          {
+            id: runId * 10 + 1,
+            testCaseTitle: `Fail (${runId})`,
+            outcome: 'Failed',
+          },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    const exactHasMore = await getBuildTestResults(mockConnection, {
+      projectId: 'DemoProject',
+      runId: 500,
+      maxResults: 5,
+    });
+
+    assert.strictEqual(mockGetTestResults.mock.callCount(), 7);
+    assert.deepStrictEqual(
+      mockGetTestResults.mock.calls.slice(5, 7).map((c) => c.arguments[4]),
+      [1, 1],
+    );
+    assert.strictEqual(exactHasMore.results.length, 5);
+    assert.strictEqual(exactHasMore.truncated, true);
+
+    // Case 3: truncated is already true (runs.length >= topRuns), so Wave 2 is skipped on exact boundary
+    mockGetTestResults.mock.resetCalls();
+    const alreadyTruncated = await getBuildTestResults(mockConnection, {
+      projectId: 'DemoProject',
+      runId: 500,
+      maxResults: 5,
+      topRuns: 7,
+    });
+
+    assert.strictEqual(mockGetTestResults.mock.callCount(), 5);
+    assert.strictEqual(alreadyTruncated.results.length, 5);
+    assert.strictEqual(alreadyTruncated.truncated, true);
+  });
+
+  void test('does not skip runs with missing, partial, or ambiguous statistics', async () => {
+    const runs: TestRun[] = [
+      makeRun({
+        id: 1200,
+        name: 'Missing Counts',
+      }),
+      makeRun({
+        id: 1201,
+        name: 'Partial runStatistics',
+        totalTests: 5,
+        runStatistics: [{ state: 'Completed', outcome: 'Passed', count: 3 }],
+      }),
+      makeRun({
+        id: 1202,
+        name: 'Unknown Outcome in runStatistics',
+        totalTests: 3,
+        runStatistics: [
+          { state: 'Completed', outcome: 'Passed', count: 2 },
+          { state: 'Completed', outcome: 'CustomFutureOutcome', count: 1 },
+        ],
+      }),
+      makeRun({
+        id: 1203,
+        name: 'Analyzed Failures (unanalyzedTests=0)',
+        totalTests: 4,
+        passedTests: 2,
+        unanalyzedTests: 0,
+      }),
+      makeRun({
+        id: 1204,
+        name: 'Incomplete Tests Present',
+        totalTests: 4,
+        passedTests: 3,
+        incompleteTests: 1,
+      }),
+    ];
+
+    mockGetTestRuns.mock.mockImplementation(() => Promise.resolve(runs));
+    mockGetTestResults.mock.mockImplementation((_project, runId) =>
+      Promise.resolve([
+        {
+          id: runId * 10 + 1,
+          testCaseTitle: `Fail (${runId})`,
+          outcome: 'Failed',
+        },
+      ]),
+    );
+
+    const response = await getBuildTestResults(mockConnection, {
+      projectId: 'DemoProject',
+      runId: 500,
+    });
+
+    assert.strictEqual(mockGetTestResults.mock.callCount(), 5);
+    assert.deepStrictEqual(
+      response.results.map((r) => r.runId),
+      [1200, 1201, 1202, 1203, 1204],
+    );
+  });
+
+  void test('canSkipTestRun conservatively skips only proven zero-match runs', () => {
+    const failureOutcomes = resolveTestOutcomes(undefined);
+    const passedOnly = resolveTestOutcomes(['Passed']);
+    const notApplicableOnly = resolveTestOutcomes(['NotApplicable']);
+    const blockedOnly = resolveTestOutcomes(['Blocked']);
+
+    // totalTests === 0 with no positive runStatistics skips for any filter including 'all'
+    assert.strictEqual(
+      canSkipTestRun(
+        makeRun({ id: 1, name: 'Empty', totalTests: 0 }),
+        undefined,
+      ),
+      true,
+    );
+    assert.strictEqual(
+      canSkipTestRun(
+        makeRun({
+          id: 2,
+          name: 'Contradictory Empty',
+          totalTests: 0,
+          runStatistics: [{ state: 'Completed', outcome: 'Failed', count: 1 }],
+        }),
+        failureOutcomes,
+      ),
+      false,
+    );
+
+    // Complete runStatistics with zero matching outcomes
+    assert.strictEqual(
+      canSkipTestRun(
+        makeRun({
+          id: 3,
+          name: 'Complete Stats No Blocked',
+          totalTests: 4,
+          runStatistics: [
+            { state: 'Completed', outcome: 'Passed', count: 3 },
+            { state: 'Completed', outcome: 'Failed', count: 1 },
+          ],
+        }),
+        blockedOnly,
+      ),
+      true,
+    );
+
+    // Complete runStatistics with positive match overrides contradictory top-level count
+    assert.strictEqual(
+      canSkipTestRun(
+        makeRun({
+          id: 4,
+          name: 'Contradictory Stats',
+          totalTests: 2,
+          passedTests: 0,
+          runStatistics: [{ state: 'Completed', outcome: 'Passed', count: 2 }],
+        }),
+        passedOnly,
+      ),
+      false,
+    );
+
+    // Explicit top-level counts for Passed-only and NotApplicable-only filters
+    assert.strictEqual(
+      canSkipTestRun(
+        makeRun({ id: 5, name: 'Zero Passed', totalTests: 3, passedTests: 0 }),
+        passedOnly,
+      ),
+      true,
+    );
+    assert.strictEqual(
+      canSkipTestRun(
+        makeRun({
+          id: 6,
+          name: 'Zero NotApplicable',
+          totalTests: 3,
+          notApplicableTests: 0,
+        }),
+        notApplicableOnly,
+      ),
+      true,
+    );
+
+    // Non-numeric or missing counts never skip
+    assert.strictEqual(
+      canSkipTestRun(
+        makeRun({
+          id: 7,
+          name: 'NaN Total',
+          totalTests: Number.NaN,
+          passedTests: 0,
+        }),
+        failureOutcomes,
+      ),
+      false,
+    );
+    assert.strictEqual(
+      canSkipTestRun(
+        makeRun({
+          id: 8,
+          name: 'Non-empty All Outcomes',
+          totalTests: 3,
+          passedTests: 3,
+        }),
+        undefined,
+      ),
+      false,
+    );
   });
 
   void test('throws AzureDevOpsResourceNotFoundError when getTestRuns returns null (404)', async () => {

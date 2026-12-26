@@ -13,6 +13,7 @@ import type {
   BuildTestResultsResponse,
   GetBuildTestResultsOptions,
 } from '../types.ts';
+import type { PerRunTestResults } from './test-results-aggregator.ts';
 import {
   DEFAULT_FAILURE_OUTCOMES,
   DEFAULT_MAX_RESULTS,
@@ -22,6 +23,7 @@ import {
   MAX_TOP_WITH_DETAILS,
   MAX_TOTAL_RESULTS,
   aggregateBuildTestResults,
+  canSkipTestRun,
   computePerRunTopLimit,
   resolveResultDetails,
   resolveTestOutcomes,
@@ -37,6 +39,7 @@ export {
   MAX_TOP_WITHOUT_DETAILS,
   MAX_TOP_WITH_DETAILS,
   MAX_TOTAL_RESULTS,
+  canSkipTestRun,
   computePerRunTopLimit,
   resolveResultDetails,
   resolveTestOutcomes,
@@ -92,26 +95,68 @@ export async function getBuildTestResults(
       };
     }
 
-    const perRunResults = await mapWithConcurrency(
-      validRuns,
-      TEST_RESULTS_CONCURRENCY,
-      async (run) => {
-        const fetched = await testApi.getTestResults(
-          projectId,
-          run.id,
-          query.detailsArg,
-          query.skipArg,
-          query.effectivePerRunTop,
-          query.outcomeEnums,
-        );
-        const list = Array.isArray(fetched) ? fetched : [];
-        return {
-          run,
-          results: list,
-          hitPerRunCap: list.length >= query.effectivePerRunTop,
-        };
-      },
+    const candidateRuns = validRuns.filter(
+      (run) => !canSkipTestRun(run, query.outcomeEnums),
     );
+
+    const perRunResults: PerRunTestResults[] = [];
+    let collectedCount = 0;
+    let truncated = runs.length >= query.topRuns;
+
+    for (
+      let start = 0;
+      start < candidateRuns.length;
+      start += TEST_RESULTS_CONCURRENCY
+    ) {
+      if (
+        collectedCount > query.requestedMaxResults ||
+        (collectedCount === query.requestedMaxResults && truncated)
+      ) {
+        break;
+      }
+
+      const remainingNeeded = Math.max(
+        0,
+        query.requestedMaxResults - collectedCount,
+      );
+      const wavePerRunTop = computePerRunTopLimit(
+        remainingNeeded + 1,
+        query.detailsEnum,
+      );
+      const waveRuns = candidateRuns.slice(
+        start,
+        start + TEST_RESULTS_CONCURRENCY,
+      );
+
+      const waveResults = await mapWithConcurrency(
+        waveRuns,
+        TEST_RESULTS_CONCURRENCY,
+        async (run) => {
+          const fetched = await testApi.getTestResults(
+            projectId,
+            run.id,
+            query.detailsArg,
+            query.skipArg,
+            wavePerRunTop,
+            query.outcomeEnums,
+          );
+          const list = Array.isArray(fetched) ? fetched : [];
+          return {
+            run,
+            results: list,
+            hitPerRunCap: list.length >= wavePerRunTop,
+          };
+        },
+      );
+
+      for (const entry of waveResults) {
+        perRunResults.push(entry);
+        collectedCount += entry.results.length;
+        if (entry.hitPerRunCap) {
+          truncated = true;
+        }
+      }
+    }
 
     return aggregateBuildTestResults({
       buildId,
