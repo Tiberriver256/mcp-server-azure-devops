@@ -15,8 +15,10 @@ import type {
 import { createAzureDevOpsSession } from '../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
 import {
+  ANALYTICS_METADATA_CACHE_PREFIX,
   analyticsFeature,
   analyticsTools,
+  buildAnalyticsMetadataCacheKey,
   compileAnalyticsMetricPreset,
   getAnalyticsMetrics,
   getAnalyticsSchema,
@@ -32,7 +34,9 @@ interface RecordedRequest {
 }
 
 function createMockToolContext(
-  responder: (req: RecordedRequest) => HttpResponse<unknown>,
+  responder: (
+    req: RecordedRequest,
+  ) => HttpResponse<unknown> | Promise<HttpResponse<unknown>>,
   overrides: {
     organizationUrl?: string;
     defaultProject?: string;
@@ -192,6 +196,390 @@ void describe('Analytics feature module & handlers', () => {
         }),
       AzureDevOpsResourceNotFoundError,
     );
+
+    // Summary, detail, and unknown entitySet lookup against the same odataBaseUrl share 1 HTTP request
+    assert.equal(requests.length, 1);
+  });
+
+  void it('get_analytics_schema deduplicates concurrent requests for the same odataBaseUrl into 1 HTTP call', async () => {
+    let releaseFetch!: () => void;
+    const fetchGate = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+
+    const { ctx, requests } = createMockToolContext(async () => {
+      await fetchGate;
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/xml' },
+        data: SAMPLE_METADATA_XML,
+      };
+    });
+
+    const p1 = getAnalyticsSchema(ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    const p2 = getAnalyticsSchema(ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItemSnapshot',
+    });
+
+    releaseFetch();
+    const [workItemsSchema, snapshotSchema] = await Promise.all([p1, p2]);
+
+    assert.equal(requests.length, 1);
+    assert.ok('properties' in workItemsSchema);
+    assert.equal(workItemsSchema.entitySet, 'WorkItems');
+    assert.ok('properties' in snapshotSchema);
+    assert.equal(snapshotSchema.entitySet, 'WorkItemSnapshot');
+    assert.equal(snapshotSchema.isSnapshot, true);
+  });
+
+  void it('get_analytics_schema refreshes metadata after cache TTL expires', async () => {
+    let currentTimeMs = 1_000_000;
+    const now = () => currentTimeMs;
+    let fetchCount = 0;
+
+    const { ctx, requests } = createMockToolContext(() => {
+      fetchCount += 1;
+      const customField =
+        fetchCount === 1 ? 'Custom_Team' : 'Custom_RefreshedField';
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/xml' },
+        data: SAMPLE_METADATA_XML.replace('Custom_Team', customField),
+      };
+    });
+
+    const first = await getAnalyticsSchema(
+      ctx,
+      {
+        projectId: 'DemoProject',
+        scope: 'project',
+        version: 'v3.0-preview',
+        entitySet: 'WorkItems',
+      },
+      { ttlMs: 5_000, now },
+    );
+    assert.ok('properties' in first);
+    assert.ok(first.customProperties.some((p) => p.name === 'Custom_Team'));
+    assert.equal(requests.length, 1);
+
+    // Within TTL window -> cache hit
+    currentTimeMs += 4_999;
+    const cached = await getAnalyticsSchema(
+      ctx,
+      {
+        projectId: 'DemoProject',
+        scope: 'project',
+        version: 'v3.0-preview',
+        entitySet: 'WorkItems',
+      },
+      { ttlMs: 5_000, now },
+    );
+    assert.ok('properties' in cached);
+    assert.ok(cached.customProperties.some((p) => p.name === 'Custom_Team'));
+    assert.equal(requests.length, 1);
+
+    // At/past TTL expiration -> fresh HTTP request and updated cache entry
+    currentTimeMs += 1;
+    const refreshed = await getAnalyticsSchema(
+      ctx,
+      {
+        projectId: 'DemoProject',
+        scope: 'project',
+        version: 'v3.0-preview',
+        entitySet: 'WorkItems',
+      },
+      { ttlMs: 5_000, now },
+    );
+    assert.ok('properties' in refreshed);
+    assert.ok(
+      refreshed.customProperties.some(
+        (p) => p.name === 'Custom_RefreshedField',
+      ),
+    );
+    assert.equal(requests.length, 2);
+  });
+
+  void it('get_analytics_schema does not cache HTTP or XML parse failures and retries cleanly on recovery', async () => {
+    let attempt = 0;
+    const { ctx, requests } = createMockToolContext(() => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new HttpError({
+          message: 'Service Unavailable',
+          status: 503,
+          statusText: 'Service Unavailable',
+          url: 'https://analytics.dev.azure.com/myorg/DemoProject/_odata/v3.0-preview/$metadata',
+        });
+      }
+      if (attempt === 2) {
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+          data: '<html>not edmx</html>',
+        };
+      }
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/xml' },
+        data: SAMPLE_METADATA_XML,
+      };
+    });
+
+    const cacheKey = buildAnalyticsMetadataCacheKey(
+      'https://analytics.dev.azure.com/myorg/DemoProject/_odata/v3.0-preview',
+    );
+
+    // Attempt 1: HTTP 503 failure
+    await assert.rejects(() =>
+      getAnalyticsSchema(ctx, {
+        projectId: 'DemoProject',
+        scope: 'project',
+        version: 'v3.0-preview',
+      }),
+    );
+    assert.equal(ctx.sessionCache?.has(cacheKey), false);
+    assert.equal(requests.length, 1);
+
+    // Attempt 2: malformed XML parse failure
+    await assert.rejects(() =>
+      getAnalyticsSchema(ctx, {
+        projectId: 'DemoProject',
+        scope: 'project',
+        version: 'v3.0-preview',
+      }),
+    );
+    assert.equal(ctx.sessionCache?.has(cacheKey), false);
+    assert.equal(requests.length, 2);
+
+    // Attempt 3: upstream recovers and populates cache
+    const recovered = await getAnalyticsSchema(ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+    });
+    assert.ok('entitySets' in recovered);
+    assert.equal(recovered.entitySetCount, 4);
+    assert.equal(ctx.sessionCache?.has(cacheKey), true);
+    assert.equal(requests.length, 3);
+
+    // Subsequent call uses the recovered cached metadata
+    const cachedDetail = await getAnalyticsSchema(ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    assert.ok('properties' in cachedDetail);
+    assert.equal(requests.length, 3);
+  });
+
+  void it('get_analytics_schema isolates cache entries by projectId, scope, version, organizationId, and session', async () => {
+    const { ctx, requests } = createMockToolContext(() => ({
+      status: 200,
+      headers: { 'content-type': 'application/xml' },
+      data: SAMPLE_METADATA_XML,
+    }));
+
+    // 1. Project A, project scope, v3.0-preview, default org
+    await getAnalyticsSchema(ctx, {
+      projectId: 'ProjectA',
+      scope: 'project',
+      version: 'v3.0-preview',
+    });
+    // 2. Project B -> distinct cache key
+    await getAnalyticsSchema(ctx, {
+      projectId: 'ProjectB',
+      scope: 'project',
+      version: 'v3.0-preview',
+    });
+    // 3. Organization scope -> distinct cache key
+    await getAnalyticsSchema(ctx, {
+      scope: 'organization',
+      version: 'v3.0-preview',
+    });
+    // 4. Different OData version -> distinct cache key
+    await getAnalyticsSchema(ctx, {
+      projectId: 'ProjectA',
+      scope: 'project',
+      version: 'v4.0-preview',
+    });
+    // 5. Different organizationId -> distinct cache key
+    await getAnalyticsSchema(ctx, {
+      projectId: 'ProjectA',
+      scope: 'project',
+      version: 'v3.0-preview',
+      organizationId: 'otherorg',
+    });
+
+    assert.equal(requests.length, 5);
+
+    // Repeating each combination hits the cache (0 additional HTTP requests)
+    await getAnalyticsSchema(ctx, {
+      projectId: 'ProjectA',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    await getAnalyticsSchema(ctx, {
+      projectId: 'ProjectB',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    await getAnalyticsSchema(ctx, {
+      scope: 'organization',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    await getAnalyticsSchema(ctx, {
+      projectId: 'ProjectA',
+      scope: 'project',
+      version: 'v4.0-preview',
+      entitySet: 'WorkItems',
+    });
+    await getAnalyticsSchema(ctx, {
+      projectId: 'ProjectA',
+      scope: 'project',
+      version: 'v3.0-preview',
+      organizationId: 'otherorg',
+      entitySet: 'WorkItems',
+    });
+    assert.equal(requests.length, 5);
+
+    // A separate session never shares cache entries with the first session
+    const otherSession = createMockToolContext(() => ({
+      status: 200,
+      headers: { 'content-type': 'application/xml' },
+      data: SAMPLE_METADATA_XML,
+    }));
+    await getAnalyticsSchema(otherSession.ctx, {
+      projectId: 'ProjectA',
+      scope: 'project',
+      version: 'v3.0-preview',
+    });
+    assert.equal(otherSession.requests.length, 1);
+  });
+
+  void it('get_analytics_schema enforces bounded cache eviction without touching unrelated sessionCache keys', async () => {
+    const { ctx, requests } = createMockToolContext(() => ({
+      status: 200,
+      headers: { 'content-type': 'application/xml' },
+      data: SAMPLE_METADATA_XML,
+    }));
+
+    ctx.sessionCache?.set('unrelated:key', { keep: true });
+
+    await getAnalyticsSchema(
+      ctx,
+      { projectId: 'Proj1', scope: 'project', version: 'v3.0-preview' },
+      { maxEntries: 2 },
+    );
+    await getAnalyticsSchema(
+      ctx,
+      { projectId: 'Proj2', scope: 'project', version: 'v3.0-preview' },
+      { maxEntries: 2 },
+    );
+    await getAnalyticsSchema(
+      ctx,
+      { projectId: 'Proj3', scope: 'project', version: 'v3.0-preview' },
+      { maxEntries: 2 },
+    );
+
+    assert.equal(requests.length, 3);
+    assert.deepEqual(ctx.sessionCache?.get('unrelated:key'), { keep: true });
+
+    const analyticsKeys = Array.from(ctx.sessionCache?.keys() ?? []).filter(
+      (k) => k.startsWith(ANALYTICS_METADATA_CACHE_PREFIX),
+    );
+    assert.equal(analyticsKeys.length, 2);
+    assert.equal(
+      ctx.sessionCache?.has(
+        buildAnalyticsMetadataCacheKey(
+          'https://analytics.dev.azure.com/myorg/Proj1/_odata/v3.0-preview',
+        ),
+      ),
+      false,
+    );
+    assert.equal(
+      ctx.sessionCache?.has(
+        buildAnalyticsMetadataCacheKey(
+          'https://analytics.dev.azure.com/myorg/Proj2/_odata/v3.0-preview',
+        ),
+      ),
+      true,
+    );
+    assert.equal(
+      ctx.sessionCache?.has(
+        buildAnalyticsMetadataCacheKey(
+          'https://analytics.dev.azure.com/myorg/Proj3/_odata/v3.0-preview',
+        ),
+      ),
+      true,
+    );
+  });
+
+  void it('get_analytics_schema falls back to direct HTTP fetch when sessionCache is undefined and prevents caller mutation of cached data', async () => {
+    const { ctx, requests } = createMockToolContext(() => ({
+      status: 200,
+      headers: { 'content-type': 'application/xml' },
+      data: SAMPLE_METADATA_XML,
+    }));
+
+    const ctxWithoutCache: ToolContext = {
+      ...ctx,
+      sessionCache: undefined,
+    };
+
+    await getAnalyticsSchema(ctxWithoutCache, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+    });
+    await getAnalyticsSchema(ctxWithoutCache, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    assert.equal(requests.length, 2);
+
+    // Caller mutations on cached detail response must not corrupt cached ParsedEdmxMetadata
+    const firstDetail = await getAnalyticsSchema(ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    assert.ok('properties' in firstDetail);
+    (firstDetail.keys as unknown as string[]).push('InjectedKey');
+    (firstDetail.properties as unknown as { name: string }[])[0].name =
+      'MutatedName';
+    (firstDetail.properties as unknown as { name: string }[]).push({
+      name: 'Extra',
+    });
+    (firstDetail.navigationProperties as unknown as { name: string }[]).pop();
+
+    const secondDetail = await getAnalyticsSchema(ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    assert.ok('properties' in secondDetail);
+    assert.deepEqual(secondDetail.keys, ['WorkItemId']);
+    assert.equal(secondDetail.properties[0].name, 'WorkItemId');
+    assert.equal(secondDetail.properties.length, 4);
+    assert.equal(secondDetail.navigationProperties.length, 3);
+    // Only 1 additional HTTP request was made for the cached session
+    assert.equal(requests.length, 3);
   });
 
   void it('query_analytics executes project-scoped, org-scoped, and on-prem Server queries', async () => {
