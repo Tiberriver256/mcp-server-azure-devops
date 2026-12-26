@@ -6,7 +6,6 @@ import {
   DEFAULT_MCP_LOG_LEVEL,
   MCP_LOG_LEVELS,
   MCP_LOG_LEVEL_SEVERITY,
-  compareMcpLogLevels,
   formatMcpLogNotification,
   isMcpLogLevel,
   parseMcpLogLevel,
@@ -22,50 +21,30 @@ const logLevelArb: fc.Arbitrary<McpLogLevel> = fc.constantFrom(
 const secretTokenArb = fc.stringMatching(/^[A-Za-z0-9._-]{20,40}$/);
 
 void describe('mcp-logging properties and unit coverage', () => {
-  void it('compareMcpLogLevels defines a strict total order matching RFC 5424 severity indices', () => {
-    fc.assert(
-      fc.property(logLevelArb, logLevelArb, logLevelArb, (a, b, c) => {
-        // Reflexivity
-        assert.strictEqual(compareMcpLogLevels(a, a), 0);
-        // Antisymmetry
-        assert.strictEqual(
-          Math.sign(compareMcpLogLevels(a, b)) +
-            Math.sign(compareMcpLogLevels(b, a)),
-          0,
-        );
-        // Transitivity
-        if (compareMcpLogLevels(a, b) <= 0 && compareMcpLogLevels(b, c) <= 0) {
-          assert.ok(compareMcpLogLevels(a, c) <= 0);
-        }
-        // Severity index parity
-        assert.strictEqual(
-          compareMcpLogLevels(a, b),
-          MCP_LOG_LEVEL_SEVERITY[a] - MCP_LOG_LEVEL_SEVERITY[b],
-        );
-      }),
-      { numRuns: 200 },
-    );
-  });
-
   void it('shouldEmitMcpLog is monotonic in message severity and antimonotonic in threshold', () => {
     fc.assert(
       fc.property(logLevelArb, logLevelArb, (msgLevel, minLevel) => {
         const emitted = shouldEmitMcpLog(msgLevel, minLevel);
         assert.strictEqual(
           emitted,
-          compareMcpLogLevels(msgLevel, minLevel) >= 0,
+          MCP_LOG_LEVEL_SEVERITY[msgLevel] >= MCP_LOG_LEVEL_SEVERITY[minLevel],
         );
 
         // Monotonicity: raising message severity never hides an already-emitted log
         for (const higher of MCP_LOG_LEVELS) {
-          if (compareMcpLogLevels(higher, msgLevel) >= 0 && emitted) {
+          if (
+            MCP_LOG_LEVEL_SEVERITY[higher] >=
+              MCP_LOG_LEVEL_SEVERITY[msgLevel] &&
+            emitted
+          ) {
             assert.strictEqual(shouldEmitMcpLog(higher, minLevel), true);
           }
         }
         // Default threshold matches DEFAULT_MCP_LOG_LEVEL
         assert.strictEqual(
           shouldEmitMcpLog(msgLevel),
-          compareMcpLogLevels(msgLevel, DEFAULT_MCP_LOG_LEVEL) >= 0,
+          MCP_LOG_LEVEL_SEVERITY[msgLevel] >=
+            MCP_LOG_LEVEL_SEVERITY[DEFAULT_MCP_LOG_LEVEL],
         );
       }),
       { numRuns: 150 },
