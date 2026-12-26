@@ -17,10 +17,13 @@ import type {
 } from '../types.ts';
 import {
   chunkWorkItemIds,
+  computeServerQueryTop,
   constructDefaultWiql,
   getQueryWorkItemRefs,
+  isLinkWiqlQuery,
   mergeWorkItemFields,
   paginateWorkItemIds,
+  shouldFallbackLinkQueryById,
 } from './query-result.ts';
 
 /**
@@ -37,25 +40,49 @@ export async function listWorkItems(
 ): Promise<WorkItemType[]> {
   try {
     throwIfAborted(execution?.signal);
+    if (options.top !== undefined && options.top <= 0) {
+      return [];
+    }
+
     const witApi = await connection.getWorkItemTrackingApi();
-    const { projectId, teamId, queryId, wiql } = options;
+    const { projectId, teamId, queryId, wiql, queryType } = options;
+    const serverTop = computeServerQueryTop({
+      skip: options.skip,
+      top: options.top,
+    });
+    const isKnownLinkQuery = queryType === 'tree' || queryType === 'oneHop';
+    const teamContext: TeamContext = {
+      project: projectId,
+      team: teamId,
+    };
 
     let workItemRefs: WorkItemReference[] = [];
 
     if (queryId) {
-      const teamContext: TeamContext = {
-        project: projectId,
-        team: teamId,
-      };
-      const queryResult = await witApi.queryById(queryId, teamContext);
+      const initialTop = isKnownLinkQuery ? undefined : serverTop;
+      const queryResult =
+        initialTop !== undefined
+          ? await witApi.queryById(queryId, teamContext, undefined, initialTop)
+          : await witApi.queryById(queryId, teamContext);
       workItemRefs = getQueryWorkItemRefs(queryResult);
+
+      if (
+        initialTop !== undefined &&
+        queryType === undefined &&
+        shouldFallbackLinkQueryById(queryResult, workItemRefs, initialTop)
+      ) {
+        throwIfAborted(execution?.signal);
+        const fallbackResult = await witApi.queryById(queryId, teamContext);
+        workItemRefs = getQueryWorkItemRefs(fallbackResult);
+      }
     } else {
       const query = wiql || constructDefaultWiql(projectId);
-      const teamContext: TeamContext = {
-        project: projectId,
-        team: teamId,
-      };
-      const queryResult = await witApi.queryByWiql({ query }, teamContext);
+      const wiqlTop =
+        isKnownLinkQuery || isLinkWiqlQuery(query) ? undefined : serverTop;
+      const queryResult =
+        wiqlTop !== undefined
+          ? await witApi.queryByWiql({ query }, teamContext, undefined, wiqlTop)
+          : await witApi.queryByWiql({ query }, teamContext);
       workItemRefs = getQueryWorkItemRefs(queryResult);
     }
 

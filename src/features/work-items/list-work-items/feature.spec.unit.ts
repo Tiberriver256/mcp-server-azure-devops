@@ -215,4 +215,323 @@ void describe('listWorkItems unit', () => {
       AzureDevOpsError,
     );
   });
+
+  void test('passes bounded $top = skip + (top ?? 200) to queryByWiql for default and flat custom WIQL, capped at 20000', async () => {
+    const queryByWiql = mock.fn((..._args: unknown[]) =>
+      Promise.resolve({ workItems: [{ id: 1 }] }),
+    );
+    const getWorkItems = mock.fn((ids: number[]) =>
+      Promise.resolve(ids.map((id) => ({ id, fields: {} }))),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql,
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    // Default WIQL with default top (200) and default skip (0)
+    await listWorkItems(mockConnection, { projectId: 'test-project' });
+    assert.strictEqual(queryByWiql.mock.calls[0]?.arguments[3], 200);
+
+    // Custom flat WIQL with skip and top
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      wiql: "SELECT [System.Id] FROM WorkItems WHERE [System.State] = 'Active'",
+      skip: 15,
+      top: 25,
+    });
+    assert.strictEqual(queryByWiql.mock.calls[1]?.arguments[3], 40);
+
+    // Clamped at 20000 when skip + top exceeds 20000
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      skip: 19950,
+      top: 200,
+    });
+    assert.strictEqual(queryByWiql.mock.calls[2]?.arguments[3], 20000);
+  });
+
+  void test('omits $top for custom WIQL queries targeting WorkItemLinks (case-insensitive)', async () => {
+    const queryByWiql = mock.fn((..._args: unknown[]) =>
+      Promise.resolve({
+        queryResultType: 2,
+        workItemRelations: [{ target: { id: 10 } }, { target: { id: 11 } }],
+      }),
+    );
+    const getWorkItems = mock.fn((ids: number[]) =>
+      Promise.resolve(ids.map((id) => ({ id, fields: {} }))),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql,
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      wiql: 'select [System.Id]\nfrom   workitemlinks\nmode (MustContain)',
+      skip: 0,
+      top: 10,
+    });
+
+    assert.strictEqual(queryByWiql.mock.callCount(), 1);
+    assert.strictEqual(queryByWiql.mock.calls[0]?.arguments.length, 2);
+    assert.strictEqual(queryByWiql.mock.calls[0]?.arguments[3], undefined);
+  });
+
+  void test('returns empty array immediately without calling Azure DevOps when top is 0 or negative', async () => {
+    const getWorkItemTrackingApi = mock.fn(() =>
+      Promise.resolve({
+        queryByWiql: mock.fn(),
+        queryById: mock.fn(),
+        getWorkItems: mock.fn(),
+      }),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi,
+    } as unknown as WebApi;
+
+    assert.deepStrictEqual(
+      await listWorkItems(mockConnection, { projectId: 'p', top: 0 }),
+      [],
+    );
+    assert.deepStrictEqual(
+      await listWorkItems(mockConnection, { projectId: 'p', top: -5 }),
+      [],
+    );
+    assert.deepStrictEqual(
+      await listWorkItems(mockConnection, {
+        projectId: 'p',
+        queryId: '00000000-0000-0000-0000-000000000001',
+        top: 0,
+      }),
+      [],
+    );
+    assert.strictEqual(getWorkItemTrackingApi.mock.callCount(), 0);
+  });
+
+  void test('omits $top when skip is negative or non-finite to preserve Array.prototype.slice behavior', async () => {
+    const queryByWiql = mock.fn((..._args: unknown[]) =>
+      Promise.resolve({
+        workItems: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
+      }),
+    );
+    const getWorkItems = mock.fn((ids: number[]) =>
+      Promise.resolve(ids.map((id) => ({ id, fields: {} }))),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql,
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const negativeSkipResult = await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      skip: -2,
+      top: 2,
+    });
+    assert.strictEqual(queryByWiql.mock.calls[0]?.arguments.length, 2);
+    assert.deepStrictEqual(
+      negativeSkipResult.map((wi) => wi.id),
+      [3, 4],
+    );
+
+    const nanSkipResult = await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      skip: Number.NaN,
+      top: 2,
+    });
+    assert.strictEqual(queryByWiql.mock.calls[1]?.arguments.length, 2);
+    assert.deepStrictEqual(
+      nanSkipResult.map((wi) => wi.id),
+      [1, 2],
+    );
+  });
+
+  void test('queryById retries once without $top when workItemRelations hits $top cap and deduplicates below skip + top', async () => {
+    const allRelations = [
+      { target: { id: 10 } },
+      {
+        rel: 'System.LinkTypes.Related',
+        source: { id: 1 },
+        target: { id: 10 },
+      },
+      {
+        rel: 'System.LinkTypes.Related',
+        source: { id: 2 },
+        target: { id: 10 },
+      },
+      { target: { id: 20 } },
+      { target: { id: 30 } },
+    ];
+    const queryById = mock.fn(
+      (_id: string, _ctx: unknown, _tp?: boolean, top?: number) =>
+        Promise.resolve({
+          queryResultType: 2,
+          workItemRelations:
+            top !== undefined ? allRelations.slice(0, top) : allRelations,
+        }),
+    );
+    const getWorkItems = mock.fn((ids: number[]) =>
+      Promise.resolve(ids.map((id) => ({ id, fields: {} }))),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryById,
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const result = await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      queryId: '00000000-0000-0000-0000-000000000001',
+      skip: 1,
+      top: 2,
+    });
+
+    assert.strictEqual(queryById.mock.callCount(), 2);
+    assert.strictEqual(queryById.mock.calls[0]?.arguments[3], 3);
+    assert.strictEqual(queryById.mock.calls[1]?.arguments.length, 2);
+    assert.strictEqual(queryById.mock.calls[1]?.arguments[3], undefined);
+    assert.deepStrictEqual(
+      result.map((wi) => wi.id),
+      [20, 30],
+    );
+  });
+
+  void test('queryById does not retry when workItemRelations has enough unique targets or stays below $top cap', async () => {
+    const queryById = mock.fn(
+      (_id: string, _ctx: unknown, _tp?: boolean, top?: number) => {
+        const all = [
+          { target: { id: 10 } },
+          { target: { id: 20 } },
+          { target: { id: 30 } },
+        ];
+        return Promise.resolve({
+          queryResultType: 2,
+          workItemRelations: top !== undefined ? all.slice(0, top) : all,
+        });
+      },
+    );
+    const getWorkItems = mock.fn((ids: number[]) =>
+      Promise.resolve(ids.map((id) => ({ id, fields: {} }))),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryById,
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const result = await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      queryId: '00000000-0000-0000-0000-000000000001',
+      top: 2,
+    });
+
+    assert.strictEqual(queryById.mock.callCount(), 1);
+    assert.strictEqual(queryById.mock.calls[0]?.arguments[3], 2);
+    assert.deepStrictEqual(
+      result.map((wi) => wi.id),
+      [10, 20],
+    );
+  });
+
+  void test('respects queryType hint on queryById (sends $top for flat, omits $top for tree/oneHop)', async () => {
+    const queryById = mock.fn((..._args: unknown[]) =>
+      Promise.resolve({
+        queryResultType: 2,
+        workItemRelations: [{ target: { id: 10 } }, { target: { id: 10 } }],
+      }),
+    );
+    const getWorkItems = mock.fn((ids: number[]) =>
+      Promise.resolve(ids.map((id) => ({ id, fields: {} }))),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryById,
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      queryId: '00000000-0000-0000-0000-000000000001',
+      top: 2,
+      queryType: 'flat',
+    });
+    assert.strictEqual(queryById.mock.callCount(), 1);
+    assert.strictEqual(queryById.mock.calls[0]?.arguments[3], 2);
+
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      queryId: '00000000-0000-0000-0000-000000000002',
+      top: 2,
+      queryType: 'tree',
+    });
+    assert.strictEqual(queryById.mock.callCount(), 2);
+    assert.strictEqual(queryById.mock.calls[1]?.arguments.length, 2);
+
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      queryId: '00000000-0000-0000-0000-000000000003',
+      top: 2,
+      queryType: 'oneHop',
+    });
+    assert.strictEqual(queryById.mock.callCount(), 3);
+    assert.strictEqual(queryById.mock.calls[2]?.arguments.length, 2);
+  });
+
+  void test('checks abort signal before executing fallback queryById call', async () => {
+    const controller = new AbortController();
+    const queryById = mock.fn((..._args: unknown[]) => {
+      controller.abort(new Error('cancelled before fallback'));
+      return Promise.resolve({
+        queryResultType: 2,
+        workItemRelations: [{ target: { id: 10 } }, { target: { id: 10 } }],
+      });
+    });
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryById,
+          getWorkItems: mock.fn(),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await assert.rejects(
+      () =>
+        listWorkItems(
+          mockConnection,
+          {
+            projectId: 'test-project',
+            queryId: '00000000-0000-0000-0000-000000000001',
+            top: 2,
+          },
+          { signal: controller.signal },
+        ),
+      (err: unknown) => {
+        assert.ok(err instanceof AzureDevOpsError);
+        assert.match(err.message, /cancelled/i);
+        return true;
+      },
+    );
+    assert.strictEqual(queryById.mock.callCount(), 1);
+  });
 });

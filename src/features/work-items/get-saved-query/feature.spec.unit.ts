@@ -172,13 +172,15 @@ void describe('getSavedQuery unit', () => {
 
     assert.strictEqual(m.queryByWiql.mock.callCount(), 1);
     assert.strictEqual(m.queryById.mock.callCount(), 0);
-    const [wiqlRequest, teamContext] =
+    const [wiqlRequest, teamContext, timePrecision, top] =
       m.queryByWiql.mock.calls[0]?.arguments ?? [];
     assert.deepStrictEqual(wiqlRequest, { query: savedQuery.wiql });
     assert.strictEqual(
       (teamContext as { project: string }).project,
       'DemoProject',
     );
+    assert.strictEqual(timePrecision, undefined);
+    assert.strictEqual(top, 2);
     assert.strictEqual(result.execution?.source, 'wiql');
     assert.strictEqual(result.execution.top, 2);
     assert.strictEqual(result.execution.count, 2);
@@ -202,8 +204,50 @@ void describe('getSavedQuery unit', () => {
     assert.strictEqual(m.queryByWiql.mock.callCount(), 0);
     assert.strictEqual(m.queryById.mock.callCount(), 1);
     assert.strictEqual(m.queryById.mock.calls[0]?.arguments[0], QUERY_ID);
+    assert.strictEqual(m.queryById.mock.calls[0]?.arguments[3], 1);
     assert.strictEqual(result.execution?.source, 'queryId');
     assert.strictEqual(result.execution.count, 1);
+  });
+
+  void test('omits $top for tree and oneHop saved queries without extra API calls', async () => {
+    for (const queryType of [2, 3, 'tree', 'oneHop'] as const) {
+      const m = setup({
+        ...savedQuery,
+        queryType,
+        wiql: undefined,
+      });
+      m.queryById.mock.mockImplementation(() =>
+        Promise.resolve({
+          queryResultType: 2,
+          workItemRelations: [
+            { target: { id: 10 } },
+            {
+              rel: 'System.LinkTypes.Hierarchy-Forward',
+              source: { id: 10 },
+              target: { id: 10 },
+            },
+            { target: { id: 20 } },
+          ],
+        }),
+      );
+
+      const result = await getSavedQuery(m.connection, {
+        projectId: 'DemoProject',
+        query: QUERY_ID,
+        expand: 'none',
+        execute: true,
+        top: 2,
+      });
+
+      assert.strictEqual(m.getQuery.mock.callCount(), 1);
+      assert.strictEqual(m.queryById.mock.callCount(), 1);
+      assert.strictEqual(m.queryById.mock.calls[0]?.arguments.length, 2);
+      assert.strictEqual(m.queryById.mock.calls[0]?.arguments[3], undefined);
+      assert.deepStrictEqual(
+        result.execution?.items.map((item) => item.id),
+        [10, 20],
+      );
+    }
   });
 
   void test('rejects invalid input with AzureDevOpsValidationError before any network call', async () => {

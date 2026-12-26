@@ -261,4 +261,72 @@ void describe('listWorkItems differential tests vs tree/one-hop & flat-query ora
       { numRuns: 40 },
     );
   });
+
+  void it('queryById against a $top-enforcing server matches the unbounded link-query oracle verbatim', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<'tree' | 'oneHop'>('tree', 'oneHop'),
+        fc.array(fc.integer({ min: 1, max: 30 }), {
+          minLength: 0,
+          maxLength: 15,
+        }),
+        fc.array(
+          fc.record({
+            parentIdx: fc.integer({ min: 0, max: 14 }),
+            childId: fc.integer({ min: 1, max: 30 }),
+          }),
+          { minLength: 0, maxLength: 40 },
+        ),
+        fc.option(fc.integer({ min: 0, max: 20 }), { nil: undefined }),
+        fc.option(fc.integer({ min: 0, max: 20 }), { nil: undefined }),
+        async (queryType, roots, edges, skip, top) => {
+          const graph = buildLinkGraphOracle(queryType, roots, edges);
+          const queryById = mock.fn(
+            (_id: string, _ctx: unknown, _tp?: boolean, reqTop?: number) =>
+              Promise.resolve({
+                queryResultType: 2,
+                workItemRelations:
+                  reqTop !== undefined
+                    ? graph.relations.slice(0, reqTop)
+                    : graph.relations,
+              }),
+          );
+          const getWorkItems = mock.fn((ids: number[]) =>
+            Promise.resolve(
+              ids.map((id) => ({
+                id,
+                fields: { 'System.Id': id, 'System.Title': `WI-${id}` },
+              })),
+            ),
+          );
+          const connection = {
+            getWorkItemTrackingApi: mock.fn(() =>
+              Promise.resolve({ queryById, getWorkItems }),
+            ),
+          } as unknown as WebApi;
+
+          const result = await listWorkItems(connection, {
+            projectId: 'proj',
+            queryId: '00000000-0000-0000-0000-000000000042',
+            skip,
+            top,
+          });
+
+          const start = skip ?? 0;
+          const limit = top ?? 200;
+          const expectedPage = graph.expectedUniqueIds.slice(
+            start,
+            start + limit,
+          );
+          assert.deepStrictEqual(
+            result.map((wi) => wi.id),
+            expectedPage,
+          );
+          // At most 1 initial bounded call + 1 unbounded fallback call
+          assert.ok(queryById.mock.callCount() <= 2);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
 });
