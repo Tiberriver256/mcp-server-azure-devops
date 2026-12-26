@@ -330,4 +330,86 @@ void describe('downloadPipelineArtifact', () => {
       AzureDevOpsResourceNotFoundError,
     );
   });
+
+  void it('offloads PipelineArtifact DEFLATE decompression off the main event loop', async () => {
+    const pipelineArtifact: BuildArtifact = {
+      name: 'logs',
+      source: 'source',
+      resource: {
+        type: 'PipelineArtifact',
+        downloadUrl: 'https://blobs.example.com/logs.zip',
+      },
+    };
+    getArtifacts.mock.mockImplementation(() =>
+      Promise.resolve([pipelineArtifact]),
+    );
+
+    const targetBytes = 5 * 1024 * 1024;
+    const line =
+      '2026-12-25T16:00:00.000Z [INFO] step=compile target=x64 status=ok\n';
+    const payload = line
+      .repeat(Math.ceil(targetBytes / line.length))
+      .slice(0, targetBytes);
+    const zipBuffer = buildTestZip([
+      { name: 'logs/build.log', content: payload, method: 8 },
+    ]);
+    const arrayBuffer = zipBuffer.buffer.slice(
+      zipBuffer.byteOffset,
+      zipBuffer.byteOffset + zipBuffer.byteLength,
+    );
+
+    getPipelinesApi.mock.mockImplementation(() =>
+      Promise.resolve({
+        getArtifact: mock.fn((..._args: unknown[]) =>
+          Promise.resolve({
+            signedContent: { url: 'https://blobs.example.com/logs.zip' },
+          }),
+        ),
+      }),
+    );
+
+    let immediateFiredDuringInflate = false;
+    const httpGet = mock.fn(
+      (_url: string, _options?: Record<string, unknown>) => {
+        // Schedule a check-phase macrotask right as the HTTP download resolves.
+        // If downloadFromPipelineArtifact decompresses synchronously via
+        // zip.readEntryText, it resolves in the same microtask turn before
+        // setImmediate can run.
+        setImmediate(() => {
+          immediateFiredDuringInflate = true;
+        });
+        return Promise.resolve({
+          status: 200,
+          headers: {},
+          data: arrayBuffer,
+        });
+      },
+    );
+
+    const mockCtx = {
+      http: { get: httpGet },
+      getAuthHeader: mock.fn(() => Promise.resolve('Basic c2VjcmV0')),
+      resolveProjectId: (p?: string) => p ?? projectId,
+    } as unknown as ToolContext;
+
+    const result = await downloadPipelineArtifact(
+      connection,
+      {
+        projectId,
+        pipelineId: 77,
+        runId,
+        artifactPath: 'logs/build.log',
+      },
+      mockCtx,
+    );
+
+    assert.strictEqual(result.artifact, 'logs');
+    assert.strictEqual(result.path, 'logs/build.log');
+    assert.strictEqual(result.content.length, targetBytes);
+    assert.strictEqual(
+      immediateFiredDuringInflate,
+      true,
+      'Expected event loop check phase to run while DEFLATE decompression executes off the main thread',
+    );
+  });
 });
