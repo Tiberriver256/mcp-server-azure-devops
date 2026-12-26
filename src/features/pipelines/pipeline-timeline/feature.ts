@@ -4,17 +4,14 @@ import {
   TimelineRecordState,
   TaskResult,
 } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
-import {
-  AzureDevOpsAuthenticationError,
-  AzureDevOpsError,
-  AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors/index.ts';
+import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import {
   BUILD_AREA,
   BUILD_TIMELINE_LOCATION_ID,
   negotiatePipelineApiVersion,
 } from '../api-version.ts';
+import { mapPipelineError } from '../errors.ts';
 import {
   resolvePipelineApiVersion,
   resolvePipelineProjectId,
@@ -92,38 +89,10 @@ export async function getPipelineTimeline(
 
     return timeline;
   } catch (error) {
-    if (error instanceof AzureDevOpsError) {
-      throw error;
-    }
-
-    if (error instanceof Error) {
-      const message = error.message.toLowerCase();
-      if (
-        message.includes('authentication') ||
-        message.includes('unauthorized') ||
-        message.includes('401')
-      ) {
-        throw new AzureDevOpsAuthenticationError(
-          `Failed to authenticate: ${error.message}`,
-        );
-      }
-
-      if (
-        message.includes('not found') ||
-        message.includes('does not exist') ||
-        message.includes('404')
-      ) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Pipeline timeline or project not found: ${error.message}`,
-        );
-      }
-    }
-
-    throw new AzureDevOpsError(
-      `Failed to retrieve pipeline timeline: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+    mapPipelineError(error, {
+      notFoundPrefix: 'Pipeline timeline or project not found',
+      fallbackPrefix: 'Failed to retrieve pipeline timeline',
+    });
   }
 }
 

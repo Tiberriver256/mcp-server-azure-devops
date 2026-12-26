@@ -1,10 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import { TypeInfo } from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
-import {
-  AzureDevOpsAuthenticationError,
-  AzureDevOpsError,
-  AzureDevOpsResourceNotFoundError,
-} from '../../../shared/errors/index.ts';
+import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import {
   PIPELINES_AREA,
@@ -13,6 +9,7 @@ import {
   negotiatePipelineApiVersion,
 } from '../api-version.ts';
 import { fetchRunArtifacts } from '../artifacts.ts';
+import { mapPipelineError } from '../errors.ts';
 import {
   coercePipelineId,
   resolvePipelineApiVersion,
@@ -113,37 +110,9 @@ export async function getPipelineRun(
 
     return artifacts.length > 0 ? { ...run, artifacts } : run;
   } catch (error) {
-    if (error instanceof AzureDevOpsError) {
-      throw error;
-    }
-
-    if (error instanceof Error) {
-      const message = error.message.toLowerCase();
-      if (
-        message.includes('authentication') ||
-        message.includes('unauthorized') ||
-        message.includes('401')
-      ) {
-        throw new AzureDevOpsAuthenticationError(
-          `Failed to authenticate: ${error.message}`,
-        );
-      }
-
-      if (
-        message.includes('not found') ||
-        message.includes('does not exist') ||
-        message.includes('404')
-      ) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Pipeline run or project not found: ${error.message}`,
-        );
-      }
-    }
-
-    throw new AzureDevOpsError(
-      `Failed to get pipeline run: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+    mapPipelineError(error, {
+      notFoundPrefix: 'Pipeline run or project not found',
+      fallbackPrefix: 'Failed to get pipeline run',
+    });
   }
 }
