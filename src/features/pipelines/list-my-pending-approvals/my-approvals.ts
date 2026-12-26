@@ -1,3 +1,8 @@
+import {
+  asNonEmptyString,
+  parseIsoDateString,
+  summarizeIdentity,
+} from '../../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/azure-devops-errors.ts';
 
 export const MY_APPROVAL_STATES = [
@@ -68,57 +73,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function asNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
 function asFiniteInt(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value)
     ? value
     : undefined;
 }
 
-function toIsoDate(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return undefined;
-  }
-  const ms = Date.parse(trimmed);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
-}
-
 function parseAscendingMs(iso?: string): number {
   return iso ? Date.parse(iso) : Number.POSITIVE_INFINITY;
-}
-
-function summarizeIdentity(
-  value: unknown,
-): ApprovalIdentitySummary | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-  const id = asNonEmptyString(value.id);
-  const displayName = asNonEmptyString(value.displayName);
-  const uniqueName = asNonEmptyString(value.uniqueName);
-  if (
-    id === undefined &&
-    displayName === undefined &&
-    uniqueName === undefined
-  ) {
-    return undefined;
-  }
-  return {
-    ...(id !== undefined ? { id } : {}),
-    ...(displayName !== undefined ? { displayName } : {}),
-    ...(uniqueName !== undefined ? { uniqueName } : {}),
-  };
 }
 
 function summarizePipeline(
@@ -169,8 +131,8 @@ function normalizeSteps(
     const actualApprover = summarizeIdentity(item.actualApprover);
     const status = asNonEmptyString(item.status);
     const comment = asNonEmptyString(item.comment);
-    const initiatedOn = toIsoDate(item.initiatedOn);
-    const lastModifiedOn = toIsoDate(item.lastModifiedOn);
+    const initiatedOn = parseIsoDateString(item.initiatedOn);
+    const lastModifiedOn = parseIsoDateString(item.lastModifiedOn);
     const order = asFiniteInt(item.order);
 
     if (
@@ -301,8 +263,8 @@ export function normalizeMyApprovals(
       continue;
     }
 
-    const createdOn = toIsoDate(entry.createdOn);
-    const lastModifiedOn = toIsoDate(entry.lastModifiedOn);
+    const createdOn = parseIsoDateString(entry.createdOn);
+    const lastModifiedOn = parseIsoDateString(entry.lastModifiedOn);
     const minRequiredApprovers = asFiniteInt(entry.minRequiredApprovers);
     const executionOrder = asNonEmptyString(entry.executionOrder);
     const instructions = asNonEmptyString(entry.instructions);

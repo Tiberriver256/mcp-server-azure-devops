@@ -1,3 +1,4 @@
+import { asNonEmptyString } from '../domain/ado-normalization.ts';
 import { redactSecrets } from '../errors/azure-devops-errors.ts';
 import { extractOrganizationFromUrl } from '../events/event-uri.ts';
 import {
@@ -32,14 +33,6 @@ export interface DeriveToolResourceLinksInput {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function asNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 function asPositiveSafeInt(value: unknown): number | undefined {
