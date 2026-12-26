@@ -246,8 +246,9 @@ async function handleWorkItems(
 
     // For each work item to add, create a link (runs before removals for overlapping IDs)
     if (workItemTrackingApi && workItemIdsToAdd.length > 0) {
+      const uniqueAddIds = [...new Set(workItemIdsToAdd)];
       await mapWithConcurrency(
-        workItemIdsToAdd,
+        uniqueAddIds,
         MAX_CONCURRENCY,
         async (workItemId) => {
           // Add the relationship between the work item and pull request

@@ -476,6 +476,9 @@ void describe('WikiClient & Wiki feature operations', () => {
       (t) => t.name === 'list_wiki_pages',
     );
     assert.notStrictEqual(listTool, undefined);
+    assert.match(listTool!.description, /paginated/i);
+    assert.match(listTool!.description, /hasMore/);
+    assert.match(listTool!.description, /continuationToken/);
 
     let calls = 0;
     const ctx = createFakeContext(async (req) => {

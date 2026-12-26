@@ -987,6 +987,47 @@ void describe('updatePullRequest', () => {
     assert.deepStrictEqual(result.labels, []);
   });
 
+  void it('should deduplicate duplicate addWorkItemIds before issuing concurrent PATCH calls', async () => {
+    const artifactId = 'vstfs:///Git/PullRequestId/project-1/repo1/123';
+    mockGetPullRequestById.mock.mockImplementationOnce(
+      () =>
+        Promise.resolve({
+          repository: { id: 'repo1' },
+          pullRequestId: 123,
+          artifactId,
+        }),
+      0,
+    );
+    mockUpdatePullRequest.mock.mockImplementationOnce(
+      () => Promise.resolve({ pullRequestId: 123, artifactId }),
+      0,
+    );
+
+    const patchedIds: number[] = [];
+    mockUpdateWorkItem.mock.mockImplementation(
+      (_hdr: unknown, _doc: unknown, id: unknown) => {
+        patchedIds.push(Number(id));
+        return Promise.resolve();
+      },
+    );
+
+    await updatePullRequest(
+      {
+        projectId: 'project-1',
+        repositoryId: 'repo1',
+        pullRequestId: 123,
+        addWorkItemIds: [101, 102, 101, 103, 102],
+      },
+      mockConnection,
+    );
+
+    assert.strictEqual(mockUpdateWorkItem.mock.callCount(), 3);
+    assert.deepStrictEqual(
+      [...patchedIds].sort((a, b) => a - b),
+      [101, 102, 103],
+    );
+  });
+
   void it('should reduce wall-clock latency and upstream call count in a mock-latency benchmark', async () => {
     const LATENCY_MS = 50;
     const artifactId = 'vstfs:///Git/PullRequestId/project-1/repo1/123';

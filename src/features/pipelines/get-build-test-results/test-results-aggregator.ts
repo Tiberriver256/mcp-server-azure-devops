@@ -413,10 +413,15 @@ export function canSkipTestRun(
     FAILURE_OUTCOME_ENUMS.has(outcome),
   );
   if (isFailureOnlyFilter) {
-    const explicitFailed = (run as TestRun & { failedTests?: unknown })
-      .failedTests;
-    if (explicitFailed !== undefined) {
-      return isValidNonNegativeCount(explicitFailed) && explicitFailed === 0;
+    if (
+      requestedOutcomes.size === 1 &&
+      requestedOutcomes.has(TEST_OUTCOME.Failed)
+    ) {
+      const explicitFailed = (run as TestRun & { failedTests?: unknown })
+        .failedTests;
+      if (explicitFailed !== undefined) {
+        return isValidNonNegativeCount(explicitFailed) && explicitFailed === 0;
+      }
     }
 
     if (isValidNonNegativeCount(run.totalTests)) {

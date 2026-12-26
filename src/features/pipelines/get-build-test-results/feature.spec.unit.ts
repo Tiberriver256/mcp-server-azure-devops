@@ -419,10 +419,11 @@ void describe('getBuildTestResults unit', () => {
     const response = await getBuildTestResults(mockConnection, {
       projectId: 'DemoProject',
       runId: 500,
+      outcomes: ['Failed'],
       skip: 1,
     });
 
-    // Only the 2 runs with potential failures should be fetched (not all 6)
+    // Only the 2 runs with potential Failed outcomes should be fetched (not all 6)
     assert.strictEqual(mockGetTestResults.mock.callCount(), 2);
     assert.deepStrictEqual(
       mockGetTestResults.mock.calls.map((c) => c.arguments[1]),
@@ -442,6 +443,24 @@ void describe('getBuildTestResults unit', () => {
     assert.deepStrictEqual(
       response.results.map((r) => r.runId),
       [902, 905],
+    );
+
+    // With default failure outcomes (Failed, Aborted, Timeout, Error), run 904
+    // has 1 unaccounted test (incompleteTests=1) and must not be skipped despite failedTests=0
+    mockGetTestResults.mock.resetCalls();
+    const defaultOutcomeResponse = await getBuildTestResults(mockConnection, {
+      projectId: 'DemoProject',
+      runId: 500,
+      skip: 1,
+    });
+    assert.strictEqual(mockGetTestResults.mock.callCount(), 3);
+    assert.deepStrictEqual(
+      mockGetTestResults.mock.calls.map((c) => c.arguments[1]),
+      [902, 904, 905],
+    );
+    assert.deepStrictEqual(
+      defaultOutcomeResponse.results.map((r) => r.runId),
+      [902, 904, 905],
     );
     assert.strictEqual(response.truncated, false);
   });
@@ -757,6 +776,52 @@ void describe('getBuildTestResults unit', () => {
         undefined,
       ),
       false,
+    );
+
+    // Explicit failedTests === 0 skips only when requesting Failed exclusively;
+    // broader failure filters (Aborted, Timeout, Error) must not skip if unaccounted tests exist.
+    const failedOnly = resolveTestOutcomes(['Failed']);
+    const abortedOnly = resolveTestOutcomes(['Aborted']);
+    const failedAndTimeout = resolveTestOutcomes(['Failed', 'Timeout']);
+    const runWithUnaccountedOutcome = Object.assign(
+      makeRun({
+        id: 9,
+        name: 'Zero Failed But Aborted Test Possible',
+        totalTests: 5,
+        passedTests: 4,
+      }),
+      { failedTests: 0 },
+    );
+    assert.strictEqual(
+      canSkipTestRun(runWithUnaccountedOutcome, failedOnly),
+      true,
+    );
+    assert.strictEqual(
+      canSkipTestRun(runWithUnaccountedOutcome, failureOutcomes),
+      false,
+    );
+    assert.strictEqual(
+      canSkipTestRun(runWithUnaccountedOutcome, abortedOnly),
+      false,
+    );
+    assert.strictEqual(
+      canSkipTestRun(runWithUnaccountedOutcome, failedAndTimeout),
+      false,
+    );
+    assert.strictEqual(
+      canSkipTestRun(
+        Object.assign(
+          makeRun({
+            id: 10,
+            name: 'All Passed With Explicit Zero Failed',
+            totalTests: 5,
+            passedTests: 5,
+          }),
+          { failedTests: 0 },
+        ),
+        failureOutcomes,
+      ),
+      true,
     );
   });
 

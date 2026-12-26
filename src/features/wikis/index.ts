@@ -112,7 +112,8 @@ export const wikisFeature: FeatureModule = {
     }),
     defineTool({
       name: 'list_wiki_pages',
-      description: 'List pages within an Azure DevOps wiki',
+      description:
+        'List pages within an Azure DevOps wiki as paginated slices returning items, count, hasMore, and continuationToken',
       schema: ListWikiPagesSchema,
       outputSchema: ListWikiPagesOutputSchema,
       readOnly: true,
