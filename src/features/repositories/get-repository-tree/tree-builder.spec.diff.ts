@@ -12,7 +12,7 @@ function oracleNormalizeScopePath(raw?: string): string {
   if (!raw) {
     return '/';
   }
-  const trimmed = raw.trim();
+  const trimmed = raw.trim().replace(/[\s/\\]+$/, '');
   const segments = trimmed.split(/[\\/]+/).filter((part) => part.length > 0);
   if (segments.length === 0) {
     return '/';

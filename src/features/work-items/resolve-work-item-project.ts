@@ -2,20 +2,8 @@ import type { IWorkItemTrackingApi } from 'azure-devops-node-api/WorkItemTrackin
 import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
+  isNotFoundError,
 } from '../../shared/errors/index.ts';
-
-export function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-
-  const errorObj = error as {
-    statusCode?: number;
-    response?: { status?: number };
-  };
-
-  return errorObj.statusCode === 404 || errorObj.response?.status === 404;
-}
 
 /**
  * Resolve the project that owns a work item. Returns `projectId` when the

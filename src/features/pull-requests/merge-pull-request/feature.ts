@@ -17,6 +17,7 @@ import {
   AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
+  extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
 import type { MergePullRequestOptions, PullRequest } from '../types.ts';
 
@@ -36,25 +37,6 @@ function formatMergeStatus(status?: PullRequestAsyncStatus): string {
     return 'unknown';
   }
   return MERGE_STATUS_LABELS[status] ?? String(status);
-}
-
-function extractStatusCode(error: unknown): number | undefined {
-  if (!error || typeof error !== 'object') {
-    return undefined;
-  }
-
-  const err = error as {
-    statusCode?: unknown;
-    response?: { status?: unknown };
-  };
-
-  if (typeof err.statusCode === 'number') {
-    return err.statusCode;
-  }
-  if (typeof err.response?.status === 'number') {
-    return err.response.status;
-  }
-  return undefined;
 }
 
 function buildCompletionOptions(
@@ -259,7 +241,7 @@ export async function mergePullRequest(
       throw error;
     }
 
-    const statusCode = extractStatusCode(error);
+    const statusCode = extractErrorStatusCode(error);
     const message = error instanceof Error ? error.message : String(error);
 
     switch (statusCode) {

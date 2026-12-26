@@ -5,7 +5,6 @@ import { AzureDevOpsValidationError } from '../../shared/errors/index.ts';
 import {
   buildSingleOpBatchPayload,
   escapeODataStringLiteral,
-  findDateTimeWithoutTimezone,
   parseSingleOpBatchResponse,
   stripODataSingleQuotes,
   validateAnalyticsQuery,
@@ -114,7 +113,7 @@ void describe('OData Analytics guardrails properties', () => {
     );
   });
 
-  void it('findDateTimeWithoutTimezone always detects timezone-less ISO timestamps and always accepts Z or ±HH:MM', () => {
+  void it('validateAnalyticsQuery always rejects timezone-less ISO timestamps and always accepts Z or ±HH:MM', () => {
     const tzOffsetArb = fc.oneof(
       fc.constant('Z'),
       fc.constant('z'),
@@ -133,14 +132,25 @@ void describe('OData Analytics guardrails properties', () => {
     fc.assert(
       fc.property(SAFE_DATETIME_PARTS_ARB, tzOffsetArb, (parts, tz) => {
         const bare = formatBareIso(parts);
-        assert.equal(
-          findDateTimeWithoutTimezone(`ChangedDate ge ${bare}`),
-          bare,
+        assert.throws(
+          () =>
+            validateAnalyticsQuery({
+              entitySet: 'WorkItems',
+              select: ['WorkItemId'],
+              filter: `ChangedDate ge ${bare}`,
+            }),
+          (err: unknown) =>
+            err instanceof AzureDevOpsValidationError &&
+            /VS403494/i.test(err.message) &&
+            err.message.includes(bare),
         );
-        assert.equal(
-          findDateTimeWithoutTimezone(`ChangedDate ge ${bare}${tz}`),
-          undefined,
-        );
+        const withTz = `ChangedDate ge ${bare}${tz}`;
+        const validated = validateAnalyticsQuery({
+          entitySet: 'WorkItems',
+          select: ['WorkItemId'],
+          filter: withTz,
+        });
+        assert.equal(validated.filter, withTz);
       }),
       { numRuns: 150 },
     );

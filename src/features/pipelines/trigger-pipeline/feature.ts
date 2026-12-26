@@ -1,14 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
-import {
-  AzureDevOpsError,
-  AzureDevOpsAuthenticationError,
-  AzureDevOpsResourceNotFoundError,
-  AzureDevOpsValidationError,
-} from '../../../shared/errors/index.ts';
-import {
-  PIPELINES_UNSUPPORTED_ERROR_MESSAGE,
-  isUnsupportedPipelinesLocationError,
-} from '../api-version.ts';
+import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
+import { mapPipelineError } from '../errors.ts';
 import { normalizeBranch, resolvePipelineProjectId } from '../helpers.ts';
 import type { Run, TriggerPipelineOptions } from '../types.ts';
 
@@ -73,41 +65,11 @@ export async function triggerPipeline(
 
     return result;
   } catch (error) {
-    // Handle specific error types
-    if (error instanceof AzureDevOpsError) {
-      throw error;
-    }
-
-    if (isUnsupportedPipelinesLocationError(error)) {
-      throw new AzureDevOpsValidationError(PIPELINES_UNSUPPORTED_ERROR_MESSAGE);
-    }
-
-    // Check for specific error types and convert to appropriate Azure DevOps errors
-    if (error instanceof Error) {
-      if (
-        error.message.includes('Authentication') ||
-        error.message.includes('Unauthorized') ||
-        error.message.includes('401')
-      ) {
-        throw new AzureDevOpsAuthenticationError(
-          `Failed to authenticate: ${error.message}`,
-        );
-      }
-
-      if (
-        error.message.includes('not found') ||
-        error.message.includes('does not exist') ||
-        error.message.includes('404')
-      ) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Pipeline or project not found: ${error.message}`,
-        );
-      }
-    }
-
-    // Otherwise, wrap it in a generic error
-    throw new AzureDevOpsError(
-      `Failed to trigger pipeline: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    mapPipelineError(error, {
+      checkUnsupportedLocation: true,
+      caseSensitiveMatching: true,
+      notFoundPrefix: 'Pipeline or project not found',
+      fallbackPrefix: 'Failed to trigger pipeline',
+    });
   }
 }

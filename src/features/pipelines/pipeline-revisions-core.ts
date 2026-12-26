@@ -1,4 +1,8 @@
 import type { BuildDefinitionRevision } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
+import {
+  normalizeIdentityRef,
+  toIsoDateStringPreservingRaw,
+} from '../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 
 export const DEFAULT_PIPELINE_REVISIONS_TOP = 50;
@@ -72,23 +76,6 @@ export function validatePipelineRevisionsInput(input: {
   };
 }
 
-function isDate(value: unknown): value is Date {
-  return Object.prototype.toString.call(value) === '[object Date]';
-}
-
-function toIsoDateString(
-  value: Date | string | null | undefined,
-): string | undefined {
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : undefined;
-  }
-  if (isDate(value)) {
-    return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
-  }
-  return undefined;
-}
-
 function normalizeChangeType(changeType: unknown): string | undefined {
   if (typeof changeType === 'number') {
     return AUDIT_ACTION_LABEL_BY_CODE[changeType];
@@ -98,22 +85,6 @@ function normalizeChangeType(changeType: unknown): string | undefined {
     return trimmed.length > 0 ? trimmed.toLowerCase() : undefined;
   }
   return undefined;
-}
-
-function normalizeChangedBy(
-  changedBy:
-    | { id?: string; displayName?: string; uniqueName?: string }
-    | undefined,
-): PipelineRevisionChangedBySummary | undefined {
-  if (!changedBy) {
-    return undefined;
-  }
-  const summary: PipelineRevisionChangedBySummary = {
-    ...(changedBy.id ? { id: changedBy.id } : {}),
-    ...(changedBy.displayName ? { displayName: changedBy.displayName } : {}),
-    ...(changedBy.uniqueName ? { uniqueName: changedBy.uniqueName } : {}),
-  };
-  return Object.keys(summary).length > 0 ? summary : undefined;
 }
 
 /**
@@ -139,8 +110,8 @@ export function normalizePipelineRevisions(
     ) {
       continue;
     }
-    const changedDate = toIsoDateString(rev.changedDate);
-    const changedBy = normalizeChangedBy(rev.changedBy);
+    const changedDate = toIsoDateStringPreservingRaw(rev.changedDate);
+    const changedBy = normalizeIdentityRef(rev.changedBy);
     const changeType = normalizeChangeType(rev.changeType);
     normalized.push({
       revision: rev.revision,

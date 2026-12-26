@@ -7,9 +7,8 @@ import {
 } from '../../shared/events/index.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
 import { createEventsFeature, eventsFeature } from './index.ts';
-import type { ToolContextWithEvents } from './index.ts';
 
-function makeDummyCtx(eventEngine?: EventEngine): ToolContextWithEvents {
+function makeDummyCtx(eventEngine?: EventEngine): ToolContext {
   return {
     config: {
       organizationUrl: 'https://dev.azure.com/demo',

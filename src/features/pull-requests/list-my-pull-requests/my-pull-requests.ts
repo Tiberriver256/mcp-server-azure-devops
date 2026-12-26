@@ -2,6 +2,12 @@ import type {
   GitPullRequest,
   IdentityRefWithVote,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import {
+  asNonEmptyString,
+  parseIsoDate,
+  summarizeIdentity,
+  validateOffsetPagination,
+} from '../../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/azure-devops-errors.ts';
 
 export const MY_PR_ROLES = ['all', 'author', 'reviewer'] as const;
@@ -102,43 +108,6 @@ export interface ListMyPullRequestsResult {
   readonly pullRequests: MyPullRequestSummary[];
 }
 
-function asNonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function isDateLike(
-  value: unknown,
-): value is { getTime: () => number; toISOString: () => string } {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'getTime' in value &&
-    typeof value.getTime === 'function' &&
-    'toISOString' in value &&
-    typeof value.toISOString === 'function'
-  );
-}
-
-function toIsoDate(value: Date | string | undefined): string | undefined {
-  if (isDateLike(value)) {
-    const ms = value.getTime();
-    return Number.isFinite(ms) ? value.toISOString() : undefined;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.length === 0) {
-      return undefined;
-    }
-    const ms = Date.parse(trimmed);
-    return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
-  }
-  return undefined;
-}
-
 function parseSortableMs(iso?: string): number {
   return iso ? Date.parse(iso) : Number.NEGATIVE_INFINITY;
 }
@@ -150,24 +119,10 @@ export function validateMyPullRequestsPagination(
   top?: number,
   skip?: number,
 ): { readonly top: number; readonly skip: number } {
-  const resolvedTop = top ?? DEFAULT_MY_PR_TOP;
-  const resolvedSkip = skip ?? 0;
-
-  if (
-    !Number.isInteger(resolvedTop) ||
-    resolvedTop < 1 ||
-    resolvedTop > MAX_MY_PR_TOP
-  ) {
-    throw new AzureDevOpsValidationError(
-      `Invalid top value '${resolvedTop}'. Must be an integer between 1 and ${MAX_MY_PR_TOP}.`,
-    );
-  }
-  if (!Number.isInteger(resolvedSkip) || resolvedSkip < 0) {
-    throw new AzureDevOpsValidationError(
-      `Invalid skip value '${resolvedSkip}'. Must be a non-negative integer.`,
-    );
-  }
-  return { top: resolvedTop, skip: resolvedSkip };
+  return validateOffsetPagination(top, skip, {
+    defaultTop: DEFAULT_MY_PR_TOP,
+    maxTop: MAX_MY_PR_TOP,
+  });
 }
 
 /**
@@ -229,31 +184,6 @@ function findMatchingReviewer(
   return undefined;
 }
 
-function summarizeIdentity(
-  identity:
-    | { id?: string; displayName?: string; uniqueName?: string }
-    | undefined,
-): MyPullRequestIdentitySummary | undefined {
-  if (!identity) {
-    return undefined;
-  }
-  const id = asNonEmptyString(identity.id);
-  const displayName = asNonEmptyString(identity.displayName);
-  const uniqueName = asNonEmptyString(identity.uniqueName);
-  if (
-    id === undefined &&
-    displayName === undefined &&
-    uniqueName === undefined
-  ) {
-    return undefined;
-  }
-  return {
-    ...(id !== undefined ? { id } : {}),
-    ...(displayName !== undefined ? { displayName } : {}),
-    ...(uniqueName !== undefined ? { uniqueName } : {}),
-  };
-}
-
 function normalizePullRequestItem(
   pullRequestId: number,
   pr: GitPullRequest,
@@ -282,8 +212,8 @@ function normalizePullRequestItem(
   const sourceRefName = asNonEmptyString(pr.sourceRefName);
   const targetRefName = asNonEmptyString(pr.targetRefName);
   const createdBy = summarizeIdentity(pr.createdBy);
-  const creationDate = toIsoDate(pr.creationDate);
-  const closedDate = toIsoDate(pr.closedDate);
+  const creationDate = parseIsoDate(pr.creationDate);
+  const closedDate = parseIsoDate(pr.closedDate);
   const mergeStatus = formatMergeStatus(pr.mergeStatus);
   const url = asNonEmptyString(pr.url);
 

@@ -298,9 +298,21 @@ export function buildProjectWorkItemFieldCatalog(
       ? params.maxFields
       : DEFAULT_MAX_DYNAMIC_FIELDS;
 
-  const activeTypes = params.workItemTypes.filter(
-    (wit) => wit.isDisabled !== true,
-  );
+  const activeTypes = params.workItemTypes
+    .filter((wit) => wit.isDisabled !== true)
+    .sort((a, b) => {
+      const aName = (a.name ?? '').trim();
+      const bName = (b.name ?? '').trim();
+      const aLower = aName.toLowerCase();
+      const bLower = bName.toLowerCase();
+      if (aLower !== bLower) {
+        return aLower < bLower ? -1 : 1;
+      }
+      if (aName !== bName) {
+        return aName < bName ? -1 : 1;
+      }
+      return 0;
+    });
   if (activeTypes.length === 0) {
     return {
       projectId,

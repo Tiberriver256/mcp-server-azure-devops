@@ -4,6 +4,7 @@ import {
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
 import type { ListTeamsOptions, WebApiTeam } from '../types.ts';
 
@@ -12,19 +13,6 @@ export const PROJECT_TEAMS_LOCATION_ID = 'd30a3dd1-f8ba-442a-b86a-bd0c0c383e59';
 const ALL_TEAMS_LOCATION_ID = '7a4d9ee9-3433-4347-b47a-7a80f1cf307e';
 const DEFAULT_TOP = 100;
 const MAX_TOP = 1000;
-
-function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-
-  const errorObj = error as {
-    statusCode?: number;
-    response?: { status?: number };
-  };
-
-  return errorObj.statusCode === 404 || errorObj.response?.status === 404;
-}
 
 /**
  * Determine whether `$expandIdentity` should be sent on the wire.

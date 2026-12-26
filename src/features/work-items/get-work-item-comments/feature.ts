@@ -6,6 +6,7 @@ import {
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
+  isNotFoundError,
 } from '../../../shared/errors/index.ts';
 import type { GetWorkItemCommentsOptions, CommentList } from '../types.ts';
 
@@ -26,19 +27,6 @@ const orderMap: Record<string, CommentSortOrder> = {
   asc: CommentSortOrder.Asc,
   desc: CommentSortOrder.Desc,
 };
-
-function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-
-  const errorObj = error as {
-    statusCode?: number;
-    response?: { status?: number };
-  };
-
-  return errorObj.statusCode === 404 || errorObj.response?.status === 404;
-}
 
 /**
  * Get comments for a work item

@@ -4,7 +4,6 @@ import { getConfig } from '../../index.ts';
 import type { ToolLike, ToolsetName } from './tool-filter.ts';
 import {
   expandToolsetNames,
-  normalizeToolsetName,
   parseBooleanOption,
   parseCliToolFilterArgs,
   parseCsvList,
@@ -215,39 +214,23 @@ void describe('tool-filter', () => {
     });
   });
 
-  void describe('normalizeToolsetName', () => {
-    void it('normalizes canonical names, underscores, and common aliases', () => {
-      assert.strictEqual(normalizeToolsetName('ALL'), 'all');
-      assert.strictEqual(normalizeToolsetName('work_items'), 'work-items');
-      assert.strictEqual(normalizeToolsetName('workitems'), 'work-items');
-      assert.strictEqual(
-        normalizeToolsetName('pull_requests'),
+  void describe('expandToolsetNames', () => {
+    void it('expands canonical names, underscores, and common toolset aliases', () => {
+      assert.strictEqual(expandToolsetNames('ALL'), 'all');
+      assert.deepStrictEqual(expandToolsetNames('work_items'), ['work-items']);
+      assert.deepStrictEqual(expandToolsetNames('workitems'), ['work-items']);
+      assert.deepStrictEqual(expandToolsetNames('pull_requests'), [
         'pull-requests',
-      );
-      assert.strictEqual(normalizeToolsetName('prs'), 'pull-requests');
-      assert.strictEqual(normalizeToolsetName('repos'), 'repositories');
-      assert.strictEqual(normalizeToolsetName('test_plans'), 'test-plans');
-      assert.strictEqual(normalizeToolsetName('testplans'), 'test-plans');
+      ]);
+      assert.deepStrictEqual(expandToolsetNames('prs'), ['pull-requests']);
+      assert.deepStrictEqual(expandToolsetNames('repos'), ['repositories']);
+      assert.deepStrictEqual(expandToolsetNames('test_plans'), ['test-plans']);
+      assert.deepStrictEqual(expandToolsetNames('testplans'), ['test-plans']);
       for (const name of TOOLSET_NAMES) {
-        assert.strictEqual(normalizeToolsetName(name), name);
+        assert.deepStrictEqual(expandToolsetNames(name), [name]);
       }
     });
 
-    void it('throws AzureDevOpsValidationError mentioning valid presets for unknown toolsets', () => {
-      assert.throws(
-        () => normalizeToolsetName('nonexistent'),
-        (err: unknown) => {
-          assert.ok(err instanceof AzureDevOpsValidationError);
-          for (const preset of TOOLSET_PRESET_NAMES) {
-            assert.ok(err.message.includes(preset));
-          }
-          return true;
-        },
-      );
-    });
-  });
-
-  void describe('expandToolsetNames', () => {
     void it('expands all 4 curated workflow presets and underscore aliases', () => {
       assert.deepStrictEqual(
         expandToolsetNames('pr-review'),
