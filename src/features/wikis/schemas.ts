@@ -77,7 +77,7 @@ export const CreateWikiSchema = z
       ),
   })
   .refine((data) => data.type !== WikiType.CodeWiki || !!data.repositoryId, {
-    message: 'repositoryId is required when type is codeWiki',
+    error: 'repositoryId is required when type is codeWiki',
     path: ['repositoryId'],
   });
 

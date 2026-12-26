@@ -200,7 +200,7 @@ export const CreateCommitSchema = z.object({
             return hasPatch || hasSearchReplace;
           },
           {
-            message:
+            error:
               'Either "patch" or both "search" and "replace" must be provided',
           },
         ),
@@ -302,7 +302,7 @@ export const ListBranchesSchema = z
       data.filter.trim().length > 0
     ) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message:
           'Cannot combine filter with includeMyBranches: true (mutually exclusive in Azure DevOps Git Refs API)',
         path: ['filter'],
@@ -310,7 +310,7 @@ export const ListBranchesSchema = z
     }
     if (data.latestStatusesOnly === true && data.includeStatuses !== true) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'latestStatusesOnly requires includeStatuses to be true',
         path: ['latestStatusesOnly'],
       });
