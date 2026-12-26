@@ -59,4 +59,34 @@ void describe('hydrateWorkItems', () => {
     await hydrateWorkItems(connection, [9], 'Demo', []);
     assert.strictEqual(getWorkItems.mock.calls[0]?.arguments[1], undefined);
   });
+
+  void it('hydrates multiple 200-item batches concurrently while preserving batch order', async () => {
+    const ids = Array.from({ length: 600 }, (_, i) => i + 1);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const getWorkItems = mock.fn(async (batchIds: number[]) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const delayMs = batchIds[0] === 1 ? 35 : batchIds[0] === 201 ? 15 : 5;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, delayMs);
+      });
+      inFlight -= 1;
+      return batchIds.map((id) => ({ id }));
+    });
+    const connection = {
+      getWorkItemTrackingApi: mock.fn(() => Promise.resolve({ getWorkItems })),
+    } as unknown as WebApi;
+
+    const result = await hydrateWorkItems(connection, ids, 'Demo');
+
+    assert.ok(
+      maxInFlight > 1,
+      `Expected concurrent batch fetches, got maxInFlight=${maxInFlight}`,
+    );
+    assert.strictEqual(result.length, 600);
+    assert.strictEqual(result[0].id, 1);
+    assert.strictEqual(result[200].id, 201);
+    assert.strictEqual(result[599].id, 600);
+  });
 });

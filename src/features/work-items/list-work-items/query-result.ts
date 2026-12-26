@@ -15,6 +15,52 @@ export const DEFAULT_WORK_ITEM_FIELDS: readonly string[] = [
  */
 export const MAX_WORK_ITEM_BATCH_SIZE = 200;
 
+/**
+ * Azure DevOps WIQL `$top` caps flat query results at 20,000 work item references.
+ */
+export const MAX_WIQL_TOP = 20000;
+
+const LINK_WIQL_QUERY_RE = /\bFROM\s+\[?WorkItemLinks\]?\b/i;
+
+/**
+ * Returns true when a WIQL query selects from `WorkItemLinks` (tree or one-hop
+ * link query). Link queries must not be truncated with a flat `$top` limit
+ * before `getQueryWorkItemRefs` deduplicates target IDs.
+ */
+export function isLinkWiqlQuery(query: string): boolean {
+  return LINK_WIQL_QUERY_RE.test(query);
+}
+
+/**
+ * Computes the server-side `$top` limit to pass to `witApi.queryByWiql` for a
+ * flat WIQL query, requesting at most `skip + top` references.
+ * Returns `undefined` when the query is a link query, when `skip`/`top` are
+ * invalid for server-side capping, or when `skip + top` exceeds `MAX_WIQL_TOP`.
+ */
+export function computeWiqlTop(
+  query: string,
+  options: { readonly skip?: number; readonly top?: number } = {},
+): number | undefined {
+  if (isLinkWiqlQuery(query)) {
+    return undefined;
+  }
+  const skip = options.skip ?? 0;
+  const top = options.top ?? MAX_WORK_ITEM_BATCH_SIZE;
+  if (
+    !Number.isInteger(skip) ||
+    skip < 0 ||
+    !Number.isInteger(top) ||
+    top <= 0
+  ) {
+    return undefined;
+  }
+  const limit = skip + top;
+  if (limit > MAX_WIQL_TOP) {
+    return undefined;
+  }
+  return limit;
+}
+
 export function escapeWiqlString(value: string): string {
   return value.replace(/'/g, "''");
 }

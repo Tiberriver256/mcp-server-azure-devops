@@ -138,4 +138,49 @@ void describe('listMyWorkItems handler unit tests', () => {
     } as unknown as WebApi;
     await assert.rejects(() => listMyWorkItems(genericConn), AzureDevOpsError);
   });
+
+  void it('keeps queryByWiql uncapped for exact totalCount and hasMore across the full match set', async () => {
+    const allRefs = Array.from({ length: 500 }, (_, i) => ({ id: i + 1 }));
+    const queryByWiql = mock.fn((..._args: unknown[]) =>
+      Promise.resolve({ workItems: allRefs }),
+    );
+    const progressSteps: number[] = [];
+
+    const getWorkItems = mock.fn(async (ids: number[]) => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 5);
+      });
+      return ids.map((id) => ({
+        id,
+        fields: {
+          'System.Title': `Item ${id}`,
+          'System.State': 'Active',
+          'System.ChangedDate': '2026-12-12T00:00:00Z',
+        },
+      }));
+    });
+
+    const connection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({ queryByWiql, getWorkItems }),
+      ),
+    } as unknown as WebApi;
+
+    const result = await listMyWorkItems(
+      connection,
+      { projectId: 'Demo', mode: 'assigned', top: 200, skip: 50 },
+      {
+        reportProgress: async (progress) => {
+          progressSteps.push(progress);
+        },
+      },
+    );
+
+    assert.strictEqual(queryByWiql.mock.calls[0]?.arguments.length, 2);
+    assert.strictEqual(queryByWiql.mock.calls[0]?.arguments[3], undefined);
+    assert.strictEqual(result.totalCount, 500);
+    assert.strictEqual(result.count, 200);
+    assert.strictEqual(result.hasMore, true);
+    assert.deepStrictEqual(progressSteps, [1]);
+  });
 });

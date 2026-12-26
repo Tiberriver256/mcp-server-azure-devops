@@ -1,11 +1,12 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { WorkItem } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import { hydrateWorkItemBatches } from '../work-items/hydrate-work-items.ts';
 
 export const MAX_WORK_ITEM_HYDRATION_BATCH_SIZE = 200;
 
 /**
- * Fetch full work items for the given IDs in batches of up to 200, skipping
- * IDs the service did not return.
+ * Fetch full work items for the given IDs in batches of up to 200 using
+ * bounded concurrency, skipping IDs the service did not return.
  */
 export async function hydrateWorkItems(
   connection: WebApi,
@@ -13,37 +14,16 @@ export async function hydrateWorkItems(
   projectId: string,
   fields?: readonly string[],
 ): Promise<WorkItem[]> {
-  const hydrated: WorkItem[] = [];
   if (workItemIds.length === 0) {
-    return hydrated;
+    return [];
   }
   const witApi = await connection.getWorkItemTrackingApi();
-  const requestedFields = fields && fields.length > 0 ? [...fields] : undefined;
-
-  for (
-    let offset = 0;
-    offset < workItemIds.length;
-    offset += MAX_WORK_ITEM_HYDRATION_BATCH_SIZE
-  ) {
-    const batchIds = workItemIds.slice(
-      offset,
-      offset + MAX_WORK_ITEM_HYDRATION_BATCH_SIZE,
-    );
-    const batchItems = await witApi.getWorkItems(
-      batchIds,
-      requestedFields,
-      undefined,
-      undefined,
-      undefined,
-      projectId,
-    );
-    if (Array.isArray(batchItems)) {
-      for (const item of batchItems) {
-        if (item !== undefined) {
-          hydrated.push(item);
-        }
-      }
-    }
-  }
-  return hydrated;
+  return hydrateWorkItemBatches({
+    witApi,
+    mode: 'getWorkItems',
+    workItemIds,
+    fields,
+    projectId,
+    batchSize: MAX_WORK_ITEM_HYDRATION_BATCH_SIZE,
+  });
 }

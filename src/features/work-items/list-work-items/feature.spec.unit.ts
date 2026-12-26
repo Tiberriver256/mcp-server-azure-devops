@@ -215,4 +215,110 @@ void describe('listWorkItems unit', () => {
       AzureDevOpsError,
     );
   });
+
+  void test('passes server-side top = skip + top to queryByWiql for flat queries and omits it for link queries or oversized limits', async () => {
+    const queryByWiql = mock.fn((..._args: unknown[]) =>
+      Promise.resolve({ workItems: [] }),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql,
+          getWorkItems: mock.fn(() => Promise.resolve([])),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    // Default flat WIQL with skip + top -> passes 75
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      skip: 25,
+      top: 50,
+    });
+    assert.strictEqual(queryByWiql.mock.calls[0]?.arguments[3], 75);
+
+    // Default flat WIQL with omitted top -> defaults to 200
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+    });
+    assert.strictEqual(queryByWiql.mock.calls[1]?.arguments[3], 200);
+
+    // Custom flat WIQL with top: 600 -> passes 600
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      wiql: 'SELECT [System.Id] FROM WorkItems ORDER BY [System.Id]',
+      top: 600,
+    });
+    assert.strictEqual(queryByWiql.mock.calls[2]?.arguments[3], 600);
+
+    // Link query (FROM WorkItemLinks) -> omits server-side top
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      wiql: 'SELECT [System.Id] FROM WorkItemLinks MODE (MustContain)',
+      skip: 10,
+      top: 50,
+    });
+    assert.strictEqual(queryByWiql.mock.calls[3]?.arguments.length, 2);
+    assert.strictEqual(queryByWiql.mock.calls[3]?.arguments[3], undefined);
+
+    // Exceeds Azure DevOps 20,000 WIQL top cap -> omits server-side top
+    await listWorkItems(mockConnection, {
+      projectId: 'test-project',
+      skip: 15000,
+      top: 6000,
+    });
+    assert.strictEqual(queryByWiql.mock.calls[4]?.arguments.length, 2);
+    assert.strictEqual(queryByWiql.mock.calls[4]?.arguments[3], undefined);
+  });
+
+  void test('hydrates multi-batch listWorkItems concurrently while preserving query order and monotonic progress', async () => {
+    const refs = Array.from({ length: 600 }, (_, i) => ({ id: i + 1 }));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const progressSteps: number[] = [];
+
+    const getWorkItems = mock.fn(async (ids: number[]) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      // Resolve later batches faster to prove ordering is preserved
+      const delayMs = ids[0] === 1 ? 35 : ids[0] === 201 ? 20 : 5;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, delayMs);
+      });
+      inFlight -= 1;
+      return ids.map((id) => ({
+        id,
+        fields: { 'System.Title': `Item ${id}` },
+      }));
+    });
+
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryByWiql: mock.fn(() => Promise.resolve({ workItems: refs })),
+          getWorkItems,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const result = await listWorkItems(
+      mockConnection,
+      { projectId: 'test-project', top: 600 },
+      {
+        reportProgress: async (progress) => {
+          progressSteps.push(progress);
+        },
+      },
+    );
+
+    assert.ok(
+      maxInFlight > 1,
+      `Expected concurrent batch fetches, got maxInFlight=${maxInFlight}`,
+    );
+    assert.strictEqual(result.length, 600);
+    assert.strictEqual(result[0].id, 1);
+    assert.strictEqual(result[200].id, 201);
+    assert.strictEqual(result[599].id, 600);
+    assert.deepStrictEqual(progressSteps, [1, 2, 3]);
+  });
 });

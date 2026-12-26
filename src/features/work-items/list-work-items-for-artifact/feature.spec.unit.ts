@@ -281,4 +281,52 @@ void describe('listWorkItemsForArtifact unit', () => {
       count: 1,
     });
   });
+
+  void test('hydrates >200 artifact-linked work items concurrently via getWorkItemsBatch and preserves order', async () => {
+    const refs = Array.from({ length: 450 }, (_, i) => ({ id: 450 - i }));
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const getBatch = mock.fn(async (req: { ids: number[] }) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const delayMs = req.ids[0] === 450 ? 35 : req.ids[0] === 250 ? 15 : 5;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, delayMs);
+      });
+      inFlight -= 1;
+      return req.ids.map((id) => ({
+        id,
+        fields: { 'System.Title': `WI-${id}` },
+      }));
+    });
+
+    const connection = {
+      serverUrl: 'https://dev.azure.com/org',
+      getGitApi: mock.fn(),
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          queryWorkItemsForArtifactUris: mock.fn(() =>
+            Promise.resolve({ artifactUrisQueryResult: { [PR_URI]: refs } }),
+          ),
+          getWorkItemsBatch: getBatch,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const result = await listWorkItemsForArtifact(connection, {
+      artifactUris: [PR_URI],
+      projectId: 'DemoProject',
+      includeWorkItemDetails: true,
+    });
+
+    assert.strictEqual(getBatch.mock.callCount(), 3);
+    assert.ok(
+      maxInFlight > 1,
+      `Expected concurrent getWorkItemsBatch calls, got maxInFlight=${maxInFlight}`,
+    );
+    assert.strictEqual(result.items?.length, 450);
+    assert.strictEqual(result.items?.[0]?.id, 450);
+    assert.strictEqual(result.items?.[449]?.id, 1);
+  });
 });

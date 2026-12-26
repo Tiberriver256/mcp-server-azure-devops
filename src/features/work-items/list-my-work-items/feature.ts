@@ -1,6 +1,5 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { TeamContext } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
-import type { WorkItem } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
@@ -8,8 +7,8 @@ import {
 } from '../../../shared/errors/index.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
+import { hydrateWorkItemBatches } from '../hydrate-work-items.ts';
 import {
-  chunkWorkItemIds,
   getQueryWorkItemRefs,
   paginateWorkItemIds,
 } from '../list-work-items/query-result.ts';
@@ -102,29 +101,13 @@ export async function listMyWorkItems(
       };
     }
 
-    const batches = chunkWorkItemIds(pageIds);
-    const hydrated: WorkItem[] = [];
-    for (let i = 0; i < batches.length; i += 1) {
-      throwIfAborted(execution?.signal);
-      const batch = await witApi.getWorkItems(
-        batches[i],
-        [...DEFAULT_MY_WORK_ITEM_FIELDS],
-        undefined,
-        undefined,
-      );
-      if (batch) {
-        for (const item of batch) {
-          if (item !== undefined) {
-            hydrated.push(item);
-          }
-        }
-      }
-      await execution?.reportProgress?.(
-        i + 1,
-        batches.length,
-        `Fetched work item batch ${i + 1} of ${batches.length}`,
-      );
-    }
+    const hydrated = await hydrateWorkItemBatches({
+      witApi,
+      mode: 'getWorkItems',
+      workItemIds: pageIds,
+      fields: DEFAULT_MY_WORK_ITEM_FIELDS,
+      execution,
+    });
 
     const summaries: MyWorkItemSummary[] = [];
     for (const item of hydrated) {

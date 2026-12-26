@@ -1,9 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { TeamContext } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
-import type {
-  WorkItem,
-  WorkItemReference,
-} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import type { WorkItemReference } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
   AzureDevOpsError,
   AzureDevOpsAuthenticationError,
@@ -11,12 +8,13 @@ import {
 } from '../../../shared/errors/index.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
+import { hydrateWorkItemBatches } from '../hydrate-work-items.ts';
 import type {
   ListWorkItemsOptions,
   WorkItem as WorkItemType,
 } from '../types.ts';
 import {
-  chunkWorkItemIds,
+  computeWiqlTop,
   constructDefaultWiql,
   getQueryWorkItemRefs,
   mergeWorkItemFields,
@@ -55,7 +53,14 @@ export async function listWorkItems(
         project: projectId,
         team: teamId,
       };
-      const queryResult = await witApi.queryByWiql({ query }, teamContext);
+      const wiqlTop = computeWiqlTop(query, {
+        skip: options.skip,
+        top: options.top,
+      });
+      const queryResult =
+        wiqlTop !== undefined
+          ? await witApi.queryByWiql({ query }, teamContext, undefined, wiqlTop)
+          : await witApi.queryByWiql({ query }, teamContext);
       workItemRefs = getQueryWorkItemRefs(queryResult);
     }
 
@@ -71,32 +76,13 @@ export async function listWorkItems(
     }
 
     const fields = mergeWorkItemFields(options.fields);
-    const batches = chunkWorkItemIds(workItemIds);
-    const allWorkItems: WorkItem[] = [];
-    for (let i = 0; i < batches.length; i += 1) {
-      throwIfAborted(execution?.signal);
-      const batch = batches[i];
-      const workItems = await witApi.getWorkItems(
-        batch,
-        fields,
-        undefined,
-        undefined,
-      );
-      if (workItems) {
-        for (const wi of workItems) {
-          if (wi !== undefined) {
-            allWorkItems.push(wi);
-          }
-        }
-      }
-      await execution?.reportProgress?.(
-        i + 1,
-        batches.length,
-        `Fetched work item batch ${i + 1} of ${batches.length}`,
-      );
-    }
-
-    return allWorkItems;
+    return await hydrateWorkItemBatches({
+      witApi,
+      mode: 'getWorkItems',
+      workItemIds,
+      fields,
+      execution,
+    });
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;

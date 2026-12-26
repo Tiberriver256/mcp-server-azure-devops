@@ -8,11 +8,14 @@ import type {
 import fc from 'fast-check';
 import {
   DEFAULT_WORK_ITEM_FIELDS,
+  MAX_WIQL_TOP,
   MAX_WORK_ITEM_BATCH_SIZE,
   chunkWorkItemIds,
+  computeWiqlTop,
   constructDefaultWiql,
   escapeWiqlString,
   getQueryWorkItemRefs,
+  isLinkWiqlQuery,
   mergeWorkItemFields,
   paginateWorkItemIds,
 } from './query-result.ts';
@@ -227,6 +230,42 @@ void describe('list-work-items query-result properties', () => {
         },
       ),
       { numRuns: 150 },
+    );
+  });
+
+  void it('computeWiqlTop caps flat WIQL queries at skip + top up to MAX_WIQL_TOP and omits top for link queries or out-of-range values', () => {
+    fc.assert(
+      fc.property(
+        fc.option(fc.integer({ min: -50, max: 25000 }), { nil: undefined }),
+        fc.option(fc.integer({ min: -50, max: 25000 }), { nil: undefined }),
+        (skip, top) => {
+          const flatQuery =
+            'SELECT [System.Id] FROM WorkItems ORDER BY [System.Id]';
+          const linkQuery =
+            'SELECT [System.Id] FROM WorkItemLinks MODE (MustContain)';
+
+          assert.strictEqual(isLinkWiqlQuery(flatQuery), false);
+          assert.strictEqual(isLinkWiqlQuery(linkQuery), true);
+          assert.strictEqual(
+            computeWiqlTop(linkQuery, { skip, top }),
+            undefined,
+          );
+
+          const effectiveSkip = skip ?? 0;
+          const effectiveTop = top ?? MAX_WORK_ITEM_BATCH_SIZE;
+          const expected =
+            effectiveSkip >= 0 &&
+            effectiveTop > 0 &&
+            effectiveSkip + effectiveTop <= MAX_WIQL_TOP
+              ? effectiveSkip + effectiveTop
+              : undefined;
+          assert.strictEqual(
+            computeWiqlTop(flatQuery, { skip, top }),
+            expected,
+          );
+        },
+      ),
+      { numRuns: 200 },
     );
   });
 });
