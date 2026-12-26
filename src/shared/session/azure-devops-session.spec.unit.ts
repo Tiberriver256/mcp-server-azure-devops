@@ -301,6 +301,46 @@ void describe('createAzureDevOpsSession sub-client memoization', () => {
     assert.strictEqual(gitRestDispose.mock.callCount(), 1);
   });
 
+  void it('does not dispose shared WebApi agents on disposeAzureDevOpsSession when webApiCache is injected', async () => {
+    const webApiRestDispose = mock.fn();
+    const gitHttpDispose = mock.fn();
+    const sharedCache = new Map<string, Promise<WebApi>>();
+
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/myorg',
+      rest: { client: { dispose: webApiRestDispose } },
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          http: { dispose: gitHttpDispose },
+        } as unknown as IGitApi),
+      ),
+    } as unknown as WebApi;
+
+    const session = createAzureDevOpsSession(
+      {
+        organizationUrl: 'https://dev.azure.com/myorg',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'pat',
+      },
+      {
+        webApiCache: sharedCache,
+        webApiFactory: () => Promise.resolve(mockWebApi),
+      },
+    );
+
+    const connection = await session.getWebApi();
+    await connection.getGitApi();
+
+    disposeAzureDevOpsSession(session);
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+
+    assert.strictEqual(webApiRestDispose.mock.callCount(), 0);
+    assert.strictEqual(gitHttpDispose.mock.callCount(), 0);
+    assert.strictEqual(sharedCache.size, 1);
+  });
+
   void it('eliminates repeat OPTIONS /_apis/{area} discovery requests and reuses keep-alive connections with real WebApi', async () => {
     let optionsGitCount = 0;
     let getReposCount = 0;

@@ -1,5 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { AuthProvider, VerifiedEntraUser } from '../shared/auth/index.ts';
+import { disposeWebApiInstance } from '../shared/session/azure-devops-session.ts';
 import type {
   SharedMetadataCacheHandle,
   WebApiCacheHandle,
@@ -14,10 +15,26 @@ export const DEFAULT_HTTP_CACHE_MAX_ENTRIES = 1_000;
 export const DEFAULT_WEB_API_CACHE_TTL_MS = 15 * 60 * 1_000;
 export const DEFAULT_METADATA_CACHE_TTL_MS = 5 * 60 * 1_000;
 
-export interface BoundedLruTtlCacheOptions {
+/**
+ * Normalize an Azure DevOps organization or collection URL for cache keying so
+ * equivalent URLs (trailing slash or host casing differences) share one entry.
+ */
+export function normalizeWebApiCacheUrl(targetUrl: string): string {
+  const trimmed = targetUrl.trim();
+  try {
+    const parsed = new URL(trimmed);
+    const pathname = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.origin}${pathname}`;
+  } catch {
+    return trimmed.replace(/\/+$/, '').toLowerCase();
+  }
+}
+
+export interface BoundedLruTtlCacheOptions<V = unknown> {
   readonly maxEntries?: number;
   readonly defaultTtlMs: number;
   readonly now?: () => number;
+  readonly onEvict?: (value: V, key: string) => void;
 }
 
 export interface CacheSetOptions {
@@ -41,12 +58,14 @@ export class BoundedLruTtlCache<V> {
   private readonly maxEntries: number;
   private readonly defaultTtlMs: number;
   private readonly now: () => number;
+  private readonly onEvict?: (value: V, key: string) => void;
 
-  constructor(options: BoundedLruTtlCacheOptions) {
+  constructor(options: BoundedLruTtlCacheOptions<V>) {
     const maxEntries = options.maxEntries ?? DEFAULT_HTTP_CACHE_MAX_ENTRIES;
     this.maxEntries = Math.max(1, Math.floor(maxEntries));
     this.defaultTtlMs = Math.max(0, options.defaultTtlMs);
     this.now = options.now ?? Date.now;
+    this.onEvict = options.onEvict;
   }
 
   get(key: string): V | undefined {
@@ -56,6 +75,7 @@ export class BoundedLruTtlCache<V> {
     }
     if (entry.expiresAt <= this.now()) {
       this.entries.delete(key);
+      this.onEvict?.(entry.value, key);
       return undefined;
     }
     // Promote to MRU position.
@@ -73,33 +93,52 @@ export class BoundedLruTtlCache<V> {
         ? Math.min(ttlExpiry, options.expiresAt)
         : ttlExpiry;
 
+    const existing = this.entries.get(key);
     if (expiresAt <= nowMs) {
-      this.entries.delete(key);
+      if (existing) {
+        this.entries.delete(key);
+        this.onEvict?.(existing.value, key);
+      }
       return;
     }
 
-    if (this.entries.has(key)) {
+    if (existing) {
       this.entries.delete(key);
+      if (existing.value !== value) {
+        this.onEvict?.(existing.value, key);
+      }
     } else if (this.entries.size >= this.maxEntries) {
       this.pruneExpired(nowMs);
       while (this.entries.size >= this.maxEntries) {
-        const oldestKey = this.entries.keys().next().value;
-        if (oldestKey === undefined) {
+        const oldest = this.entries.entries().next().value;
+        if (oldest === undefined) {
           break;
         }
+        const [oldestKey, oldestEntry] = oldest;
         this.entries.delete(oldestKey);
+        this.onEvict?.(oldestEntry.value, oldestKey);
       }
     }
 
     this.entries.set(key, { value, expiresAt });
   }
 
-  delete(key: string): boolean {
+  delete(key: string, expected?: V): boolean {
+    if (expected !== undefined) {
+      const current = this.entries.get(key);
+      if (!current || current.value !== expected) {
+        return false;
+      }
+    }
     return this.entries.delete(key);
   }
 
   clear(): void {
+    const evicted = this.onEvict ? Array.from(this.entries.entries()) : [];
     this.entries.clear();
+    for (const [key, entry] of evicted) {
+      this.onEvict?.(entry.value, key);
+    }
   }
 
   get size(): number {
@@ -110,6 +149,7 @@ export class BoundedLruTtlCache<V> {
     for (const [key, entry] of this.entries) {
       if (entry.expiresAt <= nowMs) {
         this.entries.delete(key);
+        this.onEvict?.(entry.value, key);
       }
     }
   }
@@ -140,6 +180,17 @@ export interface HttpCredentialCacheStats {
   readonly metadataEntries: number;
 }
 
+function disposeWebApiPromise(pending: Promise<WebApi>): void {
+  void pending.then(
+    (webApi) => {
+      disposeWebApiInstance(webApi);
+    },
+    () => {
+      // Ignore rejected WebApi promises during eviction or shutdown.
+    },
+  );
+}
+
 /**
  * Credential-scoped shared cache store for the HTTP server factory.
  *
@@ -159,6 +210,7 @@ export class HttpCredentialCacheStore {
       maxEntries,
       defaultTtlMs: options.webApiTtlMs ?? DEFAULT_WEB_API_CACHE_TTL_MS,
       now: options.now,
+      onEvict: disposeWebApiPromise,
     });
     this.metadataCache = new BoundedLruTtlCache<unknown>({
       maxEntries,
@@ -190,11 +242,20 @@ export class HttpCredentialCacheStore {
         : undefined;
 
     const webApiCache: WebApiCacheHandle = {
-      get: (key: string) => this.webApiCache.get(`${keyPrefix}${key}`),
+      get: (key: string) =>
+        this.webApiCache.get(`${keyPrefix}${normalizeWebApiCacheUrl(key)}`),
       set: (key: string, value: Promise<WebApi>) => {
-        this.webApiCache.set(`${keyPrefix}${key}`, value, setOptions);
+        this.webApiCache.set(
+          `${keyPrefix}${normalizeWebApiCacheUrl(key)}`,
+          value,
+          setOptions,
+        );
       },
-      delete: (key: string) => this.webApiCache.delete(`${keyPrefix}${key}`),
+      delete: (key: string, expected?: Promise<WebApi>) =>
+        this.webApiCache.delete(
+          `${keyPrefix}${normalizeWebApiCacheUrl(key)}`,
+          expected,
+        ),
     };
 
     const sharedMetadataCache: SharedMetadataCacheHandle = {

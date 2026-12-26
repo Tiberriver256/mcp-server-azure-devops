@@ -108,7 +108,7 @@ export function throwIfAborted(signal?: AbortSignal): void {
 export interface WebApiCacheHandle {
   get(key: string): Promise<WebApi> | undefined;
   set(key: string, value: Promise<WebApi>): void;
-  delete(key: string): boolean | void;
+  delete(key: string, expected?: Promise<WebApi>): boolean | void;
 }
 
 export interface SharedMetadataCacheHandle {
@@ -245,6 +245,7 @@ export interface CreateSessionOptions {
 const SUB_CLIENT_GETTER_PATTERN = /^get[A-Z].*Api$/;
 
 const sessionDisposers = new WeakMap<ToolContext, () => void>();
+const wrappedWebApiDisposers = new WeakMap<WebApi, () => void>();
 
 /**
  * Dispose all cached `WebApi` and sub-client HTTP agents owned by a session so
@@ -255,6 +256,20 @@ export function disposeAzureDevOpsSession(session: ToolContext): void {
   if (dispose) {
     dispose();
   }
+}
+
+/**
+ * Dispose a `WebApi` instance along with any memoized sub-client HTTP agents
+ * attached by `createAzureDevOpsSession`.
+ */
+export function disposeWebApiInstance(webApi: WebApi): void {
+  const dispose = wrappedWebApiDisposers.get(webApi);
+  if (dispose) {
+    wrappedWebApiDisposers.delete(webApi);
+    dispose();
+    return;
+  }
+  disposeApiHttpClients(webApi);
 }
 
 type MethodFn = (this: unknown, ...args: unknown[]) => unknown;
@@ -296,11 +311,15 @@ interface WrappedWebApi {
 
 function wrapWebApiWithSubClientCache(api: WebApi): WrappedWebApi {
   if (typeof api !== 'object' || api === null || !hasSubClientGetter(api)) {
+    const dispose = (): void => {
+      disposeApiHttpClients(api);
+    };
+    if (typeof api === 'object' && api !== null) {
+      wrappedWebApiDisposers.set(api, dispose);
+    }
     return {
       webApi: api,
-      dispose: () => {
-        disposeApiHttpClients(api);
-      },
+      dispose,
     };
   }
 
@@ -369,6 +388,7 @@ function wrapWebApiWithSubClientCache(api: WebApi): WrappedWebApi {
     memoizedGetters.clear();
   };
 
+  wrappedWebApiDisposers.set(proxy, dispose);
   return { webApi: proxy, dispose };
 }
 
@@ -461,19 +481,24 @@ export function createAzureDevOpsSession(
       .then((api) => {
         logInfo('Azure DevOps: connection ok');
         const wrapped = wrapWebApiWithSubClientCache(api);
-        if (sessionDisposed) {
-          wrapped.dispose();
-        } else {
-          webApiDisposers.add(wrapped.dispose);
+        // Only register per-session disposal when this session owns webApiCache.
+        // Shared caches (injected via deps.webApiCache) own disposal on eviction/clear.
+        if (ownedWebApiCache !== undefined) {
+          if (sessionDisposed) {
+            wrapped.dispose();
+          } else {
+            webApiDisposers.add(wrapped.dispose);
+          }
         }
         return wrapped.webApi;
       })
       .catch((error: unknown) => {
-        const current = ownedWebApiCache
-          ? ownedWebApiCache.peek(targetUrl)
-          : webApiCache.get(targetUrl);
-        if (current === pending) {
-          webApiCache.delete(targetUrl);
+        if (ownedWebApiCache !== undefined) {
+          if (ownedWebApiCache.peek(targetUrl) === pending) {
+            ownedWebApiCache.delete(targetUrl);
+          }
+        } else {
+          webApiCache.delete(targetUrl, pending);
         }
         throw error;
       });

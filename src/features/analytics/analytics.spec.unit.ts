@@ -241,7 +241,7 @@ void describe('Analytics feature module & handlers', () => {
   });
 
   void it('get_analytics_schema refreshes metadata after cache TTL expires', async () => {
-    let currentTimeMs = 1_000_000;
+    let currentTimeMs = Date.now() + 60_000;
     const now = () => currentTimeMs;
     let fetchCount = 0;
 

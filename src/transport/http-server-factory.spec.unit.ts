@@ -13,6 +13,7 @@ import type { AzureDevOpsConfig } from '../shared/types/index.ts';
 import {
   BoundedLruTtlCache,
   HttpCredentialCacheStore,
+  normalizeWebApiCacheUrl,
 } from './http-credential-cache.ts';
 import { createHttpServerFactory } from './http-server-factory.ts';
 import { startStreamableHttpServer } from './http.ts';
@@ -970,6 +971,199 @@ void describe('createHttpServerFactory credential-scoped shared caches', () => {
       statsAfterClose,
       { webApiEntries: 0, metadataEntries: 0 },
       'HTTP server graceful shutdown must clear all factory caches',
+    );
+  });
+
+  void it('shares a single AuthProvider across default stateless requests and skips it for per-request PATs', (t) => {
+    const sharedEventEngine = new EventEngine({
+      bufferSize: 10,
+      pollIntervalMs: 60_000,
+    });
+    t.after(() => sharedEventEngine.close());
+
+    let createProviderCalls = 0;
+    const seenProviders: Array<AuthProvider | undefined> = [];
+
+    const factory = createHttpServerFactory(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.AzureIdentity,
+        toolsets: ['core'],
+      },
+      {
+        allowPerRequestPat: true,
+        eventBufferSize: 10,
+        eventPollIntervalMs: 60_000,
+      },
+      sharedEventEngine,
+      (_cfg, deps) => {
+        seenProviders.push(deps?.authProvider);
+        return {} as ReturnType<typeof createAzureDevOpsServer>;
+      },
+      {
+        createAuthProvider: () => {
+          createProviderCalls += 1;
+          return {
+            method: AuthenticationMethod.AzureIdentity,
+            getAuthorizationHeader: () =>
+              Promise.resolve(`Bearer shared-${createProviderCalls}`),
+            getBearerToken: () =>
+              Promise.resolve(`shared-${createProviderCalls}`),
+            createRequestHandler: () => Promise.reject(new Error('unused')),
+          };
+        },
+      },
+    );
+
+    factory({ disabledTools: [], supportsTasks: false });
+    factory({ disabledTools: [], supportsTasks: false });
+    factory({
+      personalAccessToken: 'per-request-pat',
+      disabledTools: [],
+      supportsTasks: false,
+    });
+
+    assert.equal(createProviderCalls, 1);
+    assert.ok(seenProviders[0]);
+    assert.strictEqual(seenProviders[0], seenProviders[1]);
+    assert.strictEqual(seenProviders[2], undefined);
+
+    // Clearing caches also resets the shared AuthProvider.
+    factory.clearCaches();
+    factory({ disabledTools: [], supportsTasks: false });
+    assert.equal(createProviderCalls, 2);
+    assert.notStrictEqual(seenProviders[3], seenProviders[0]);
+  });
+
+  void it('normalizes WebApi cache URLs and enforces conditional delete(key, expected)', () => {
+    assert.equal(
+      normalizeWebApiCacheUrl('  https://DEV.AZURE.COM/Contoso///  '),
+      'https://dev.azure.com/Contoso',
+    );
+    assert.equal(
+      normalizeWebApiCacheUrl('http://TFS.LOCAL:8080/tfs/DefaultCollection/'),
+      'http://tfs.local:8080/tfs/DefaultCollection',
+    );
+
+    const store = new HttpCredentialCacheStore({ maxEntries: 10 });
+    const handles = store.createScopedHandles({});
+    const first = Promise.resolve({ id: 'first' } as unknown as WebApi);
+    const second = Promise.resolve({ id: 'second' } as unknown as WebApi);
+
+    handles.webApiCache.set('https://DEV.AZURE.COM/Contoso/', first);
+    assert.strictEqual(
+      handles.webApiCache.get('https://dev.azure.com/Contoso'),
+      first,
+    );
+
+    // Overwrite with second; conditional delete of first must not evict second.
+    handles.webApiCache.set('https://dev.azure.com/Contoso', second);
+    handles.webApiCache.delete('https://DEV.AZURE.COM/Contoso/', first);
+    assert.strictEqual(
+      handles.webApiCache.get('https://dev.azure.com/Contoso'),
+      second,
+    );
+
+    // Conditional delete with matching promise removes the entry.
+    handles.webApiCache.delete('https://dev.azure.com/Contoso/', second);
+    assert.strictEqual(
+      handles.webApiCache.get('https://dev.azure.com/Contoso'),
+      undefined,
+    );
+  });
+
+  void it('disposes shared WebApi instances on LRU eviction and clear() without disposing on per-request close', async () => {
+    const disposedIds: string[] = [];
+    const makeDisposableWebApi = (id: string): WebApi =>
+      ({
+        serverUrl: `https://dev.azure.com/${id}`,
+        rest: {
+          client: {
+            dispose: () => {
+              disposedIds.push(`${id}:webapi`);
+            },
+          },
+        },
+        getGitApi: () =>
+          Promise.resolve({
+            http: {
+              dispose: () => {
+                disposedIds.push(`${id}:git-http`);
+              },
+            },
+          }),
+      }) as unknown as WebApi;
+
+    const store = new HttpCredentialCacheStore({ maxEntries: 2 });
+    const handles = store.createScopedHandles({});
+
+    const { createAzureDevOpsSession, disposeAzureDevOpsSession } =
+      await import('../shared/session/azure-devops-session.ts');
+
+    const session1 = createAzureDevOpsSession(
+      {
+        organizationUrl: 'https://dev.azure.com/org-1',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'pat',
+      },
+      {
+        webApiCache: handles.webApiCache,
+        webApiFactory: (url) => {
+          const id = url.split('/').pop() ?? 'unknown';
+          return Promise.resolve(makeDisposableWebApi(id));
+        },
+      },
+    );
+
+    const api1 = await session1.getWebApi();
+    await api1.getGitApi();
+    const api2 = await session1.getWebApi('org-2');
+    await api2.getGitApi();
+
+    // Closing the per-request session must NOT dispose shared WebApi or sub-client agents.
+    disposeAzureDevOpsSession(session1);
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    assert.deepEqual(disposedIds, []);
+
+    // Inserting a 3rd org evicts org-1 via LRU and disposes only org-1.
+    const session2 = createAzureDevOpsSession(
+      {
+        organizationUrl: 'https://dev.azure.com/org-1',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'pat',
+      },
+      {
+        webApiCache: handles.webApiCache,
+        webApiFactory: (url) => {
+          const id = url.split('/').pop() ?? 'unknown';
+          return Promise.resolve(makeDisposableWebApi(id));
+        },
+      },
+    );
+    const api3 = await session2.getWebApi('org-3');
+    await api3.getGitApi();
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    assert.deepEqual(disposedIds, ['org-1:webapi', 'org-1:git-http']);
+
+    // Clearing the store disposes remaining org-2 and org-3 instances.
+    store.clear();
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    assert.deepEqual(
+      disposedIds.slice().sort((a: string, b: string) => a.localeCompare(b)),
+      [
+        'org-1:git-http',
+        'org-1:webapi',
+        'org-2:git-http',
+        'org-2:webapi',
+        'org-3:git-http',
+        'org-3:webapi',
+      ],
     );
   });
 });

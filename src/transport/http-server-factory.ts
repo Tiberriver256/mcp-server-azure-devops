@@ -1,6 +1,11 @@
 import type { IncomingMessage } from 'node:http';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { KNOWN_TOOLS_BY_TOOLSET } from '../features/toolset-loader.ts';
+import {
+  AuthenticationMethod,
+  createAuthProvider,
+} from '../shared/auth/index.ts';
+import type { AuthProvider } from '../shared/auth/index.ts';
 import { resolveSelectedToolsets } from '../shared/config/index.ts';
 import type { ResolvedServerRuntimeOptions } from '../shared/config/index.ts';
 import { EventEngine } from '../shared/events/event-engine.ts';
@@ -67,6 +72,11 @@ function hasEnabledEventTools(config: AzureDevOpsConfig): boolean {
   });
 }
 
+export interface HttpServerFactoryOptions extends HttpCredentialCacheOptions {
+  /** Override auth provider creation for the default shared mode (for tests). */
+  readonly createAuthProvider?: typeof createAuthProvider;
+}
+
 export function createHttpServerFactory(
   config: AzureDevOpsConfig,
   runtime: Pick<
@@ -75,9 +85,19 @@ export function createHttpServerFactory(
   >,
   sharedEventEngine: EventEngine,
   createServer: ServerFactoryFn,
-  cacheOptions?: HttpCredentialCacheOptions,
+  cacheOptions?: HttpServerFactoryOptions,
 ): HttpServerFactoryFn {
   const credentialCaches = new HttpCredentialCacheStore(cacheOptions);
+  const createProvider = cacheOptions?.createAuthProvider ?? createAuthProvider;
+  let sharedAuthProvider: AuthProvider | undefined;
+  const getSharedAuthProvider = (): AuthProvider => {
+    sharedAuthProvider ??= createProvider({
+      method: config.authMethod ?? AuthenticationMethod.AzureIdentity,
+      organizationUrl: config.organizationUrl,
+      personalAccessToken: config.personalAccessToken,
+    });
+    return sharedAuthProvider;
+  };
 
   const factory: HttpServerFactoryFn = Object.assign(
     ({
@@ -137,8 +157,12 @@ export function createHttpServerFactory(
       const sessionEventEngine = eventsEnabled
         ? (isolatedEventEngine ?? sharedEventEngine)
         : undefined;
+      const defaultAuthProvider = personalAccessToken
+        ? undefined
+        : getSharedAuthProvider();
       const server = createServer(effectiveConfig, {
         ...(sessionEventEngine ? { eventEngine: sessionEventEngine } : {}),
+        ...(defaultAuthProvider ? { authProvider: defaultAuthProvider } : {}),
         sessionId,
         webApiCache,
         sharedMetadataCache,
@@ -157,6 +181,7 @@ export function createHttpServerFactory(
     {
       clearCaches: () => {
         credentialCaches.clear();
+        sharedAuthProvider = undefined;
       },
       getCacheStats: () => credentialCaches.getStats(),
     },
