@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 import type { Mock } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { WebApi } from 'azure-devops-node-api';
 import type { BuildArtifact } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import type { FileContainerItem } from 'azure-devops-node-api/interfaces/FileContainerInterfaces.js';
@@ -80,20 +81,165 @@ void describe('fetchRunArtifacts', () => {
       }),
     );
 
+    const getItems = mock.fn(() => Promise.resolve(items));
     getFileContainerApi.mock.mockImplementation(() =>
       Promise.resolve({
-        getItems: mock.fn(() => Promise.resolve(items)),
+        getItems,
       }),
     );
 
     const artifacts = await fetchRunArtifacts(connection, projectId, runId);
 
+    assert.strictEqual(getItems.mock.callCount(), 1);
+    assert.deepStrictEqual(getItems.mock.calls[0]?.arguments, [
+      39106000,
+      projectId,
+      'embedding-metrics',
+    ]);
     assert.strictEqual(artifacts.length, 1);
     assert.deepStrictEqual(artifacts[0].items, [
       { path: 'data', itemType: 'folder', size: undefined },
       { path: 'data/metrics.json', itemType: 'file', size: 2048 },
     ]);
     assert.strictEqual(artifacts[0].itemsTruncated, undefined);
+  });
+
+  void it('probes fallback container item paths concurrently with bounded concurrency when primary misses or fails', async () => {
+    const containerArtifact: BuildArtifact = {
+      name: 'embedding-metrics',
+      source: 'source-1',
+      resource: {
+        type: 'Container',
+        data: '#/39106000/custom-root',
+      },
+    };
+
+    const perCallDelayMs = 35;
+    let inFlight = 0;
+    let peakInFlight = 0;
+
+    const getItems = mock.fn(
+      async (
+        _containerId: number,
+        scope: string | undefined,
+        itemPath: string | undefined,
+      ): Promise<FileContainerItem[]> => {
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          await delay(perCallDelayMs);
+          if (scope === projectId && itemPath === 'custom-root') {
+            throw new Error('400 Bad Request');
+          }
+          if (scope === undefined && itemPath === undefined) {
+            return [
+              {
+                containerId: 39106000,
+                path: 'embedding-metrics/summary.json',
+                itemType: ContainerItemType.File,
+                status: ContainerItemStatus.Created,
+                fileLength: 128,
+              },
+            ];
+          }
+          return [];
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    );
+
+    getBuildApi.mock.mockImplementation(() =>
+      Promise.resolve({
+        getArtifacts: mock.fn(() => Promise.resolve([containerArtifact])),
+      }),
+    );
+    getFileContainerApi.mock.mockImplementation(() =>
+      Promise.resolve({ getItems }),
+    );
+
+    const start = performance.now();
+    const artifacts = await fetchRunArtifacts(connection, projectId, runId);
+    const elapsedMs = performance.now() - start;
+
+    assert.strictEqual(getItems.mock.callCount(), 6);
+    assert.ok(
+      peakInFlight >= 2 && peakInFlight <= 3,
+      `Expected bounded concurrency between 2 and 3, got ${peakInFlight}`,
+    );
+    // 6 serial calls at 35ms would take >= 210ms; 1 primary + 2 parallel waves takes ~105ms
+    assert.ok(
+      elapsedMs < perCallDelayMs * 5,
+      `Expected bounded parallel fallback to beat serial latency, took ${elapsedMs.toFixed(1)}ms`,
+    );
+    assert.deepStrictEqual(artifacts[0].items, [
+      { path: 'summary.json', itemType: 'file', size: 128 },
+    ]);
+  });
+
+  void it('selects the highest-priority container listing deterministically when multiple fallback probes succeed', async () => {
+    const containerArtifact: BuildArtifact = {
+      name: 'embedding-metrics',
+      source: 'source-1',
+      resource: {
+        type: 'Container',
+        data: '#/39106000/custom-root',
+      },
+    };
+
+    const getItems = mock.fn(
+      async (
+        _containerId: number,
+        scope: string | undefined,
+        itemPath: string | undefined,
+      ): Promise<FileContainerItem[]> => {
+        if (scope === projectId && itemPath === 'custom-root') {
+          return [];
+        }
+        // Higher-priority fallback (projectId, artifact.name) resolves slower
+        if (scope === projectId && itemPath === 'embedding-metrics') {
+          await delay(40);
+          return [
+            {
+              containerId: 39106000,
+              path: 'embedding-metrics/priority-winner.json',
+              itemType: ContainerItemType.File,
+              status: ContainerItemStatus.Created,
+              fileLength: 64,
+            },
+          ];
+        }
+        // Lower-priority fallback (projectId, undefined) resolves faster
+        if (scope === projectId && itemPath === undefined) {
+          await delay(5);
+          return [
+            {
+              containerId: 39106000,
+              path: 'embedding-metrics/lower-priority.json',
+              itemType: ContainerItemType.File,
+              status: ContainerItemStatus.Created,
+              fileLength: 32,
+            },
+          ];
+        }
+        return [];
+      },
+    );
+
+    getBuildApi.mock.mockImplementation(() =>
+      Promise.resolve({
+        getArtifacts: mock.fn(() => Promise.resolve([containerArtifact])),
+      }),
+    );
+    getFileContainerApi.mock.mockImplementation(() =>
+      Promise.resolve({ getItems }),
+    );
+
+    const artifacts = await fetchRunArtifacts(connection, projectId, runId);
+
+    assert.deepStrictEqual(artifacts[0].items, [
+      { path: 'priority-winner.json', itemType: 'file', size: 64 },
+    ]);
   });
 
   void it('lists pipeline artifact entries from zip content and sends auth only for same-origin URLs', async () => {

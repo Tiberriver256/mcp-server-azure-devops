@@ -582,6 +582,84 @@ void describe('Analytics feature module & handlers', () => {
     assert.equal(requests.length, 3);
   });
 
+  void it('get_analytics_schema uses sharedMetadataCache.coalesce to deduplicate concurrent fetches across distinct contexts', async () => {
+    let fetchCount = 0;
+    let resolveFetch!: (value: HttpResponse<unknown>) => void;
+    const pendingFetch = new Promise<HttpResponse<unknown>>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    const backingStore = new Map<string, unknown>();
+    const inFlight = new Map<string, Promise<unknown>>();
+    let coalesceCalls = 0;
+
+    const makeSharedHandle = () => ({
+      get: (key: string) => backingStore.get(key),
+      set: (key: string, value: unknown) => {
+        backingStore.set(key, value);
+      },
+      delete: (key: string) => backingStore.delete(key),
+      coalesce: <T>(key: string, loader: () => Promise<T>): Promise<T> => {
+        coalesceCalls += 1;
+        const existing = inFlight.get(key) as Promise<T> | undefined;
+        if (existing) {
+          return existing;
+        }
+        const promise = loader().finally(() => {
+          if (inFlight.get(key) === promise) {
+            inFlight.delete(key);
+          }
+        });
+        inFlight.set(key, promise);
+        return promise;
+      },
+    });
+
+    const { ctx: base1 } = createMockToolContext(() => {
+      fetchCount += 1;
+      return pendingFetch;
+    });
+    const { ctx: base2 } = createMockToolContext(() => {
+      fetchCount += 1;
+      return pendingFetch;
+    });
+
+    // Distinct wrapper handles (simulating stateless HTTP requests sharing one pool)
+    const ctx1: ToolContext = {
+      ...base1,
+      sharedMetadataCache: makeSharedHandle(),
+    };
+    const ctx2: ToolContext = {
+      ...base2,
+      sharedMetadataCache: makeSharedHandle(),
+    };
+
+    const p1 = getAnalyticsSchema(ctx1, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+    });
+    const p2 = getAnalyticsSchema(ctx2, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+
+    resolveFetch({
+      status: 200,
+      headers: { 'content-type': 'application/xml' },
+      data: SAMPLE_METADATA_XML,
+    });
+
+    const [summary, detail] = await Promise.all([p1, p2]);
+    assert.equal(fetchCount, 1);
+    assert.equal(coalesceCalls, 2);
+    assert.ok('entitySets' in summary);
+    assert.ok('properties' in detail);
+    assert.equal(detail.entitySet, 'WorkItems');
+  });
+
   void it('query_analytics executes project-scoped, org-scoped, and on-prem Server queries', async () => {
     const { ctx, requests } = createMockToolContext(() => ({
       status: 200,

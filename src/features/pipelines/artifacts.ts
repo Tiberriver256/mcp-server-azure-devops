@@ -3,7 +3,10 @@ import { GetArtifactExpandOptions } from 'azure-devops-node-api/interfaces/Pipel
 import { createHttpClient } from '../../shared/http/http-client.ts';
 import type { HttpClient } from '../../shared/http/http-client.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
-import { mapWithConcurrency } from '../../shared/utils/concurrency.ts';
+import {
+  mapWithConcurrency,
+  probeFirstWithConcurrency,
+} from '../../shared/utils/concurrency.ts';
 import { readZipArchive } from '../../shared/utils/zip-reader.ts';
 import {
   MAX_ITEMS_PER_ARTIFACT,
@@ -34,6 +37,7 @@ export type { ArtifactContainerInfo };
 
 export const MAX_ARTIFACT_ZIP_BYTES = 25 * 1024 * 1024; // 25 MiB cap to prevent OOM on large artifacts
 const ARTIFACT_ENRICH_CONCURRENCY = 4;
+const CONTAINER_LIST_PROBE_CONCURRENCY = 3;
 
 async function listContainerItems(
   connection: WebApi,
@@ -53,34 +57,50 @@ async function listContainerItems(
     return {};
   }
 
+  const containerId = artifact.containerId;
   const scopeCandidates = [projectId, undefined].filter(
     (scope, index, array) => array.indexOf(scope) === index,
   );
 
-  const itemPathCandidates = [
-    artifact.rootPath,
-    artifact.name,
-    undefined,
-  ].filter((value, index, arr) => arr.indexOf(value) === index);
+  const itemPathCandidates: Array<string | undefined> = [];
+  for (const candidate of [artifact.rootPath, artifact.name]) {
+    if (
+      typeof candidate === 'string' &&
+      candidate.length > 0 &&
+      !itemPathCandidates.includes(candidate)
+    ) {
+      itemPathCandidates.push(candidate);
+    }
+  }
+  itemPathCandidates.push(undefined);
 
+  const probeTargets: Array<{
+    scope: string | undefined;
+    itemPath: string | undefined;
+  }> = [];
   for (const scope of scopeCandidates) {
     for (const itemPath of itemPathCandidates) {
+      probeTargets.push({ scope, itemPath });
+    }
+  }
+
+  const matched = await probeFirstWithConcurrency(
+    probeTargets,
+    async ({ scope, itemPath }) => {
       try {
         const items = await fileContainerApi.getItems(
-          artifact.containerId,
+          containerId,
           scope,
-          typeof itemPath === 'string' && itemPath.length > 0
-            ? itemPath
-            : undefined,
+          itemPath,
         );
 
         if (!Array.isArray(items) || items.length === 0) {
-          continue;
+          return null;
         }
 
         const { items: mapped, truncated } = mapContainerItems(items, artifact);
         if (mapped.length === 0) {
-          continue;
+          return null;
         }
 
         return {
@@ -89,11 +109,13 @@ async function listContainerItems(
         };
       } catch {
         // Swallow and try next combination.
+        return null;
       }
-    }
-  }
+    },
+    { concurrency: CONTAINER_LIST_PROBE_CONCURRENCY },
+  );
 
-  return {};
+  return matched ?? {};
 }
 
 async function listPipelineArtifactItems(

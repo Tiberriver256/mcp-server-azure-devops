@@ -116,6 +116,7 @@ import {
   getRequiredHeadFetch,
   normalizeRepoPathKey,
   parseCommitChange,
+  planCommitHeadFetches,
   stageCommitChanges,
 } from './repositories/create-commit/commit-staging.ts';
 import type {
@@ -1170,7 +1171,11 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
             `/${relPath}`,
           );
           assert.strictEqual(new Set(candidates).size, candidates.length);
-          assert.strictEqual(candidates[0], relPath);
+          const expectedPrimary = rootPath
+            ? `${rootPath}/${relPath}`
+            : `${artifactName}/${relPath}`;
+          assert.strictEqual(candidates[0], expectedPrimary);
+          assert.strictEqual(candidates[candidates.length - 1], relPath);
           assert.ok(candidates.includes(`${artifactName}/${relPath}`));
           if (rootPath) {
             assert.ok(candidates.includes(`${rootPath}/${relPath}`));
@@ -2834,6 +2839,147 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
         );
       }),
       { numRuns: 80 },
+    );
+  });
+
+  void it('planCommitHeadFetches produces the exact same ordered HEAD fetch set as sequential getRequiredHeadFetch calls', () => {
+    const makeAddPatch = (relPath: string, line: string): string =>
+      [
+        '--- /dev/null',
+        `+++ b/${relPath}`,
+        '@@ -0,0 +1,1 @@',
+        `+${line}`,
+        '',
+      ].join('\n');
+
+    const makeEditPatch = (
+      relPath: string,
+      oldLine: string,
+      newLine: string,
+    ): string =>
+      [
+        `--- a/${relPath}`,
+        `+++ b/${relPath}`,
+        '@@ -1,1 +1,1 @@',
+        `-${oldLine}`,
+        `+${newLine}`,
+        '',
+      ].join('\n');
+
+    const makeDeletePatch = (relPath: string, oldLine: string): string =>
+      [
+        `--- a/${relPath}`,
+        '+++ /dev/null',
+        '@@ -1,1 +0,0 @@',
+        `-${oldLine}`,
+        '',
+      ].join('\n');
+
+    type OpKind = 'add' | 'edit' | 'search-replace' | 'delete';
+    const commandArb = fc.record({
+      fileIdx: fc.integer({ min: 0, max: 3 }),
+      op: fc.constantFrom<OpKind>('add', 'edit', 'search-replace', 'delete'),
+      leadingSlash: fc.boolean(),
+      explicitPath: fc.boolean(),
+      token: dirSegArb,
+    });
+
+    fc.assert(
+      fc.property(
+        fc.array(commandArb, { minLength: 0, maxLength: 16 }),
+        (commands) => {
+          const relPaths = [
+            'src/f0.txt',
+            'src/f1.txt',
+            'src/f2.txt',
+            'src/f3.txt',
+          ] as const;
+
+          const changes: FileChange[] = commands.map((cmd, idx) => {
+            const relPath = relPaths[cmd.fileIdx];
+            const wirePath = cmd.leadingSlash ? `/${relPath}` : relPath;
+            const line = `L_${idx}_${cmd.token}`;
+            if (cmd.op === 'add') {
+              return {
+                path: cmd.explicitPath ? wirePath : undefined,
+                patch: makeAddPatch(relPath, line),
+              };
+            }
+            if (cmd.op === 'edit') {
+              return {
+                path: cmd.explicitPath ? wirePath : undefined,
+                patch: makeEditPatch(relPath, 'OLD', line),
+              };
+            }
+            if (cmd.op === 'delete') {
+              return {
+                path: cmd.explicitPath ? wirePath : undefined,
+                patch: makeDeletePatch(relPath, 'OLD'),
+              };
+            }
+            return {
+              path: wirePath,
+              search: 'OLD',
+              replace: line,
+            };
+          });
+
+          // Sequential oracle using getRequiredHeadFetch
+          const sequentialStaged = new Map<string, StagedFileState>();
+          const sequentialFetches: Array<{
+            path: string;
+            allowMissing: boolean;
+          }> = [];
+
+          for (const change of changes) {
+            const parsed = parseCommitChange(change);
+            const fetchReq = getRequiredHeadFetch(sequentialStaged, parsed);
+            if (fetchReq) {
+              sequentialFetches.push({
+                path: fetchReq.path,
+                allowMissing: fetchReq.allowMissing,
+              });
+            }
+            // Once a key is processed (including via add), it becomes staged
+            if (!sequentialStaged.has(parsed.key)) {
+              sequentialStaged.set(parsed.key, {
+                path:
+                  parsed.mode === 'search-replace'
+                    ? parsed.path
+                    : parsed.parsed.targetPath,
+                existsAtHead:
+                  parsed.mode === 'search-replace' ||
+                  parsed.parsed.kind !== 'add',
+                deleted:
+                  parsed.mode === 'patch' && parsed.parsed.kind === 'delete',
+                content: '',
+              });
+            }
+          }
+
+          const plan = planCommitHeadFetches(changes);
+          assert.strictEqual(plan.parsedChanges.length, changes.length);
+          assert.deepStrictEqual(
+            plan.requiredHeadFetches.map(({ path, allowMissing }) => ({
+              path,
+              allowMissing,
+            })),
+            sequentialFetches,
+          );
+
+          // All planned fetch keys must be unique and match normalized paths
+          const seenKeys = new Set<string>();
+          for (const fetchReq of plan.requiredHeadFetches) {
+            assert.strictEqual(
+              fetchReq.key,
+              normalizeRepoPathKey(fetchReq.path),
+            );
+            assert.strictEqual(seenKeys.has(fetchReq.key), false);
+            seenKeys.add(fetchReq.key);
+          }
+        },
+      ),
+      { numRuns: 150 },
     );
   });
 });
