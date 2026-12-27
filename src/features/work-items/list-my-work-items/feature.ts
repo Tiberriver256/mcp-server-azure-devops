@@ -5,12 +5,15 @@ import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
   AzureDevOpsResourceNotFoundError,
+  AzureDevOpsValidationError,
 } from '../../../shared/errors/index.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { fetchWorkItemBatches } from '../../../shared/utils/work-item-batches.ts';
 import {
+  MAX_WIQL_TOP,
   MAX_WORK_ITEM_BATCH_SIZE,
+  computeServerQueryTop,
   getQueryWorkItemRefs,
   paginateWorkItemIds,
 } from '../list-work-items/query-result.ts';
@@ -56,6 +59,13 @@ export async function listMyWorkItems(
       options.top,
       options.skip,
     );
+
+    if (mode !== 'recent_activity' && skip >= MAX_WIQL_TOP) {
+      throw new AzureDevOpsValidationError(
+        `Invalid skip (${skip}): must be less than ${MAX_WIQL_TOP} for "${mode}" mode because Azure DevOps WIQL queries cannot exceed the ${MAX_WIQL_TOP}-item offset ceiling`,
+      );
+    }
+
     const witApi = await connection.getWorkItemTrackingApi();
 
     if (mode === 'recent_activity') {
@@ -85,20 +95,29 @@ export async function listMyWorkItems(
       ? { project: projectId }
       : undefined;
 
-    const queryResult = await witApi.queryByWiql({ query }, teamContext);
+    const wiqlTop = computeServerQueryTop({ skip, top: top + 1 });
+    const queryResult = await witApi.queryByWiql(
+      { query },
+      teamContext,
+      undefined,
+      wiqlTop,
+    );
     throwIfAborted(execution?.signal);
 
     const refs = getQueryWorkItemRefs(queryResult);
-    const totalCount = refs.length;
     const pageIds = paginateWorkItemIds(refs, { skip, top });
+    const hasMore =
+      refs.length > skip + pageIds.length ||
+      (wiqlTop === MAX_WIQL_TOP && refs.length >= MAX_WIQL_TOP);
+    const totalCount = hasMore ? undefined : refs.length;
 
     if (pageIds.length === 0) {
       return {
         mode,
         ...(projectId !== undefined ? { projectId } : {}),
         count: 0,
-        totalCount,
-        hasMore: false,
+        ...(totalCount !== undefined ? { totalCount } : {}),
+        hasMore,
         items: [],
       };
     }
@@ -137,8 +156,8 @@ export async function listMyWorkItems(
       mode,
       ...(projectId !== undefined ? { projectId } : {}),
       count: sorted.length,
-      totalCount,
-      hasMore: skip + pageIds.length < totalCount,
+      ...(totalCount !== undefined ? { totalCount } : {}),
+      hasMore,
       items: sorted,
     };
   } catch (error) {
