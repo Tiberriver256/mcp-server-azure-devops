@@ -10,12 +10,17 @@ import {
   requiresCurrentTags,
 } from '../work-item-patch-core.ts';
 
+export interface UpdateWorkItemExecutionOptions {
+  expand?: WorkItemExpand;
+}
+
 /**
  * Update a work item
  *
  * @param connection The Azure DevOps WebApi connection
  * @param workItemId The ID of the work item to update
  * @param options Options for updating the work item
+ * @param execution Optional internal execution overrides (for example, expand level)
  * @returns The updated work item
  * @throws {AzureDevOpsResourceNotFoundError} If the work item is not found
  */
@@ -23,6 +28,7 @@ export async function updateWorkItem(
   connection: WebApi,
   workItemId: number,
   options: UpdateWorkItemOptions,
+  execution?: UpdateWorkItemExecutionOptions,
 ): Promise<WorkItem> {
   try {
     const witApi = await connection.getWorkItemTrackingApi();
@@ -47,6 +53,8 @@ export async function updateWorkItem(
       throw new Error('At least one field must be provided for update');
     }
 
+    const expand = execution?.expand ?? WorkItemExpand.All;
+
     // Update the work item
     const updatedWorkItem = await witApi.updateWorkItem(
       {}, // customHeaders
@@ -56,7 +64,7 @@ export async function updateWorkItem(
       false, // validateOnly
       false, // bypassRules
       false, // suppressNotifications
-      WorkItemExpand.All, // expand
+      expand, // expand
     );
 
     if (!updatedWorkItem) {

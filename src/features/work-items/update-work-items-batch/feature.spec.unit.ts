@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 import type { WebApi } from 'azure-devops-node-api';
+import { WorkItemExpand } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import { AuthenticationMethod } from '../../../shared/auth/index.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/index.ts';
 import { createAzureDevOpsSession } from '../../../shared/session/azure-devops-session.ts';
@@ -91,6 +92,30 @@ void describe('updateWorkItemsBatch unit', () => {
     assert.deepStrictEqual(byId.get(2), [
       { op: 'add', path: '/fields/System.State', value: 'Resolved' },
     ]);
+    for (const call of m.updateWorkItem.mock.calls) {
+      assert.strictEqual(call.arguments.length, 8);
+      assert.strictEqual(call.arguments[7], WorkItemExpand.None);
+    }
+  });
+
+  void test('passes WorkItemExpand.None as the 8th argument to witApi.updateWorkItem for every item', async () => {
+    const m = setup({ currentTags: 'existing' });
+
+    const result = await updateWorkItemsBatch(m.connection, {
+      items: [
+        { workItemId: 10, title: 'Updated Title' },
+        { workItemId: 11, state: 'Active' },
+        { workItemId: 12, tagsToAdd: ['batch-tag'] },
+      ],
+    });
+
+    assert.strictEqual(result.succeededCount, 3);
+    assert.strictEqual(m.updateWorkItem.mock.callCount(), 3);
+    for (const call of m.updateWorkItem.mock.calls) {
+      assert.strictEqual(call.arguments.length, 8);
+      assert.strictEqual(call.arguments[7], WorkItemExpand.None);
+      assert.notStrictEqual(call.arguments[7], WorkItemExpand.All);
+    }
   });
 
   void test('continues after a failure by default and reports the failed item', async () => {

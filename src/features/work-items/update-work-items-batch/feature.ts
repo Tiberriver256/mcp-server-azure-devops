@@ -1,4 +1,5 @@
 import type { WebApi } from 'azure-devops-node-api';
+import { WorkItemExpand } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
@@ -43,7 +44,9 @@ export async function updateWorkItemsBatch(
         };
       }
       try {
-        const updated = await updateWorkItem(connection, workItemId, options);
+        const updated = await updateWorkItem(connection, workItemId, options, {
+          expand: WorkItemExpand.None,
+        });
         return {
           workItemId,
           status: 'succeeded',
