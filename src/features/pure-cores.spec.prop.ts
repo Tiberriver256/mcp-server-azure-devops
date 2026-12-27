@@ -1170,7 +1170,11 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
             `/${relPath}`,
           );
           assert.strictEqual(new Set(candidates).size, candidates.length);
-          assert.strictEqual(candidates[0], relPath);
+          const expectedPrimary = rootPath
+            ? `${rootPath}/${relPath}`
+            : `${artifactName}/${relPath}`;
+          assert.strictEqual(candidates[0], expectedPrimary);
+          assert.strictEqual(candidates[candidates.length - 1], relPath);
           assert.ok(candidates.includes(`${artifactName}/${relPath}`));
           if (rootPath) {
             assert.ok(candidates.includes(`${rootPath}/${relPath}`));
