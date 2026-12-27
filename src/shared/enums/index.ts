@@ -1,10 +1,42 @@
-import {
-  CommentThreadStatus,
-  CommentType,
-  GitPullRequestMergeStrategy,
-  GitVersionType,
-  PullRequestStatus,
-} from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+/**
+ * Local numeric enum mirrors for `azure-devops-node-api/interfaces/GitInterfaces.js`
+ * so startup-loaded modules never pay the cost of loading the full Git interfaces bundle.
+ */
+const COMMENT_THREAD_STATUS = {
+  Unknown: 0,
+  Active: 1,
+  Fixed: 2,
+  WontFix: 3,
+  Closed: 4,
+  ByDesign: 5,
+  Pending: 6,
+} as const;
+
+const COMMENT_TYPE = {
+  Unknown: 0,
+  Text: 1,
+  CodeChange: 2,
+  System: 3,
+} as const;
+
+const PULL_REQUEST_STATUS = {
+  Active: 1,
+  Abandoned: 2,
+  Completed: 3,
+} as const;
+
+const GIT_PULL_REQUEST_MERGE_STRATEGY = {
+  NoFastForward: 1,
+  Squash: 2,
+  Rebase: 3,
+  RebaseMerge: 4,
+} as const;
+
+const GIT_VERSION_TYPE = {
+  Branch: 0,
+  Tag: 1,
+  Commit: 2,
+} as const;
 
 export interface EnumMapper {
   readonly keys: readonly string[];
@@ -42,39 +74,39 @@ function createEnumMapper(
 }
 
 export const commentThreadStatusMapper = createEnumMapper({
-  unknown: CommentThreadStatus.Unknown,
-  active: CommentThreadStatus.Active,
-  fixed: CommentThreadStatus.Fixed,
-  wontfix: CommentThreadStatus.WontFix,
-  closed: CommentThreadStatus.Closed,
-  bydesign: CommentThreadStatus.ByDesign,
-  pending: CommentThreadStatus.Pending,
+  unknown: COMMENT_THREAD_STATUS.Unknown,
+  active: COMMENT_THREAD_STATUS.Active,
+  fixed: COMMENT_THREAD_STATUS.Fixed,
+  wontfix: COMMENT_THREAD_STATUS.WontFix,
+  closed: COMMENT_THREAD_STATUS.Closed,
+  bydesign: COMMENT_THREAD_STATUS.ByDesign,
+  pending: COMMENT_THREAD_STATUS.Pending,
 });
 
 export const commentTypeMapper = createEnumMapper({
-  unknown: CommentType.Unknown,
-  text: CommentType.Text,
-  codechange: CommentType.CodeChange,
-  system: CommentType.System,
+  unknown: COMMENT_TYPE.Unknown,
+  text: COMMENT_TYPE.Text,
+  codechange: COMMENT_TYPE.CodeChange,
+  system: COMMENT_TYPE.System,
 });
 
 export const pullRequestStatusMapper = createEnumMapper({
-  active: PullRequestStatus.Active,
-  abandoned: PullRequestStatus.Abandoned,
-  completed: PullRequestStatus.Completed,
+  active: PULL_REQUEST_STATUS.Active,
+  abandoned: PULL_REQUEST_STATUS.Abandoned,
+  completed: PULL_REQUEST_STATUS.Completed,
 });
 
 export const pullRequestMergeStrategyMapper = createEnumMapper({
-  noFastForward: GitPullRequestMergeStrategy.NoFastForward,
-  squash: GitPullRequestMergeStrategy.Squash,
-  rebase: GitPullRequestMergeStrategy.Rebase,
-  rebaseMerge: GitPullRequestMergeStrategy.RebaseMerge,
+  noFastForward: GIT_PULL_REQUEST_MERGE_STRATEGY.NoFastForward,
+  squash: GIT_PULL_REQUEST_MERGE_STRATEGY.Squash,
+  rebase: GIT_PULL_REQUEST_MERGE_STRATEGY.Rebase,
+  rebaseMerge: GIT_PULL_REQUEST_MERGE_STRATEGY.RebaseMerge,
 });
 
 export const gitVersionTypeMapper = createEnumMapper({
-  branch: GitVersionType.Branch,
-  commit: GitVersionType.Commit,
-  tag: GitVersionType.Tag,
+  branch: GIT_VERSION_TYPE.Branch,
+  commit: GIT_VERSION_TYPE.Commit,
+  tag: GIT_VERSION_TYPE.Tag,
 });
 
 export function transformCommentThreadStatus(

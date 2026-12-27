@@ -31,3 +31,39 @@ export async function loadLazy<T>(
   }
   return await esmImport();
 }
+
+/**
+ * Create a cached lazy module loader backed by `loadLazy`.
+ *
+ * The first invocation loads the module (deduplicating concurrent callers);
+ * subsequent invocations return the cached module directly without repeating
+ * path resolution or dynamic import overhead. Transient load failures clear
+ * the pending state so later calls may retry.
+ */
+export function createLazyLoader<T>(
+  distRelativeOrBarePath: string,
+  esmImport: () => Promise<T>,
+): () => Promise<T> {
+  let cached: T | undefined;
+  let pending: Promise<T> | undefined;
+
+  return async (): Promise<T> => {
+    if (cached !== undefined) {
+      return cached;
+    }
+    if (pending === undefined) {
+      pending = loadLazy(distRelativeOrBarePath, esmImport).then(
+        (mod) => {
+          cached = mod;
+          pending = undefined;
+          return mod;
+        },
+        (err: unknown) => {
+          pending = undefined;
+          throw err;
+        },
+      );
+    }
+    return await pending;
+  };
+}

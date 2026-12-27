@@ -3,8 +3,14 @@ import type {
   Build,
   BuildDefinitionReference,
 } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
-import { BuildQueryOrder } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import { z } from 'zod';
+
+/**
+ * Mirrors `BuildQueryOrder.QueueTimeDescending` from
+ * `azure-devops-node-api/interfaces/BuildInterfaces.js` without loading the
+ * full Build interfaces bundle at startup.
+ */
+export const BUILD_QUERY_ORDER_QUEUE_TIME_DESCENDING = 4;
 import { normalizeAdoFolderPath } from '../../shared/domain/ado-identifiers.ts';
 import {
   AzureDevOpsResourceNotFoundError,
@@ -271,7 +277,7 @@ export async function resolveRunIdByBuildNumber(
     undefined,
     undefined,
     undefined,
-    BuildQueryOrder.QueueTimeDescending,
+    BUILD_QUERY_ORDER_QUEUE_TIME_DESCENDING,
   )) ?? []) as Build[];
 
   // The API treats "*" in buildNumber as a wildcard, so verify exact matches.

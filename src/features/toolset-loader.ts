@@ -173,98 +173,134 @@ export function resolveNeededToolsets(
   return selectedToolsets.filter((toolset) => neededByAllowlist.has(toolset));
 }
 
+/**
+ * Determine whether at least one tool in the `events` toolset is enabled for
+ * the given tool filter options. Returns `false` if `toolsets` is invalid so
+ * callers can defer validation error reporting to `resolveEnabledTools`.
+ */
+export function hasEnabledEventTools(options: ToolFilterOptions = {}): boolean {
+  let selectedToolsets: readonly ToolsetName[];
+  try {
+    selectedToolsets = resolveSelectedToolsets(options.toolsets);
+  } catch {
+    return false;
+  }
+  if (!selectedToolsets.includes('events')) {
+    return false;
+  }
+
+  const enabledSet =
+    options.enabledTools && options.enabledTools.length > 0
+      ? new Set(options.enabledTools.map((t) => t.trim()))
+      : undefined;
+  const disabledSet =
+    options.disabledTools && options.disabledTools.length > 0
+      ? new Set(options.disabledTools.map((t) => t.trim()))
+      : undefined;
+
+  return KNOWN_TOOLS_BY_TOOLSET.events.some((toolName) => {
+    if (enabledSet && !enabledSet.has(toolName)) {
+      return false;
+    }
+    if (disabledSet && disabledSet.has(toolName)) {
+      return false;
+    }
+    return true;
+  });
+}
+
 const FEATURE_LOADERS: Readonly<
   Record<ToolsetName, () => Promise<FeatureModule>>
 > = {
   users: async () =>
     (
       await loadLazy(
-        './features/users/index.js',
-        () => import('./users/index.ts'),
+        './features/users/feature-module.js',
+        () => import('./users/feature-module.ts'),
       )
     ).usersFeature,
   organizations: async () =>
     (
       await loadLazy(
-        './features/organizations/index.js',
-        () => import('./organizations/index.ts'),
+        './features/organizations/feature-module.js',
+        () => import('./organizations/feature-module.ts'),
       )
     ).organizationsFeature,
   projects: async () =>
     (
       await loadLazy(
-        './features/projects/index.js',
-        () => import('./projects/index.ts'),
+        './features/projects/feature-module.js',
+        () => import('./projects/feature-module.ts'),
       )
     ).projectsFeature,
   repositories: async () =>
     (
       await loadLazy(
-        './features/repositories/index.js',
-        () => import('./repositories/index.ts'),
+        './features/repositories/feature-module.js',
+        () => import('./repositories/feature-module.ts'),
       )
     ).repositoriesFeature,
   'work-items': async () =>
     (
       await loadLazy(
-        './features/work-items/index.js',
-        () => import('./work-items/index.ts'),
+        './features/work-items/feature-module.js',
+        () => import('./work-items/feature-module.ts'),
       )
     ).workItemsFeature,
   search: async () =>
     (
       await loadLazy(
-        './features/search/index.js',
-        () => import('./search/index.ts'),
+        './features/search/feature-module.js',
+        () => import('./search/feature-module.ts'),
       )
     ).searchFeature,
   'pull-requests': async () =>
     (
       await loadLazy(
-        './features/pull-requests/index.js',
-        () => import('./pull-requests/index.ts'),
+        './features/pull-requests/feature-module.js',
+        () => import('./pull-requests/feature-module.ts'),
       )
     ).pullRequestsFeature,
   pipelines: async () =>
     (
       await loadLazy(
-        './features/pipelines/index.js',
-        () => import('./pipelines/index.ts'),
+        './features/pipelines/feature-module.js',
+        () => import('./pipelines/feature-module.ts'),
       )
     ).pipelinesFeature,
   wikis: async () =>
     (
       await loadLazy(
-        './features/wikis/index.js',
-        () => import('./wikis/index.ts'),
+        './features/wikis/feature-module.js',
+        () => import('./wikis/feature-module.ts'),
       )
     ).wikisFeature,
   'test-plans': async () =>
     (
       await loadLazy(
-        './features/test-plans/index.js',
-        () => import('./test-plans/index.ts'),
+        './features/test-plans/feature-module.js',
+        () => import('./test-plans/feature-module.ts'),
       )
     ).testPlansFeature,
   work: async () =>
     (
       await loadLazy(
-        './features/work/index.js',
-        () => import('./work/index.ts'),
+        './features/work/feature-module.js',
+        () => import('./work/feature-module.ts'),
       )
     ).workFeature,
   analytics: async () =>
     (
       await loadLazy(
-        './features/analytics/index.js',
-        () => import('./analytics/index.ts'),
+        './features/analytics/feature-module.js',
+        () => import('./analytics/feature-module.ts'),
       )
     ).analyticsFeature,
   events: async () =>
     (
       await loadLazy(
-        './features/events/index.js',
-        () => import('./events/index.ts'),
+        './features/events/feature-module.js',
+        () => import('./events/feature-module.ts'),
       )
     ).eventsFeature,
 };

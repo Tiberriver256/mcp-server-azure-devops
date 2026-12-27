@@ -1,4 +1,4 @@
-import {
+import type {
   SuiteExpand,
   TestSuiteType,
 } from 'azure-devops-node-api/interfaces/TestPlanInterfaces.js';
@@ -13,6 +13,23 @@ import { extractContinuationToken } from '../../shared/http/http-client.ts';
 import { getVersionedVsoCollection } from '../../shared/http/vso-rest-client.ts';
 import type { SuiteExpandOption, TestSuiteTypeOption } from './types.ts';
 export { formatTestStepsXml } from './test-case-steps-core.ts';
+
+/**
+ * Mirrors `SuiteExpand` and `TestSuiteType` from
+ * `azure-devops-node-api/interfaces/TestPlanInterfaces.js` without loading the
+ * full TestPlan interfaces bundle at startup.
+ */
+export const SUITE_EXPAND = {
+  None: 0,
+  Children: 1,
+  DefaultTesters: 2,
+} as const;
+
+export const TEST_SUITE_TYPE = {
+  DynamicTestSuite: 1,
+  StaticTestSuite: 2,
+  RequirementTestSuite: 3,
+} as const;
 
 export { extractContinuationToken };
 
@@ -57,11 +74,11 @@ export function mapSuiteExpand(
 ): SuiteExpand | undefined {
   switch (expand) {
     case 'none':
-      return SuiteExpand.None;
+      return SUITE_EXPAND.None;
     case 'children':
-      return SuiteExpand.Children;
+      return SUITE_EXPAND.Children;
     case 'defaultTesters':
-      return SuiteExpand.DefaultTesters;
+      return SUITE_EXPAND.DefaultTesters;
     default:
       return undefined;
   }
@@ -73,12 +90,12 @@ export function mapSuiteExpand(
 export function mapSuiteType(suiteType: TestSuiteTypeOption): TestSuiteType {
   switch (suiteType) {
     case 'dynamicTestSuite':
-      return TestSuiteType.DynamicTestSuite;
+      return TEST_SUITE_TYPE.DynamicTestSuite;
     case 'requirementTestSuite':
-      return TestSuiteType.RequirementTestSuite;
+      return TEST_SUITE_TYPE.RequirementTestSuite;
     case 'staticTestSuite':
     default:
-      return TestSuiteType.StaticTestSuite;
+      return TEST_SUITE_TYPE.StaticTestSuite;
   }
 }
 
