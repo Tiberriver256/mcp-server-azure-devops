@@ -4,12 +4,24 @@ import type { Mock } from 'node:test';
 import type { WebApi } from 'azure-devops-node-api';
 import type { IGitApi } from 'azure-devops-node-api/GitApi.js';
 import {
+  GitObjectType,
   GitVersionType,
   VersionControlRecursionType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
-import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsAuthenticationError,
+  AzureDevOpsError,
+  AzureDevOpsPermissionError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import { getFileContent } from './feature.ts';
 import { Readable } from 'stream';
+
+interface MockHttpStream extends Readable {
+  statusCode?: number;
+  statusMessage?: string;
+  headers?: Record<string, string | string[] | undefined>;
+}
 
 void describe('getFileContent', () => {
   let mockConnection: WebApi;
@@ -28,11 +40,30 @@ void describe('getFileContent', () => {
     gitObjectType: 'blob',
   };
 
-  // Helper function to create a readable stream from a string
-  function createReadableStream(content: string): Readable {
-    const stream = new Readable();
-    stream.push(content);
+  // Helper function to create a readable stream from a string or buffer
+  function createReadableStream(content: string | Buffer): Readable {
+    const stream = new Readable({
+      read() {},
+    });
+    if (content.length > 0) {
+      stream.push(content);
+    }
     stream.push(null); // Signals the end of the stream
+    return stream;
+  }
+
+  function createHttpStream(
+    content: string | Buffer,
+    options: {
+      statusCode?: number;
+      statusMessage?: string;
+      headers?: Record<string, string | string[] | undefined>;
+    },
+  ): MockHttpStream {
+    const stream = createReadableStream(content) as MockHttpStream;
+    stream.statusCode = options.statusCode;
+    stream.statusMessage = options.statusMessage;
+    stream.headers = options.headers;
     return stream;
   }
 
@@ -54,7 +85,7 @@ void describe('getFileContent', () => {
     } as unknown as WebApi;
   });
 
-  void it('should get file content for a file in the default branch', async () => {
+  void it('should get file content for a file in the default branch in a single API call', async () => {
     const result = await getFileContent(
       mockConnection,
       mockProjectId,
@@ -63,19 +94,7 @@ void describe('getFileContent', () => {
     );
 
     assert.strictEqual(mockGetGitApi.mock.callCount(), 1);
-    assert.strictEqual(mockGetItems.mock.callCount(), 1);
-    assert.deepStrictEqual(mockGetItems.mock.calls[0]?.arguments, [
-      mockRepositoryId,
-      mockProjectId,
-      mockFilePath,
-      VersionControlRecursionType.OneLevel,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-    ]);
-
+    assert.strictEqual(mockGetItems.mock.callCount(), 0);
     assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
     assert.deepStrictEqual(mockGetItemContent.mock.calls[0]?.arguments, [
       mockRepositoryId,
@@ -96,7 +115,7 @@ void describe('getFileContent', () => {
     });
   });
 
-  void it('should get file content for a file in a specific branch', async () => {
+  void it('should get file content for a file in a specific branch in a single API call', async () => {
     const branchName = 'test-branch';
     const versionDescriptor = {
       versionType: GitVersionType.Branch,
@@ -116,19 +135,7 @@ void describe('getFileContent', () => {
     );
 
     assert.strictEqual(mockGetGitApi.mock.callCount(), 1);
-    assert.strictEqual(mockGetItems.mock.callCount(), 1);
-    assert.deepStrictEqual(mockGetItems.mock.calls[0]?.arguments, [
-      mockRepositoryId,
-      mockProjectId,
-      mockFilePath,
-      VersionControlRecursionType.OneLevel,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      versionDescriptor,
-    ]);
-
+    assert.strictEqual(mockGetItems.mock.callCount(), 0);
     assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
     assert.deepStrictEqual(mockGetItemContent.mock.calls[0]?.arguments, [
       mockRepositoryId,
@@ -149,13 +156,7 @@ void describe('getFileContent', () => {
     });
   });
 
-  void it('should throw an error if the file is not found', async () => {
-    // Mock getItems to throw an error
-    mockGetItems.mock.mockImplementation(() =>
-      Promise.reject(new Error('Item not found')),
-    );
-
-    // Mock getItemContent to throw a specific error indicating not found
+  void it('should throw AzureDevOpsResourceNotFoundError without calling getItems if the file is not found', async () => {
     mockGetItemContent.mock.mockImplementation(() =>
       Promise.reject(new Error('Item not found')),
     );
@@ -170,46 +171,59 @@ void describe('getFileContent', () => {
         ),
       AzureDevOpsResourceNotFoundError,
     );
+
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(mockGetItems.mock.callCount(), 0);
   });
 
-  void it('should get directory content if the path is a directory', async () => {
-    const dirPath = '/path/to/dir';
-    const mockDirectoryItems = [
-      {
-        path: `${dirPath}/file1.txt`,
-        gitObjectType: 'blob',
-        isFolder: false,
-      },
-      {
-        path: `${dirPath}/file2.md`,
-        gitObjectType: 'blob',
-        isFolder: false,
-      },
-      {
-        path: `${dirPath}/subdir`,
-        gitObjectType: 'tree',
-        isFolder: true,
-      },
-    ];
-
-    // Mock getItems to return multiple items, indicating a directory
-    mockGetItems.mock.mockImplementation(() =>
-      Promise.resolve(mockDirectoryItems),
+  void it('should handle HTTP 404 stream response without calling getItems and destroy the stream', async () => {
+    const responseStream = createHttpStream('{"message":"Not Found"}', {
+      statusCode: 404,
+      statusMessage: 'Not Found',
+      headers: { 'content-type': 'application/json' },
+    });
+    const destroySpy = mock.method(responseStream, 'destroy');
+    mockGetItemContent.mock.mockImplementation(() =>
+      Promise.resolve(responseStream),
     );
+
+    await assert.rejects(
+      () =>
+        getFileContent(
+          mockConnection,
+          mockProjectId,
+          mockRepositoryId,
+          '/missing/file.ts',
+        ),
+      AzureDevOpsResourceNotFoundError,
+    );
+
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(mockGetItems.mock.callCount(), 0);
+    assert.strictEqual(destroySpy.mock.callCount(), 1);
+  });
+
+  void it('should fast-path root directory "/" directly to getItems without calling getItemContent', async () => {
+    const mockRootItems = [
+      { path: '/README.md', gitObjectType: 'blob', isFolder: false },
+      { path: '/src', gitObjectType: 'tree', isFolder: true },
+    ];
+    mockGetItems.mock.mockImplementation(() => Promise.resolve(mockRootItems));
 
     const result = await getFileContent(
       mockConnection,
       mockProjectId,
       mockRepositoryId,
-      dirPath,
+      '/',
     );
 
     assert.strictEqual(mockGetGitApi.mock.callCount(), 1);
     assert.strictEqual(mockGetItems.mock.callCount(), 1);
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 0);
     assert.deepStrictEqual(mockGetItems.mock.calls[0]?.arguments, [
       mockRepositoryId,
       mockProjectId,
-      dirPath,
+      '/',
       VersionControlRecursionType.OneLevel,
       undefined,
       undefined,
@@ -217,17 +231,13 @@ void describe('getFileContent', () => {
       undefined,
       undefined,
     ]);
-
-    // Should not attempt to get file content for a directory
-    assert.strictEqual(mockGetItemContent.mock.callCount(), 0);
-
     assert.deepStrictEqual(result, {
-      content: JSON.stringify(mockDirectoryItems, null, 2),
+      content: JSON.stringify(mockRootItems, null, 2),
       isDirectory: true,
     });
   });
 
-  void it('should handle a directory path with trailing slash', async () => {
+  void it('should handle a directory path with trailing slash in a single getItems call', async () => {
     const dirPath = '/path/to/dir/';
     const mockDirectoryItems = [
       {
@@ -249,6 +259,12 @@ void describe('getFileContent', () => {
       dirPath,
     );
 
+    assert.strictEqual(mockGetItems.mock.callCount(), 1);
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 0);
+    assert.strictEqual(
+      mockGetItems.mock.calls[0]?.arguments[2],
+      '/path/to/dir',
+    );
     assert.strictEqual(result.isDirectory, true);
     assert.strictEqual(
       result.content,
@@ -256,38 +272,7 @@ void describe('getFileContent', () => {
     );
   });
 
-  void it('normalizes backslashes, duplicate slashes, and refs/heads/ branch version descriptors', async () => {
-    const result = await getFileContent(
-      mockConnection,
-      mockProjectId,
-      mockRepositoryId,
-      'path\\to\\\\file.txt',
-      {
-        versionType: GitVersionType.Branch,
-        version: '  refs/heads/test-branch  ',
-      },
-    );
-
-    assert.strictEqual(
-      mockGetItems.mock.calls[0]?.arguments[2],
-      '/path/to/file.txt',
-    );
-    assert.deepStrictEqual(mockGetItems.mock.calls[0]?.arguments[8], {
-      version: 'test-branch',
-      versionType: GitVersionType.Branch,
-      versionOptions: undefined,
-    });
-    assert.strictEqual(
-      mockGetItemContent.mock.calls[0]?.arguments[1],
-      '/path/to/file.txt',
-    );
-    assert.deepStrictEqual(result, {
-      content: mockFileContent,
-      isDirectory: false,
-    });
-  });
-
-  void it('preserves directory listing hint for backslash-terminated paths', async () => {
+  void it('preserves directory listing hint for backslash-terminated paths in a single getItems call', async () => {
     const mockDirectoryItems = [
       { path: '/src/index.ts', gitObjectType: 'blob', isFolder: false },
     ];
@@ -302,7 +287,354 @@ void describe('getFileContent', () => {
       'src\\',
     );
 
+    assert.strictEqual(mockGetItems.mock.callCount(), 1);
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 0);
     assert.strictEqual(mockGetItems.mock.calls[0]?.arguments[2], '/src');
     assert.strictEqual(result.isDirectory, true);
+  });
+
+  void it('normalizes backslashes, duplicate slashes, and refs/heads/ branch version descriptors', async () => {
+    const result = await getFileContent(
+      mockConnection,
+      mockProjectId,
+      mockRepositoryId,
+      'path\\to\\\\file.txt',
+      {
+        versionType: GitVersionType.Branch,
+        version: '  refs/heads/test-branch  ',
+      },
+    );
+
+    assert.strictEqual(mockGetItems.mock.callCount(), 0);
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(
+      mockGetItemContent.mock.calls[0]?.arguments[1],
+      '/path/to/file.txt',
+    );
+    assert.deepStrictEqual(mockGetItemContent.mock.calls[0]?.arguments[8], {
+      version: 'test-branch',
+      versionType: GitVersionType.Branch,
+      versionOptions: undefined,
+    });
+    assert.deepStrictEqual(result, {
+      content: mockFileContent,
+      isDirectory: false,
+    });
+  });
+
+  void it('falls back to getItems when an ambiguous directory path returns HTTP 400', async () => {
+    const dirPath = '/path/to/dir';
+    const mockDirectoryItems = [
+      { path: `${dirPath}/file1.txt`, gitObjectType: 'blob', isFolder: false },
+      { path: `${dirPath}/subdir`, gitObjectType: 'tree', isFolder: true },
+    ];
+    const responseStream = createHttpStream('Bad Request', {
+      statusCode: 400,
+      statusMessage: 'Bad Request',
+    });
+    const destroySpy = mock.method(responseStream, 'destroy');
+
+    mockGetItemContent.mock.mockImplementation(() =>
+      Promise.resolve(responseStream),
+    );
+    mockGetItems.mock.mockImplementation(() =>
+      Promise.resolve(mockDirectoryItems),
+    );
+
+    const result = await getFileContent(
+      mockConnection,
+      mockProjectId,
+      mockRepositoryId,
+      dirPath,
+    );
+
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(destroySpy.mock.callCount(), 1);
+    assert.strictEqual(mockGetItems.mock.callCount(), 1);
+    assert.deepStrictEqual(mockGetItems.mock.calls[0]?.arguments, [
+      mockRepositoryId,
+      mockProjectId,
+      dirPath,
+      VersionControlRecursionType.OneLevel,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    assert.deepStrictEqual(result, {
+      content: JSON.stringify(mockDirectoryItems, null, 2),
+      isDirectory: true,
+    });
+  });
+
+  void it('falls back to getItems when an ambiguous directory path returns HTTP 406', async () => {
+    const dirPath = '/path/to/dir';
+    const mockDirectoryItems = [
+      { path: dirPath, gitObjectType: GitObjectType.Tree, isFolder: true },
+    ];
+    const responseStream = createHttpStream('Not Acceptable', {
+      statusCode: 406,
+      statusMessage: 'Not Acceptable',
+    });
+    const destroySpy = mock.method(responseStream, 'destroy');
+
+    mockGetItemContent.mock.mockImplementation(() =>
+      Promise.resolve(responseStream),
+    );
+    mockGetItems.mock.mockImplementation(() =>
+      Promise.resolve(mockDirectoryItems),
+    );
+
+    const result = await getFileContent(
+      mockConnection,
+      mockProjectId,
+      mockRepositoryId,
+      dirPath,
+    );
+
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(destroySpy.mock.callCount(), 1);
+    assert.strictEqual(mockGetItems.mock.callCount(), 1);
+    assert.deepStrictEqual(result, {
+      content: JSON.stringify(mockDirectoryItems, null, 2),
+      isDirectory: true,
+    });
+  });
+
+  void it('falls back to getItems when HTTP 200 application/json returns a folder GitItem', async () => {
+    const dirPath = '/path/to/dir';
+    const mockDirectoryItems = [
+      { path: `${dirPath}/file1.txt`, gitObjectType: 'blob', isFolder: false },
+      { path: `${dirPath}/file2.md`, gitObjectType: 'blob', isFolder: false },
+    ];
+
+    for (const folderMetadata of [
+      { path: dirPath, isFolder: true },
+      { path: dirPath, gitObjectType: 'tree' },
+      { path: dirPath, gitObjectType: GitObjectType.Tree },
+    ]) {
+      mockGetItemContent.mock.resetCalls();
+      mockGetItems.mock.resetCalls();
+      mockGetItemContent.mock.mockImplementation(() =>
+        Promise.resolve(
+          createHttpStream(JSON.stringify(folderMetadata), {
+            statusCode: 200,
+            headers: {
+              'content-type':
+                'application/json; charset=utf-8; api-version=7.2-preview.1',
+            },
+          }),
+        ),
+      );
+      mockGetItems.mock.mockImplementation(() =>
+        Promise.resolve(mockDirectoryItems),
+      );
+
+      const result = await getFileContent(
+        mockConnection,
+        mockProjectId,
+        mockRepositoryId,
+        dirPath,
+      );
+
+      assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+      assert.strictEqual(mockGetItems.mock.callCount(), 1);
+      assert.deepStrictEqual(result, {
+        content: JSON.stringify(mockDirectoryItems, null, 2),
+        isDirectory: true,
+      });
+    }
+  });
+
+  void it('falls back to getItems when getItemContent rejects with a folder-related error', async () => {
+    const dirPath = '/path/to/dir';
+    const mockDirectoryItems = [
+      { path: `${dirPath}/file1.txt`, gitObjectType: 'blob', isFolder: false },
+      { path: `${dirPath}/file2.txt`, gitObjectType: 'blob', isFolder: false },
+    ];
+
+    mockGetItemContent.mock.mockImplementation(() =>
+      Promise.reject(
+        new Error('The requested item is a folder and cannot be downloaded'),
+      ),
+    );
+    mockGetItems.mock.mockImplementation(() =>
+      Promise.resolve(mockDirectoryItems),
+    );
+
+    const result = await getFileContent(
+      mockConnection,
+      mockProjectId,
+      mockRepositoryId,
+      dirPath,
+    );
+
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(mockGetItems.mock.callCount(), 1);
+    assert.deepStrictEqual(result, {
+      content: JSON.stringify(mockDirectoryItems, null, 2),
+      isDirectory: true,
+    });
+  });
+
+  void it('throws AzureDevOpsResourceNotFoundError when directory fallback returns no directory items', async () => {
+    mockGetItemContent.mock.mockImplementation(() =>
+      Promise.resolve(
+        createHttpStream('Bad Request', {
+          statusCode: 400,
+          statusMessage: 'Bad Request',
+        }),
+      ),
+    );
+    mockGetItems.mock.mockImplementation(() => Promise.resolve([]));
+
+    await assert.rejects(
+      () =>
+        getFileContent(
+          mockConnection,
+          mockProjectId,
+          mockRepositoryId,
+          '/ambiguous/path',
+        ),
+      AzureDevOpsResourceNotFoundError,
+    );
+
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(mockGetItems.mock.callCount(), 1);
+  });
+
+  void it('returns raw JSON file content unchanged when served as application/octet-stream', async () => {
+    const rawJson = JSON.stringify({ isFolder: true, gitObjectType: 'tree' });
+    mockGetItemContent.mock.mockImplementation(() =>
+      Promise.resolve(
+        createHttpStream(rawJson, {
+          statusCode: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        }),
+      ),
+    );
+
+    const result = await getFileContent(
+      mockConnection,
+      mockProjectId,
+      mockRepositoryId,
+      '/config/sample.json',
+    );
+
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(mockGetItems.mock.callCount(), 0);
+    assert.deepStrictEqual(result, {
+      content: rawJson,
+      isDirectory: false,
+    });
+  });
+
+  void it('propagates non-404 HTTP errors (401, 403, 500) without calling getItems and destroys the stream', async () => {
+    const cases = [
+      {
+        statusCode: 401,
+        statusMessage: 'Unauthorized',
+        expectedError: AzureDevOpsAuthenticationError,
+        expectedName: 'AzureDevOpsAuthenticationError',
+      },
+      {
+        statusCode: 403,
+        statusMessage: 'Forbidden',
+        expectedError: AzureDevOpsPermissionError,
+        expectedName: 'AzureDevOpsPermissionError',
+      },
+      {
+        statusCode: 500,
+        statusMessage: 'Internal Server Error',
+        expectedError: AzureDevOpsError,
+        expectedName: 'AzureDevOpsError',
+      },
+    ];
+
+    for (const testCase of cases) {
+      mockGetItemContent.mock.resetCalls();
+      mockGetItems.mock.resetCalls();
+
+      const responseStream = createHttpStream(testCase.statusMessage, {
+        statusCode: testCase.statusCode,
+        statusMessage: testCase.statusMessage,
+      });
+      const destroySpy = mock.method(responseStream, 'destroy');
+      mockGetItemContent.mock.mockImplementation(() =>
+        Promise.resolve(responseStream),
+      );
+
+      const rejectedError = await getFileContent(
+        mockConnection,
+        mockProjectId,
+        mockRepositoryId,
+        '/path/to/file.txt',
+      ).catch((error: unknown) => error);
+
+      assert.throws(() => {
+        throw rejectedError;
+      }, testCase.expectedError);
+      assert.ok(rejectedError instanceof Error);
+      assert.strictEqual(rejectedError.name, testCase.expectedName);
+      if (testCase.statusCode === 500) {
+        assert.ok(!(rejectedError instanceof AzureDevOpsResourceNotFoundError));
+      }
+
+      assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+      assert.strictEqual(mockGetItems.mock.callCount(), 0);
+      assert.strictEqual(destroySpy.mock.callCount(), 1);
+    }
+  });
+
+  void it('handles binary and empty file streams in a single getItemContent call', async () => {
+    const binaryBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]);
+    mockGetItemContent.mock.mockImplementation(() =>
+      Promise.resolve(
+        createHttpStream(binaryBytes, {
+          statusCode: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        }),
+      ),
+    );
+
+    const binaryResult = await getFileContent(
+      mockConnection,
+      mockProjectId,
+      mockRepositoryId,
+      '/assets/logo.png',
+    );
+
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(mockGetItems.mock.callCount(), 0);
+    assert.deepStrictEqual(binaryResult, {
+      content: binaryBytes.toString('utf8'),
+      isDirectory: false,
+    });
+
+    mockGetItemContent.mock.resetCalls();
+    mockGetItems.mock.resetCalls();
+    mockGetItemContent.mock.mockImplementation(() =>
+      Promise.resolve(
+        createHttpStream('', {
+          statusCode: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        }),
+      ),
+    );
+
+    const emptyResult = await getFileContent(
+      mockConnection,
+      mockProjectId,
+      mockRepositoryId,
+      '/empty.txt',
+    );
+
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 1);
+    assert.strictEqual(mockGetItems.mock.callCount(), 0);
+    assert.deepStrictEqual(emptyResult, {
+      content: '',
+      isDirectory: false,
+    });
   });
 });
