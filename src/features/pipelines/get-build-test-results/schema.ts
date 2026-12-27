@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import {
   buildNumberField,
+  pipelineIdField,
   pipelineNameField,
+  projectIdField,
   refineRunReference,
+  runIdField,
 } from '../run-reference.ts';
 
 export const TEST_OUTCOME_NAMES = [
@@ -38,27 +41,10 @@ const TestOutcomeValueSchema = z.union([
 
 export const GetBuildTestResultsSchema = z
   .object({
-    projectId: z
-      .string()
-      .optional()
-      .describe(
-        'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)',
-      ),
-    runId: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe(
-        'Pipeline run (build) ID. Alternatively provide buildNumber together with pipelineName or pipelineId',
-      ),
+    projectId: projectIdField,
+    runId: runIdField,
     buildNumber: buildNumberField,
-    pipelineId: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe('Optional pipeline numeric ID that scopes buildNumber lookups'),
+    pipelineId: pipelineIdField,
     pipelineName: pipelineNameField,
     outcomes: z
       .union([z.literal('all'), z.array(TestOutcomeValueSchema).min(1)])
