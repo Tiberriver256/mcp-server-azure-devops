@@ -2,12 +2,18 @@ import type { WebApi } from 'azure-devops-node-api';
 import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
-import { buildGitChangesDiffs } from '../../../shared/utils/git-diff.ts';
+import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
+import {
+  BLOB_FETCH_CONCURRENCY,
+  buildGitChangesDiffs,
+} from '../../../shared/utils/git-diff.ts';
 import type {
   CommitWithContent,
   ListCommitsOptions,
   ListCommitsResponse,
 } from '../types.ts';
+
+export const COMMIT_HYDRATION_CONCURRENCY = 4;
 
 /**
  * List commits on a branch including their file-level diffs with bounded
@@ -37,37 +43,54 @@ export async function listCommits(
       return { commits: [] };
     }
 
-    const commitsWithContent: CommitWithContent[] = [];
+    const validCommits = commits.filter(
+      (commit): commit is typeof commit & { commitId: string } =>
+        typeof commit.commitId === 'string' && commit.commitId.length > 0,
+    );
 
-    for (const commit of commits) {
-      const commitId = commit.commitId;
-      if (!commitId) {
-        continue;
-      }
-
-      const commitChanges = await gitApi.getChanges(
-        commitId,
-        options.repositoryId,
-        options.projectId,
-      );
-      const changeEntries = commitChanges?.changes ?? [];
-      const files = await buildGitChangesDiffs(
-        gitApi,
-        options.repositoryId,
-        options.projectId,
-        changeEntries,
-      );
-
-      commitsWithContent.push({
-        commitId,
-        comment: commit.comment,
-        author: commit.author,
-        committer: commit.committer,
-        url: commit.url,
-        parents: commit.parents,
-        files,
-      });
+    if (validCommits.length === 0) {
+      return { commits: [] };
     }
+
+    const activeCommitConcurrency = Math.min(
+      COMMIT_HYDRATION_CONCURRENCY,
+      validCommits.length,
+    );
+    const diffConcurrency = Math.max(
+      1,
+      Math.floor(BLOB_FETCH_CONCURRENCY / activeCommitConcurrency),
+    );
+
+    const commitsWithContent = await mapWithConcurrency(
+      validCommits,
+      activeCommitConcurrency,
+      async (commit): Promise<CommitWithContent> => {
+        const commitId = commit.commitId;
+        const commitChanges = await gitApi.getChanges(
+          commitId,
+          options.repositoryId,
+          options.projectId,
+        );
+        const changeEntries = commitChanges?.changes ?? [];
+        const files = await buildGitChangesDiffs(
+          gitApi,
+          options.repositoryId,
+          options.projectId,
+          changeEntries,
+          { concurrency: diffConcurrency },
+        );
+
+        return {
+          commitId,
+          comment: commit.comment,
+          author: commit.author,
+          committer: commit.committer,
+          url: commit.url,
+          parents: commit.parents,
+          files,
+        };
+      },
+    );
 
     return { commits: commitsWithContent };
   } catch (error) {
