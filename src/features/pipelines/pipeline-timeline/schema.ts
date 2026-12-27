@@ -1,37 +1,23 @@
 import { z } from 'zod';
 import {
   buildNumberField,
+  pipelineIdField,
   pipelineNameField,
+  projectIdField,
   refineRunReference,
+  runIdField,
 } from '../run-reference.ts';
 
 export const GetPipelineTimelineSchema = z
   .object({
-    projectId: z
-      .string()
-      .optional()
-      .describe(
-        'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)',
-      ),
-    runId: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe(
-        'Pipeline run (build) ID. Alternatively provide buildNumber together with pipelineName or pipelineId',
-      ),
+    projectId: projectIdField,
+    runId: runIdField,
     buildNumber: buildNumberField,
     timelineId: z
       .string()
       .optional()
       .describe('Optional timeline GUID to select a specific timeline record'),
-    pipelineId: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe('Optional pipeline numeric ID that scopes buildNumber lookups'),
+    pipelineId: pipelineIdField,
     pipelineName: pipelineNameField,
     state: z
       .union([

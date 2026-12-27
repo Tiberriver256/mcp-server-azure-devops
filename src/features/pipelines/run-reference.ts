@@ -30,6 +30,32 @@ export interface ResolvedRunReference {
 
 const MAX_CANDIDATES_SHOWN = 10;
 
+export const projectIdField = z
+  .string()
+  .optional()
+  .describe(
+    'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)',
+  );
+
+export const runIdField = z
+  .number()
+  .int()
+  .min(1)
+  .optional()
+  .describe(
+    'Pipeline run (build) ID. Alternatively provide buildNumber together with pipelineName or pipelineId',
+  );
+
+const optionalPipelineIdBase = z.number().int().min(1).optional();
+
+export const pipelineIdField = optionalPipelineIdBase.describe(
+  'Optional pipeline numeric ID that scopes buildNumber lookups',
+);
+
+export const validatedPipelineIdField = optionalPipelineIdBase.describe(
+  'Optional pipeline numeric ID that scopes buildNumber lookups and validates the run belongs to this pipeline',
+);
+
 export const pipelineNameField = z
   .string()
   .trim()
