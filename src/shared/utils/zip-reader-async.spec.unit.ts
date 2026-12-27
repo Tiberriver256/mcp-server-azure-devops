@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { performance } from 'node:perf_hooks';
 import { describe, it } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { AzureDevOpsError } from '../errors/index.ts';
@@ -355,35 +354,42 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
     const zip = readZipArchive(archiveBuf);
     const entry = zip.entries[0];
 
-    let immediateFired = false;
-    let ticksDuringInflate = 0;
-    let maxGapMs = 0;
-    let lastTick = performance.now();
-
-    const timer = setInterval(() => {
-      const now = performance.now();
-      maxGapMs = Math.max(maxGapMs, now - lastTick);
-      lastTick = now;
-      ticksDuringInflate++;
-    }, 5);
+    // Inflate multiple entries concurrently on the libuv threadpool while
+    // counting event-loop check-phase turns (deterministic across fast/slow CPUs
+    // unlike a fixed 5ms setInterval timer).
+    let immediateTurns = 0;
+    let done = false;
+    let handle: NodeJS.Immediate | undefined;
+    const scheduleImmediate = (): void => {
+      if (done) {
+        return;
+      }
+      handle = setImmediate(() => {
+        if (!done) {
+          immediateTurns += 1;
+          scheduleImmediate();
+        }
+      });
+    };
 
     try {
-      setImmediate(() => {
-        immediateFired = true;
-      });
-      const text = await readZipEntryTextAsync(archiveBuf, entry, targetBytes);
-      assert.strictEqual(text.length, targetBytes);
-      assert.strictEqual(
-        immediateFired,
-        true,
-        'Expected setImmediate to run while inflateRaw executes on the libuv threadpool',
-      );
+      scheduleImmediate();
+      const results = await Promise.all([
+        readZipEntryTextAsync(archiveBuf, entry, targetBytes),
+        readZipEntryTextAsync(archiveBuf, entry, targetBytes),
+      ]);
+      for (const text of results) {
+        assert.strictEqual(text.length, targetBytes);
+      }
       assert.ok(
-        ticksDuringInflate >= 1,
-        `Expected 5ms interval ticks during async inflate, saw ${ticksDuringInflate} (max gap ${maxGapMs.toFixed(2)}ms)`,
+        immediateTurns >= 1,
+        `Expected event-loop setImmediate turns while inflateRaw executes on the libuv threadpool, saw ${immediateTurns}`,
       );
     } finally {
-      clearInterval(timer);
+      done = true;
+      if (handle !== undefined) {
+        clearImmediate(handle);
+      }
     }
   });
 });

@@ -6,6 +6,7 @@ import {
   AzureDevOpsResourceNotFoundError,
 } from '../../../shared/errors/index.ts';
 import { createHttpClient } from '../../../shared/http/http-client.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { probeFirstWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import { streamToBuffer } from '../../../shared/utils/stream.ts';
@@ -57,12 +58,15 @@ async function getContainerItemStream(
   containerId: number,
   projectId: string,
   candidatePaths: string[],
+  signal?: AbortSignal,
 ): Promise<{ stream: NodeJS.ReadableStream; path: string } | null> {
+  throwIfAborted(signal);
   if (typeof connection.getFileContainerApi !== 'function') {
     return null;
   }
 
   const fileContainerApi = await connection.getFileContainerApi();
+  throwIfAborted(signal);
   if (!fileContainerApi || typeof fileContainerApi.getItem !== 'function') {
     return null;
   }
@@ -78,9 +82,10 @@ async function getContainerItemStream(
     }
   }
 
-  return await probeFirstWithConcurrency(
+  const resolved = await probeFirstWithConcurrency(
     probeTargets,
     async ({ scope, path }) => {
+      throwIfAborted(signal);
       try {
         const response = await fileContainerApi.getItem(
           containerId,
@@ -100,6 +105,9 @@ async function getContainerItemStream(
         }
         return null;
       } catch (error) {
+        if (signal?.aborted) {
+          throwIfAborted(signal);
+        }
         const message = error instanceof Error ? error.message : String(error);
         if (/\b403\b|forbidden|access/i.test(message)) {
           throw new AzureDevOpsAuthenticationError(
@@ -116,6 +124,13 @@ async function getContainerItemStream(
       onDiscard: ({ stream }) => discardReadableStream(stream),
     },
   );
+  if (signal?.aborted) {
+    if (resolved) {
+      discardReadableStream(resolved.stream);
+    }
+    throwIfAborted(signal);
+  }
+  return resolved;
 }
 
 async function downloadFromContainer(
@@ -124,6 +139,7 @@ async function downloadFromContainer(
   artifactName: string,
   artifact: BuildArtifact,
   relativePath: string,
+  signal?: AbortSignal,
 ): Promise<PipelineArtifactContent | null> {
   const { containerId, rootPath } = extractContainerInfo(artifact.resource);
   if (typeof containerId !== 'number') {
@@ -140,6 +156,7 @@ async function downloadFromContainer(
     containerId,
     projectId,
     pathCandidates,
+    signal,
   );
 
   if (!resolved) {
@@ -148,7 +165,12 @@ async function downloadFromContainer(
     );
   }
 
+  if (signal?.aborted) {
+    discardReadableStream(resolved.stream);
+    throwIfAborted(signal);
+  }
   const buffer = await streamToBuffer(resolved.stream, MAX_ARTIFACT_ZIP_BYTES);
+  throwIfAborted(signal);
   return {
     artifact: artifactName,
     path: resolved.path,
@@ -166,12 +188,14 @@ async function downloadFromPipelineArtifact(
   pipelineId?: number,
   ctx?: ToolContext,
 ): Promise<PipelineArtifactContent> {
+  throwIfAborted(ctx?.signal);
   const resolvedPipelineId = await resolvePipelineId(
     connection,
     projectId,
     runId,
     pipelineId,
   );
+  throwIfAborted(ctx?.signal);
 
   if (typeof resolvedPipelineId !== 'number') {
     throw new AzureDevOpsResourceNotFoundError(
@@ -180,6 +204,7 @@ async function downloadFromPipelineArtifact(
   }
 
   const pipelinesApi = await connection.getPipelinesApi();
+  throwIfAborted(ctx?.signal);
   const artifactDetails = await pipelinesApi.getArtifact(
     projectId,
     resolvedPipelineId,
@@ -187,6 +212,7 @@ async function downloadFromPipelineArtifact(
     artifactName,
     GetArtifactExpandOptions.SignedContent,
   );
+  throwIfAborted(ctx?.signal);
 
   const signedContentUrl = artifactDetails?.signedContent?.url;
   const downloadUrl =
@@ -206,13 +232,16 @@ async function downloadFromPipelineArtifact(
     isSameOrigin(downloadUrl, connection.serverUrl)
   ) {
     headers.Authorization = await ctx.getAuthHeader();
+    throwIfAborted(ctx?.signal);
   }
 
   const response = await httpClient.get<ArrayBuffer>(downloadUrl, {
     headers,
     responseType: 'arraybuffer',
     maxResponseBytes: MAX_ARTIFACT_ZIP_BYTES,
+    signal: ctx?.signal,
   });
+  throwIfAborted(ctx?.signal);
 
   const zip = readZipArchive(response.data);
   const file = selectZipEntry(
@@ -246,6 +275,7 @@ export async function downloadPipelineArtifact(
   ctx?: ToolContext,
 ): Promise<PipelineArtifactContent> {
   try {
+    throwIfAborted(ctx?.signal);
     const projectId = ctx
       ? ctx.resolveProjectId(options.projectId)
       : resolvePipelineProjectId(options.projectId);
@@ -255,15 +285,20 @@ export async function downloadPipelineArtifact(
     );
 
     const buildApi = await connection.getBuildApi();
+    throwIfAborted(ctx?.signal);
 
     let artifacts: BuildArtifact[];
     try {
       artifacts = await buildApi.getArtifacts(projectId, runId);
     } catch (error) {
+      if (ctx?.signal?.aborted) {
+        throwIfAborted(ctx.signal);
+      }
       throw new AzureDevOpsResourceNotFoundError(
         `Pipeline run ${runId} not found in project ${projectId}: ${String(error)}`,
       );
     }
+    throwIfAborted(ctx?.signal);
 
     const artifact = artifacts.find((item) => item.name === artifactName);
     if (!artifact) {
@@ -278,6 +313,7 @@ export async function downloadPipelineArtifact(
       artifactName,
       artifact,
       relativePath,
+      ctx?.signal,
     );
 
     if (containerResult) {

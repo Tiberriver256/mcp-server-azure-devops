@@ -86,7 +86,7 @@ export const CreateWikiSchema = z
       ),
     mappedPath: optionalGitRepoPathSchema()
       .nullable()
-      .default('/')
+      .prefault('/')
       .describe(
         'Folder path inside repository which is shown as Wiki (only for codeWiki)',
       ),
@@ -145,7 +145,7 @@ export const CreateWikiPageSchema = z.object({
   wikiId: z.string().min(1).describe('The ID or name of the wiki'),
   pagePath: optionalWikiPagePathSchema()
     .nullable()
-    .default('/')
+    .prefault('/')
     .describe(
       'Path of the wiki page to create. If the path does not exist, it will be created. Defaults to the wiki root (/). Example: /ParentPage/NewPage',
     ),

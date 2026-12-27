@@ -57,10 +57,11 @@ List pipelines (build definitions) in an Azure DevOps project.
 | `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
 | `top` | number | No | Maximum number of pipelines to return. |
 | `orderBy` | string | No | Sort field and direction, such as `createdDate desc` or `name asc`. |
+| `continuationToken` | string | No | Continuation token returned by a previous page response. |
 
 **Response**
 
-Returns a JSON array of pipeline objects with `id`, `revision`, `name`, `folder`, and `url`.
+Returns a JSON array of pipeline objects with `id`, `revision`, `name`, `folder`, and `url`. In structured output (`structuredContent`), returns `{ items, count, continuationToken? }` and includes `continuationToken` when more pages exist.
 
 ```json
 [

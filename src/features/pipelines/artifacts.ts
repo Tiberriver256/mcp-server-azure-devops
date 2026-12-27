@@ -2,6 +2,7 @@ import type { WebApi } from 'azure-devops-node-api';
 import { GetArtifactExpandOptions } from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
 import { createHttpClient } from '../../shared/http/http-client.ts';
 import type { HttpClient } from '../../shared/http/http-client.ts';
+import { throwIfAborted } from '../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
 import {
   mapWithConcurrency,
@@ -43,7 +44,9 @@ async function listContainerItems(
   connection: WebApi,
   projectId: string,
   artifact: PipelineRunArtifact,
+  signal?: AbortSignal,
 ): Promise<{ items?: PipelineArtifactItem[]; truncated?: boolean }> {
+  throwIfAborted(signal);
   if (typeof artifact.containerId !== 'number') {
     return {};
   }
@@ -52,6 +55,7 @@ async function listContainerItems(
     typeof connection.getFileContainerApi === 'function'
       ? await connection.getFileContainerApi()
       : null;
+  throwIfAborted(signal);
 
   if (!fileContainerApi || typeof fileContainerApi.getItems !== 'function') {
     return {};
@@ -87,6 +91,7 @@ async function listContainerItems(
   const matched = await probeFirstWithConcurrency(
     probeTargets,
     async ({ scope, itemPath }) => {
+      throwIfAborted(signal);
       try {
         const items = await fileContainerApi.getItems(
           containerId,
@@ -108,12 +113,16 @@ async function listContainerItems(
           truncated,
         };
       } catch {
+        if (signal?.aborted) {
+          throwIfAborted(signal);
+        }
         // Swallow and try next combination.
         return null;
       }
     },
     { concurrency: CONTAINER_LIST_PROBE_CONCURRENCY },
   );
+  throwIfAborted(signal);
 
   return matched ?? {};
 }
@@ -124,6 +133,7 @@ async function listPipelineArtifactItems(
   serverUrl?: string,
   ctx?: ToolContext,
 ): Promise<{ items?: PipelineArtifactItem[]; truncated?: boolean }> {
+  throwIfAborted(ctx?.signal);
   const downloadUrl =
     artifact.signedContentUrl || artifact.downloadUrl || artifact.resourceUrl;
 
@@ -139,17 +149,23 @@ async function listPipelineArtifactItems(
       isSameOrigin(downloadUrl, serverUrl)
     ) {
       headers.Authorization = await ctx.getAuthHeader();
+      throwIfAborted(ctx.signal);
     }
 
     const response = await httpClient.get<ArrayBuffer>(downloadUrl, {
       headers,
       responseType: 'arraybuffer',
       maxResponseBytes: MAX_ARTIFACT_ZIP_BYTES,
+      signal: ctx?.signal,
     });
+    throwIfAborted(ctx?.signal);
 
     const zip = readZipArchive(response.data);
     return mapZipArtifactEntries(zip.entries, artifact);
   } catch {
+    if (ctx?.signal?.aborted) {
+      throwIfAborted(ctx.signal);
+    }
     return {};
   }
 }
@@ -167,12 +183,15 @@ export async function fetchRunArtifacts(
   options?: FetchRunArtifactsOptions,
 ): Promise<PipelineRunArtifact[]> {
   try {
+    throwIfAborted(ctx?.signal);
     const buildApi = await connection.getBuildApi();
+    throwIfAborted(ctx?.signal);
     if (!buildApi || typeof buildApi.getArtifacts !== 'function') {
       return [];
     }
 
     const artifacts = await buildApi.getArtifacts(projectId, runId);
+    throwIfAborted(ctx?.signal);
     if (!artifacts || artifacts.length === 0) {
       return [];
     }
@@ -192,10 +211,12 @@ export async function fetchRunArtifacts(
       );
       if (pipelineArtifactSummaries.length > 0) {
         const pipelinesApi = await connection.getPipelinesApi();
+        throwIfAborted(ctx?.signal);
         await mapWithConcurrency(
           pipelineArtifactSummaries,
           ARTIFACT_ENRICH_CONCURRENCY,
           async (summary) => {
+            throwIfAborted(ctx?.signal);
             try {
               const artifactDetails = await pipelinesApi.getArtifact(
                 projectId,
@@ -210,10 +231,14 @@ export async function fetchRunArtifacts(
                 summary.signedContentUrl = signedContentUrl;
               }
             } catch {
+              if (ctx?.signal?.aborted) {
+                throwIfAborted(ctx.signal);
+              }
               // Ignore failures fetching signed content; best-effort enrichment.
             }
           },
         );
+        throwIfAborted(ctx?.signal);
       }
     }
 
@@ -221,6 +246,7 @@ export async function fetchRunArtifacts(
       summaries,
       ARTIFACT_ENRICH_CONCURRENCY,
       async (artifact) => {
+        throwIfAborted(ctx?.signal);
         const collectors: Array<
           Promise<{ items?: PipelineArtifactItem[]; truncated?: boolean }>
         > = [];
@@ -231,7 +257,9 @@ export async function fetchRunArtifacts(
           artifactType === 'container' ||
           typeof artifact.containerId === 'number'
         ) {
-          collectors.push(listContainerItems(connection, projectId, artifact));
+          collectors.push(
+            listContainerItems(connection, projectId, artifact, ctx?.signal),
+          );
         }
 
         if (artifactType?.includes('pipelineartifact')) {
@@ -254,16 +282,24 @@ export async function fetchRunArtifacts(
           try {
             batches.push(await collector);
           } catch {
+            if (ctx?.signal?.aborted) {
+              throwIfAborted(ctx.signal);
+            }
             // Continue to next collector
           }
         }
+        throwIfAborted(ctx?.signal);
 
         return mergeArtifactItemResults(artifact, batches);
       },
     );
+    throwIfAborted(ctx?.signal);
 
     return enriched;
   } catch {
+    if (ctx?.signal?.aborted) {
+      throwIfAborted(ctx.signal);
+    }
     return [];
   }
 }

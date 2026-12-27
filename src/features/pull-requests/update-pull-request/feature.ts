@@ -13,7 +13,10 @@ import {
 import { normalizeUniqueStrings } from '../../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import { logError } from '../../../shared/logging.ts';
-import { createSessionFromEnv } from '../../../shared/session/azure-devops-session.ts';
+import {
+  createSessionFromEnv,
+  throwIfAborted,
+} from '../../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
@@ -53,17 +56,21 @@ export const updatePullRequest = async (
   } = options;
 
   try {
+    throwIfAborted(ctx?.signal);
     const connection =
       providedConnection ?? (await createSessionFromEnv().getWebApi());
+    throwIfAborted(ctx?.signal);
 
     // Get the Git API client
     const gitApi = await connection.getGitApi();
+    throwIfAborted(ctx?.signal);
 
     // First, get the current pull request
     const pullRequest = await gitApi.getPullRequestById(
       pullRequestId,
       projectId,
     );
+    throwIfAborted(ctx?.signal);
 
     if (!pullRequest) {
       throw new AzureDevOpsError(
@@ -118,6 +125,7 @@ export const updatePullRequest = async (
         `Pull request ${pullRequestId} update returned an empty response in repository ${repositoryId}`,
       );
     }
+    throwIfAborted(ctx?.signal);
 
     // Run independent post-update phases concurrently
     const phases: Promise<void>[] = [];
@@ -134,6 +142,7 @@ export const updatePullRequest = async (
           workItemIdsToAdd: addIds,
           workItemIdsToRemove: removeIds,
           artifactId,
+          signal: ctx?.signal,
         }),
       );
     }
@@ -169,6 +178,7 @@ export const updatePullRequest = async (
           projectId,
           tagsToAdd: normalizedTagsToAdd,
           tagsToRemove: normalizedTagsToRemove,
+          signal: ctx?.signal,
         }).then((labels) => {
           updatedPullRequest.labels = labels;
         }),
@@ -177,6 +187,7 @@ export const updatePullRequest = async (
 
     if (phases.length > 0) {
       await Promise.all(phases);
+      throwIfAborted(ctx?.signal);
     }
 
     return updatedPullRequest;
@@ -198,6 +209,7 @@ interface WorkItemHandlingOptions {
   workItemIdsToAdd: number[];
   workItemIdsToRemove: number[];
   artifactId?: string;
+  signal?: AbortSignal;
 }
 
 async function handleWorkItems(
@@ -211,9 +223,11 @@ async function handleWorkItems(
     workItemIdsToAdd,
     workItemIdsToRemove,
     artifactId,
+    signal,
   } = options;
 
   try {
+    throwIfAborted(signal);
     const workItemTrackingApi =
       workItemIdsToAdd.length > 0 || workItemIdsToRemove.length > 0
         ? await connection.getWorkItemTrackingApi()
@@ -226,6 +240,7 @@ async function handleWorkItems(
         uniqueAddIds,
         MAX_CONCURRENCY,
         async (workItemId) => {
+          throwIfAborted(signal);
           // Add the relationship between the work item and pull request
           await workItemTrackingApi.updateWorkItem(
             null,
@@ -249,10 +264,12 @@ async function handleWorkItems(
           );
         },
       );
+      throwIfAborted(signal);
     }
 
     // For each work item to remove, batch-fetch relations and remove the link
     if (workItemTrackingApi && workItemIdsToRemove.length > 0) {
+      throwIfAborted(signal);
       const uniqueRemoveIds = [...new Set(workItemIdsToRemove)];
       const workItemsById = new Map<number, WorkItem>();
       const fallbackIds = new Set<number>();
@@ -264,6 +281,7 @@ async function handleWorkItems(
 
       if (typeof workItemTrackingApi.getWorkItemsBatch === 'function') {
         await mapWithConcurrency(chunks, MAX_CONCURRENCY, async (chunk) => {
+          throwIfAborted(signal);
           try {
             const batch = await workItemTrackingApi.getWorkItemsBatch(
               {
@@ -278,12 +296,16 @@ async function handleWorkItems(
                 workItemsById.set(item.id, item);
               }
             }
-          } catch {
+          } catch (error) {
+            if (signal?.aborted) {
+              throw error;
+            }
             for (const id of chunk) {
               fallbackIds.add(id);
             }
           }
         });
+        throwIfAborted(signal);
       } else {
         for (const id of uniqueRemoveIds) {
           fallbackIds.add(id);
@@ -294,6 +316,7 @@ async function handleWorkItems(
         uniqueRemoveIds,
         MAX_CONCURRENCY,
         async (workItemId) => {
+          throwIfAborted(signal);
           try {
             const workItem = fallbackIds.has(workItemId)
               ? await workItemTrackingApi.getWorkItem(
@@ -329,6 +352,9 @@ async function handleWorkItems(
               }
             }
           } catch (error) {
+            if (signal?.aborted) {
+              throw error;
+            }
             logError(
               `Error removing work item ${workItemId} from pull request ${pullRequestId}: ${
                 error instanceof Error ? error.message : String(error)
@@ -337,6 +363,7 @@ async function handleWorkItems(
           }
         },
       );
+      throwIfAborted(signal);
     }
   } catch (error) {
     throw new AzureDevOpsError(
@@ -374,22 +401,65 @@ async function handleReviewers(
   } = options;
 
   try {
-    const resolveReviewer = async (reviewer: string): Promise<string> => {
-      if (!ctx) {
-        return reviewer;
+    throwIfAborted(ctx?.signal);
+    const resolveUniqueReviewers = async (
+      rawReviewers: string[],
+      actionVerb: 'adding' | 'removing',
+    ): Promise<Array<{ input: string; resolvedId: string }>> => {
+      const resolvedEntries = await mapWithConcurrency(
+        rawReviewers,
+        MAX_CONCURRENCY,
+        async (reviewer) => {
+          throwIfAborted(ctx?.signal);
+          try {
+            const resolvedId = ctx
+              ? (await resolveIdentityId(ctx, reviewer, organizationId)).id
+              : reviewer;
+            return { input: reviewer, resolvedId };
+          } catch (error) {
+            if (ctx?.signal?.aborted) {
+              throw error;
+            }
+            logError(
+              `Error ${actionVerb} reviewer ${reviewer} ${actionVerb === 'adding' ? 'to' : 'from'} pull request ${pullRequestId}: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+            return undefined;
+          }
+        },
+      );
+      throwIfAborted(ctx?.signal);
+
+      const dedupedByGuid = new Map<
+        string,
+        { input: string; resolvedId: string }
+      >();
+      for (const entry of resolvedEntries) {
+        if (!entry) {
+          continue;
+        }
+        const key = entry.resolvedId.toLowerCase();
+        if (!dedupedByGuid.has(key)) {
+          dedupedByGuid.set(key, entry);
+        }
       }
-      const identity = await resolveIdentityId(ctx, reviewer, organizationId);
-      return identity.id;
+      return Array.from(dedupedByGuid.values());
     };
 
     // Add reviewers (runs before removals for overlapping reviewers)
     if (reviewersToAdd.length > 0) {
-      await mapWithConcurrency(
+      throwIfAborted(ctx?.signal);
+      const uniqueAddReviewers = await resolveUniqueReviewers(
         reviewersToAdd,
+        'adding',
+      );
+      await mapWithConcurrency(
+        uniqueAddReviewers,
         MAX_CONCURRENCY,
-        async (reviewer) => {
+        async ({ input, resolvedId }) => {
+          throwIfAborted(ctx?.signal);
           try {
-            const resolvedId = await resolveReviewer(reviewer);
             await gitApi.createPullRequestReviewer(
               {
                 id: resolvedId,
@@ -401,24 +471,33 @@ async function handleReviewers(
               projectId,
             );
           } catch (error) {
+            if (ctx?.signal?.aborted) {
+              throw error;
+            }
             logError(
-              `Error adding reviewer ${reviewer} to pull request ${pullRequestId}: ${
+              `Error adding reviewer ${input} to pull request ${pullRequestId}: ${
                 error instanceof Error ? error.message : String(error)
               }`,
             );
           }
         },
       );
+      throwIfAborted(ctx?.signal);
     }
 
     // Remove reviewers
     if (reviewersToRemove.length > 0) {
-      await mapWithConcurrency(
+      throwIfAborted(ctx?.signal);
+      const uniqueRemoveReviewers = await resolveUniqueReviewers(
         reviewersToRemove,
+        'removing',
+      );
+      await mapWithConcurrency(
+        uniqueRemoveReviewers,
         MAX_CONCURRENCY,
-        async (reviewer) => {
+        async ({ input, resolvedId }) => {
+          throwIfAborted(ctx?.signal);
           try {
-            const resolvedId = await resolveReviewer(reviewer);
             await gitApi.deletePullRequestReviewer(
               repositoryId,
               pullRequestId,
@@ -426,14 +505,18 @@ async function handleReviewers(
               projectId,
             );
           } catch (error) {
+            if (ctx?.signal?.aborted) {
+              throw error;
+            }
             logError(
-              `Error removing reviewer ${reviewer} from pull request ${pullRequestId}: ${
+              `Error removing reviewer ${input} from pull request ${pullRequestId}: ${
                 error instanceof Error ? error.message : String(error)
               }`,
             );
           }
         },
       );
+      throwIfAborted(ctx?.signal);
     }
   } catch (error) {
     throw new AzureDevOpsError(
@@ -452,6 +535,7 @@ interface TagHandlingOptions {
   projectId?: string;
   tagsToAdd: string[];
   tagsToRemove: string[];
+  signal?: AbortSignal;
 }
 
 async function handleTags(
@@ -464,14 +548,17 @@ async function handleTags(
     projectId,
     tagsToAdd,
     tagsToRemove,
+    signal,
   } = options;
 
+  throwIfAborted(signal);
   const existingLabels =
     (await gitApi.getPullRequestLabels(
       repositoryId,
       pullRequestId,
       projectId,
     )) ?? [];
+  throwIfAborted(signal);
 
   const existingNames = new Set(
     existingLabels
@@ -487,6 +574,7 @@ async function handleTags(
     tagsToCreate,
     MAX_CONCURRENCY,
     async (tag) => {
+      throwIfAborted(signal);
       try {
         return await gitApi.createPullRequestLabel(
           { name: tag },
@@ -495,6 +583,9 @@ async function handleTags(
           projectId,
         );
       } catch (error) {
+        if (signal?.aborted) {
+          throw error;
+        }
         throw new Error(
           `Failed to add tag '${tag}': ${
             error instanceof Error ? error.message : String(error)
@@ -503,6 +594,7 @@ async function handleTags(
       }
     },
   );
+  throwIfAborted(signal);
 
   const labels = [...existingLabels, ...createdLabels];
 
@@ -510,6 +602,7 @@ async function handleTags(
     tagsToRemove,
     MAX_CONCURRENCY,
     async (tag) => {
+      throwIfAborted(signal);
       try {
         await gitApi.deletePullRequestLabels(
           repositoryId,
@@ -519,6 +612,9 @@ async function handleTags(
         );
         return tag.toLowerCase();
       } catch (error) {
+        if (signal?.aborted) {
+          throw error;
+        }
         if (
           error &&
           typeof error === 'object' &&
@@ -536,6 +632,7 @@ async function handleTags(
       }
     },
   );
+  throwIfAborted(signal);
 
   const removedTagNames = new Set(
     removedTags.filter((name): name is string => name !== null),

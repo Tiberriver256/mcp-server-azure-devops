@@ -5,6 +5,7 @@ import {
   AzureDevOpsValidationError,
   isNotFoundError,
 } from '../../../shared/errors/index.ts';
+import { coalesceInFlight } from '../../../shared/session/azure-devops-session.ts';
 import type { SharedMetadataCacheHandle } from '../../../shared/session/azure-devops-session.ts';
 import {
   buildFormLayoutCacheKey,
@@ -19,6 +20,27 @@ import type {
 } from '../form-layout.ts';
 
 export const DEFAULT_WORK_ITEM_TYPE_METADATA_CACHE_TTL_MS = 5 * 60 * 1000;
+
+const inFlightWorkItemTypeByCache = new WeakMap<
+  object,
+  Map<string, Promise<WorkItemTypeMetadata>>
+>();
+
+function coalesceWorkItemTypeMetadata(
+  cache: SharedMetadataCacheHandle,
+  cacheKey: string,
+  loader: () => Promise<WorkItemTypeMetadata>,
+): Promise<WorkItemTypeMetadata> {
+  if (typeof cache.coalesce === 'function') {
+    return cache.coalesce(cacheKey, loader);
+  }
+  let inFlightMap = inFlightWorkItemTypeByCache.get(cache);
+  if (!inFlightMap) {
+    inFlightMap = new Map<string, Promise<WorkItemTypeMetadata>>();
+    inFlightWorkItemTypeByCache.set(cache, inFlightMap);
+  }
+  return coalesceInFlight(inFlightMap, cacheKey, loader);
+}
 
 interface CachedWorkItemTypeMetadataEntry {
   readonly metadata: WorkItemTypeMetadata;
@@ -175,48 +197,65 @@ export async function getWorkItemType(
     }
   }
 
-  try {
-    const witApi = await connection.getWorkItemTrackingApi();
-    const rawType = await witApi.getWorkItemType(projectId, workItemType);
+  const loadAndCache = async (): Promise<WorkItemTypeMetadata> => {
+    try {
+      const witApi = await connection.getWorkItemTrackingApi();
+      const rawType = await witApi.getWorkItemType(projectId, workItemType);
 
-    if (!rawType) {
-      throw new AzureDevOpsResourceNotFoundError(
-        `Work item type '${workItemType}' not found in project '${projectId}'`,
-      );
-    }
-
-    const layout: ParsedWorkItemFormLayout = parseXmlFormLayout(
-      rawType.xmlForm,
-    );
-    const metadata = extractWorkItemTypeMetadata(rawType, workItemType, layout);
-
-    if (options.sessionCache) {
-      const layoutCacheKey = buildFormLayoutCacheKey(
-        organizationKey,
-        projectId,
-        workItemType,
-      );
-      options.sessionCache.set(layoutCacheKey, layout);
-      if (metadataCacheKey && ttlMs > 0) {
-        options.sessionCache.set(metadataCacheKey, {
-          metadata: cloneWorkItemTypeMetadata(metadata),
-          expiresAtMs: now() + ttlMs,
-        });
+      if (!rawType) {
+        throw new AzureDevOpsResourceNotFoundError(
+          `Work item type '${workItemType}' not found in project '${projectId}'`,
+        );
       }
-    }
 
-    return metadata;
-  } catch (error) {
-    if (error instanceof AzureDevOpsError) {
-      throw error;
-    }
-    if (isNotFoundError(error)) {
-      throw new AzureDevOpsResourceNotFoundError(
-        `Work item type '${workItemType}' not found in project '${projectId}'`,
+      const layout: ParsedWorkItemFormLayout = parseXmlFormLayout(
+        rawType.xmlForm,
+      );
+      const metadata = extractWorkItemTypeMetadata(
+        rawType,
+        workItemType,
+        layout,
+      );
+
+      if (options.sessionCache) {
+        const layoutCacheKey = buildFormLayoutCacheKey(
+          organizationKey,
+          projectId,
+          workItemType,
+        );
+        options.sessionCache.set(layoutCacheKey, layout);
+        if (metadataCacheKey && ttlMs > 0) {
+          options.sessionCache.set(metadataCacheKey, {
+            metadata: cloneWorkItemTypeMetadata(metadata),
+            expiresAtMs: now() + ttlMs,
+          });
+        }
+      }
+
+      return metadata;
+    } catch (error) {
+      if (error instanceof AzureDevOpsError) {
+        throw error;
+      }
+      if (isNotFoundError(error)) {
+        throw new AzureDevOpsResourceNotFoundError(
+          `Work item type '${workItemType}' not found in project '${projectId}'`,
+        );
+      }
+      throw new AzureDevOpsError(
+        `Failed to get work item type '${workItemType}': ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-    throw new AzureDevOpsError(
-      `Failed to get work item type '${workItemType}': ${error instanceof Error ? error.message : String(error)}`,
+  };
+
+  if (options.sessionCache && metadataCacheKey) {
+    const resolved = await coalesceWorkItemTypeMetadata(
+      options.sessionCache,
+      metadataCacheKey,
+      loadAndCache,
     );
+    return cloneWorkItemTypeMetadata(resolved);
   }
+
+  return await loadAndCache();
 }

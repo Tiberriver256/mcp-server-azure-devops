@@ -673,6 +673,9 @@ export function createAzureDevOpsServerFromModules(
     if (isWorkspaceHintCacheEntry(rawCached)) {
       return rawCached.hint;
     }
+    if (rawCached !== undefined) {
+      session.sessionCache?.delete(WORKSPACE_HINT_CACHE_KEY);
+    }
 
     const generation = rootsGeneration;
     if (workspaceHintInFlight?.generation === generation) {
@@ -720,7 +723,7 @@ export function createAzureDevOpsServerFromModules(
         hint = undefined;
       }
 
-      if (generation === rootsGeneration) {
+      if (!serverClosed && generation === rootsGeneration) {
         session.sessionCache?.set(WORKSPACE_HINT_CACHE_KEY, {
           resolved: true,
           hint,
@@ -756,8 +759,11 @@ export function createAzureDevOpsServerFromModules(
     const completionCache = session.sharedMetadataCache ?? session.sessionCache;
     const now = Date.now();
     const rawCached = completionCache?.get(cacheKey);
-    if (isCompletionCacheEntry(rawCached)) {
-      if (isCompletionCacheFresh(rawCached, now)) {
+    if (rawCached !== undefined) {
+      if (
+        isCompletionCacheEntry(rawCached) &&
+        isCompletionCacheFresh(rawCached, now)
+      ) {
         return fallback.length > 0
           ? [...rawCached.candidates, ...fallback]
           : rawCached.candidates;
@@ -768,10 +774,12 @@ export function createAzureDevOpsServerFromModules(
       const live = await coalesceMetadata(cacheKey, async () => {
         const fetched = await fetcher();
         const snapshot = [...fetched];
-        completionCache?.set(cacheKey, {
-          candidates: snapshot,
-          expiresAtMs: Date.now() + COMPLETION_CACHE_TTL_MS,
-        } satisfies CompletionCacheEntry);
+        if (Boolean(session.sharedMetadataCache) || !serverClosed) {
+          completionCache?.set(cacheKey, {
+            candidates: snapshot,
+            expiresAtMs: Date.now() + COMPLETION_CACHE_TTL_MS,
+          } satisfies CompletionCacheEntry);
+        }
         return snapshot;
       });
       return fallback.length > 0 ? [...live, ...fallback] : live;
@@ -975,7 +983,10 @@ export function createAzureDevOpsServerFromModules(
     value !== null &&
     'resolved' in value &&
     value.resolved === true &&
-    'result' in value;
+    'result' in value &&
+    typeof value.result === 'object' &&
+    value.result !== null &&
+    Array.isArray((value.result as { tools?: unknown }).tools);
 
   server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
     rootsGeneration += 1;
@@ -1111,10 +1122,22 @@ export function createAzureDevOpsServerFromModules(
       session.baseUrls.organization ?? session.baseUrls.collection ?? 'default';
     const cacheKey = `${DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX}${dynamicOrgKey.trim().toLowerCase()}\0${targetProject.trim().toLowerCase()}\0${toolCatalogCacheKey}`;
     const schemaCache = session.sharedMetadataCache ?? session.sessionCache;
-    const cached =
-      schemaCache?.get(cacheKey) ?? session.sessionCache?.get(cacheKey);
-    if (isDynamicWorkItemToolsCacheEntry(cached)) {
-      return cached.result;
+    const rawPrimaryCached = schemaCache?.get(cacheKey);
+    if (isDynamicWorkItemToolsCacheEntry(rawPrimaryCached)) {
+      return rawPrimaryCached.result;
+    }
+    if (rawPrimaryCached !== undefined) {
+      schemaCache?.delete(cacheKey);
+    }
+
+    if (session.sessionCache && session.sessionCache !== schemaCache) {
+      const rawSessionCached = session.sessionCache.get(cacheKey);
+      if (isDynamicWorkItemToolsCacheEntry(rawSessionCached)) {
+        return rawSessionCached.result;
+      }
+      if (rawSessionCached !== undefined) {
+        session.sessionCache.delete(cacheKey);
+      }
     }
 
     try {
@@ -1150,7 +1173,11 @@ export function createAzureDevOpsServerFromModules(
                 : undefined,
             });
 
-            if (generation === rootsGeneration && schemaCache) {
+            if (
+              (Boolean(session.sharedMetadataCache) || !serverClosed) &&
+              generation === rootsGeneration &&
+              schemaCache
+            ) {
               for (const entry of catalog.formLayouts) {
                 const layoutKey = buildFormLayoutCacheKey(
                   dynamicOrgKey,
@@ -1175,7 +1202,10 @@ export function createAzureDevOpsServerFromModules(
           DYNAMIC_WORK_ITEM_SCHEMA_TIMEOUT_MS,
         );
 
-        if (generation === rootsGeneration) {
+        if (
+          (Boolean(session.sharedMetadataCache) || !serverClosed) &&
+          generation === rootsGeneration
+        ) {
           schemaCache?.set(cacheKey, {
             resolved: true,
             result,
@@ -1185,7 +1215,7 @@ export function createAzureDevOpsServerFromModules(
       });
       return enrichedResult;
     } catch {
-      if (generation === rootsGeneration) {
+      if (!serverClosed && generation === rootsGeneration) {
         // Cache fallback only in per-request/session state so transient errors
         // never poison an injected shared cache.
         session.sessionCache?.set(cacheKey, {

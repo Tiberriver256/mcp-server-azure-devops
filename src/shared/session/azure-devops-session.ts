@@ -109,6 +109,7 @@ export interface WebApiCacheHandle {
   get(key: string): Promise<WebApi> | undefined;
   set(key: string, value: Promise<WebApi>): void;
   delete(key: string, expected?: Promise<WebApi>): boolean | void;
+  getOrLoad?(key: string, loader: () => Promise<WebApi>): Promise<WebApi>;
 }
 
 export interface SharedMetadataCacheHandle {
@@ -493,11 +494,6 @@ export function createAzureDevOpsSession(
       await provider.getBearerToken();
     }
 
-    const existing = webApiCache.get(targetUrl);
-    if (existing) {
-      return await existing;
-    }
-
     const factory =
       deps.webApiFactory ??
       ((url: string, p: AuthProvider) =>
@@ -510,9 +506,9 @@ export function createAzureDevOpsSession(
           p,
         ));
 
-    logInfo('Azure DevOps: connecting...');
-    const pending = factory(targetUrl, provider)
-      .then((api) => {
+    const loadWebApi = (): Promise<WebApi> => {
+      logInfo('Azure DevOps: connecting...');
+      return factory(targetUrl, provider).then((api) => {
         logInfo('Azure DevOps: connection ok');
         const wrapped = wrapWebApiWithSubClientCache(api);
         // Only register per-session disposal when this session owns webApiCache.
@@ -525,17 +521,28 @@ export function createAzureDevOpsSession(
           }
         }
         return wrapped.webApi;
-      })
-      .catch((error: unknown) => {
-        if (ownedWebApiCache !== undefined) {
-          if (ownedWebApiCache.peek(targetUrl) === pending) {
-            ownedWebApiCache.delete(targetUrl);
-          }
-        } else {
-          webApiCache.delete(targetUrl, pending);
-        }
-        throw error;
       });
+    };
+
+    if (typeof webApiCache.getOrLoad === 'function') {
+      return await webApiCache.getOrLoad(targetUrl, loadWebApi);
+    }
+
+    const existing = webApiCache.get(targetUrl);
+    if (existing) {
+      return await existing;
+    }
+
+    const pending = loadWebApi().catch((error: unknown) => {
+      if (ownedWebApiCache !== undefined) {
+        if (ownedWebApiCache.peek(targetUrl) === pending) {
+          ownedWebApiCache.delete(targetUrl);
+        }
+      } else {
+        webApiCache.delete(targetUrl, pending);
+      }
+      throw error;
+    });
 
     webApiCache.set(targetUrl, pending);
     return await pending;

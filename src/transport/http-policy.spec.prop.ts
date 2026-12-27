@@ -513,12 +513,14 @@ void describe('http-policy properties', () => {
           } else if (draining) {
             assert.strictEqual(anonRes.status, 503);
             assert.deepStrictEqual(anonRes.body, { status: 'draining' });
+            assert.deepStrictEqual(anonRes.headers, { Connection: 'close' });
             assert.strictEqual(fullRes.status, 503);
             assert.deepStrictEqual(fullRes.body, {
               status: 'draining',
               mode,
               activeSessions,
             });
+            assert.deepStrictEqual(fullRes.headers, { Connection: 'close' });
           } else {
             assert.strictEqual(anonRes.status, 200);
             assert.deepStrictEqual(anonRes.body, { status: 'ready' });
@@ -941,6 +943,7 @@ void describe('http-policy properties', () => {
               status: 503,
               code: -32000,
               message: 'Server is shutting down',
+              headers: { Connection: 'close' },
             });
           } else if (entryCleanedUp || !sessionStillExists) {
             assert.deepStrictEqual(error, {

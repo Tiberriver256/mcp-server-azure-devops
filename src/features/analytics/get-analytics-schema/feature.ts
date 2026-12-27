@@ -164,8 +164,11 @@ async function getOrFetchParsedMetadata(
   const cacheKey = buildAnalyticsMetadataCacheKey(odataBaseUrl);
 
   const rawCached = cache.get(cacheKey);
-  if (isAnalyticsMetadataCacheEntry(rawCached)) {
-    if (now() < rawCached.expiresAtMs) {
+  if (rawCached !== undefined) {
+    if (
+      isAnalyticsMetadataCacheEntry(rawCached) &&
+      now() < rawCached.expiresAtMs
+    ) {
       return rawCached.metadata;
     }
     cache.delete(cacheKey);

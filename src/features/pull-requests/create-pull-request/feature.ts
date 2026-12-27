@@ -2,9 +2,13 @@ import type { WebApi } from 'azure-devops-node-api';
 import { normalizeGitFullRef } from '../../../shared/domain/ado-identifiers.ts';
 import { normalizeUniqueStrings } from '../../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
+import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import type { CreatePullRequestOptions, PullRequest } from '../types.ts';
+
+const MAX_CONCURRENCY = 5;
 
 /**
  * Create a pull request
@@ -35,13 +39,18 @@ export async function createPullRequest(
       throw new Error('Target branch is required');
     }
 
+    throwIfAborted(ctx?.signal);
     const gitApi = await connection.getGitApi();
+    throwIfAborted(ctx?.signal);
 
     const normalizedTags = normalizeUniqueStrings(options.tags);
 
     const resolvedReviewerIds = options.reviewers
-      ? await Promise.all(
-          options.reviewers.map(async (reviewer) => {
+      ? await mapWithConcurrency(
+          options.reviewers,
+          MAX_CONCURRENCY,
+          async (reviewer) => {
+            throwIfAborted(ctx?.signal);
             if (!ctx) {
               return reviewer;
             }
@@ -51,9 +60,10 @@ export async function createPullRequest(
               options.organizationId,
             );
             return identity.id;
-          }),
+          },
         )
       : undefined;
+    throwIfAborted(ctx?.signal);
 
     // Create the pull request object
     const pullRequest: PullRequest = {
@@ -108,16 +118,20 @@ export async function createPullRequest(
       );
 
       if (tagsToCreate.length > 0) {
-        const createdLabels = await Promise.all(
-          tagsToCreate.map((tag) =>
-            gitApi.createPullRequestLabel(
+        const createdLabels = await mapWithConcurrency(
+          tagsToCreate,
+          MAX_CONCURRENCY,
+          async (tag) => {
+            throwIfAborted(ctx?.signal);
+            return await gitApi.createPullRequestLabel(
               { name: tag },
               repositoryId,
               pullRequestId,
               projectId,
-            ),
-          ),
+            );
+          },
         );
+        throwIfAborted(ctx?.signal);
 
         createdPullRequest.labels = [
           ...(createdPullRequest.labels ?? []),

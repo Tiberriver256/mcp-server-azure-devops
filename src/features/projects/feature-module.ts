@@ -87,14 +87,18 @@ export const projectsFeature: FeatureModule = {
           loadGetProjectDetails(),
           ctx.getWebApi(args.organizationId),
         ]);
-        return await getProjectDetails(connection, {
-          projectId: ctx.resolveProjectId(args.projectId),
-          includeProcess: args.includeProcess,
-          includeWorkItemTypes: args.includeWorkItemTypes,
-          includeFields: args.includeFields,
-          includeTeams: args.includeTeams,
-          expandTeamIdentity: args.expandTeamIdentity,
-        });
+        return await getProjectDetails(
+          connection,
+          {
+            projectId: ctx.resolveProjectId(args.projectId),
+            includeProcess: args.includeProcess,
+            includeWorkItemTypes: args.includeWorkItemTypes,
+            includeFields: args.includeFields,
+            includeTeams: args.includeTeams,
+            expandTeamIdentity: args.expandTeamIdentity,
+          },
+          { signal: ctx.signal },
+        );
       },
     }),
     defineTool({
