@@ -12,6 +12,7 @@ import { deleteVersionedVsoResource } from '../../../shared/http/vso-rest-client
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
 import { resolvePullRequestRepository } from '../resolve-pull-request-repository.ts';
+import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import type {
   ManagePullRequestReviewersMutationResponse,
   ManagePullRequestReviewersOptions,
@@ -23,12 +24,28 @@ import type {
 const GIT_AREA = 'git';
 const PR_REVIEWERS_LOCATION_ID = '4b6702c7-aa35-4b89-9c96-b9abf6d3e540';
 const PR_REVIEWERS_API_VERSION = '7.2-preview.1';
+const MAX_CONCURRENCY = 5;
 
 export interface NormalizedReviewerEntry {
   input: string;
   isRequired?: boolean;
 }
 
+interface ResolvedReviewerSlot {
+  index: number;
+  entry: NormalizedReviewerEntry;
+  status: 'resolved';
+  resolvedId: string;
+}
+
+interface FailedReviewerSlot {
+  index: number;
+  entry: NormalizedReviewerEntry;
+  status: 'failed';
+  error: AzureDevOpsError;
+}
+
+type Phase1ReviewerSlot = ResolvedReviewerSlot | FailedReviewerSlot;
 function mapReviewerError(error: unknown, context: string): AzureDevOpsError {
   if (error instanceof AzureDevOpsError) {
     return error;
@@ -192,6 +209,35 @@ async function deletePullRequestReviewerStrict(
   );
 }
 
+async function prefetchExistingReviewerRequiredMap(
+  gitApi: IGitApi,
+  repositoryId: string,
+  pullRequestId: number,
+  projectId?: string,
+): Promise<Map<string, boolean> | undefined> {
+  try {
+    const existingReviewers = await gitApi.getPullRequestReviewers(
+      repositoryId,
+      pullRequestId,
+      projectId,
+    );
+    if (!Array.isArray(existingReviewers)) {
+      return undefined;
+    }
+
+    const requiredByGuid = new Map<string, boolean>();
+    for (const reviewer of existingReviewers) {
+      const id = reviewer?.id?.trim();
+      if (id) {
+        requiredByGuid.set(id.toLowerCase(), Boolean(reviewer.isRequired));
+      }
+    }
+    return requiredByGuid;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * List, add, update, or remove reviewers on an Azure DevOps pull request.
  * Resolves email/name reviewer identifiers across Cloud and On-Prem Server while
@@ -242,95 +288,189 @@ export async function managePullRequestReviewers(
       );
     }
 
-    const results: ReviewerMutationResult[] = [];
-    const rawErrors: AzureDevOpsError[] = [];
+    const entriesNeedingUpdateLookup =
+      options.action === 'update'
+        ? entries.filter(
+            (entry) => (entry.isRequired ?? options.isRequired) === undefined,
+          ).length
+        : 0;
+    const shouldPrefetchExistingReviewers = entriesNeedingUpdateLookup > 1;
+    const phase1Concurrency = shouldPrefetchExistingReviewers
+      ? Math.max(1, MAX_CONCURRENCY - 1)
+      : MAX_CONCURRENCY;
 
-    for (const entry of entries) {
-      let resolvedId: string | undefined;
+    const phase1Promise = mapWithConcurrency<
+      NormalizedReviewerEntry,
+      Phase1ReviewerSlot
+    >(entries, phase1Concurrency, async (entry, index) => {
       try {
         const identity = await resolveIdentityId(
           ctx,
           entry.input,
           options.organizationId,
         );
-        resolvedId = identity.id;
-
-        if (options.action === 'add' || options.action === 'update') {
-          let effectiveIsRequired = entry.isRequired ?? options.isRequired;
-
-          if (
-            effectiveIsRequired === undefined &&
-            options.action === 'update'
-          ) {
-            let existing: IdentityRefWithVote | null | undefined;
-            try {
-              existing = await gitApi.getPullRequestReviewer(
-                resolvedRepositoryId,
-                options.pullRequestId,
-                resolvedId,
-                resolvedProjectId,
-              );
-            } catch (lookupError) {
-              if (extractErrorStatusCode(lookupError) !== 404) {
-                throw lookupError;
-              }
-              existing = undefined;
-            }
-            effectiveIsRequired = Boolean(existing?.isRequired);
-          } else if (effectiveIsRequired === undefined) {
-            effectiveIsRequired = false;
-          }
-
-          const updatedReviewer = await gitApi.createPullRequestReviewer(
-            {
-              id: resolvedId,
-              isRequired: effectiveIsRequired,
-            },
-            resolvedRepositoryId,
-            options.pullRequestId,
-            resolvedId,
-            resolvedProjectId,
-          );
-
-          if (!updatedReviewer) {
-            throw new AzureDevOpsResourceNotFoundError(
-              `Pull request ${options.pullRequestId} or reviewer '${resolvedId}' not found in repository '${resolvedRepositoryId}'`,
-            );
-          }
-
-          results.push({
-            input: entry.input,
-            id: resolvedId,
-            status: 'succeeded',
-            reviewer: updatedReviewer,
-          });
-        } else {
-          await deletePullRequestReviewerStrict(
-            gitApi,
-            resolvedRepositoryId,
-            options.pullRequestId,
-            resolvedId,
-            resolvedProjectId,
-          );
-
-          results.push({
-            input: entry.input,
-            id: resolvedId,
-            status: 'succeeded',
-          });
-        }
+        return {
+          index,
+          entry,
+          status: 'resolved',
+          resolvedId: identity.id,
+        };
       } catch (err) {
         const mapped = mapReviewerError(
           err,
           `Failed to ${options.action} reviewer '${entry.input}' on pull request ${options.pullRequestId}`,
         );
-        rawErrors.push(mapped);
-        results.push({
-          input: entry.input,
-          ...(resolvedId ? { id: resolvedId } : {}),
+        return {
+          index,
+          entry,
           status: 'failed',
-          error: mapped.message,
-        });
+          error: mapped,
+        };
+      }
+    });
+
+    const prefetchPromise = shouldPrefetchExistingReviewers
+      ? prefetchExistingReviewerRequiredMap(
+          gitApi,
+          resolvedRepositoryId,
+          options.pullRequestId,
+          resolvedProjectId,
+        )
+      : Promise.resolve(undefined);
+
+    const [phase1Slots, existingRequiredMap] = await Promise.all([
+      phase1Promise,
+      prefetchPromise,
+    ]);
+
+    const orderedResults = new Array<ReviewerMutationResult>(entries.length);
+    const orderedErrors = new Array<AzureDevOpsError | undefined>(
+      entries.length,
+    );
+    const groupsByGuid = new Map<string, ResolvedReviewerSlot[]>();
+
+    for (const slot of phase1Slots) {
+      if (slot.status === 'failed') {
+        orderedErrors[slot.index] = slot.error;
+        orderedResults[slot.index] = {
+          input: slot.entry.input,
+          status: 'failed',
+          error: slot.error.message,
+        };
+        continue;
+      }
+
+      const guidKey = slot.resolvedId.toLowerCase();
+      const group = groupsByGuid.get(guidKey);
+      if (group) {
+        group.push(slot);
+      } else {
+        groupsByGuid.set(guidKey, [slot]);
+      }
+    }
+
+    const reviewerGroups = Array.from(groupsByGuid.values());
+
+    await mapWithConcurrency(reviewerGroups, MAX_CONCURRENCY, async (group) => {
+      for (const slot of group) {
+        const { entry, resolvedId, index } = slot;
+        try {
+          if (options.action === 'add' || options.action === 'update') {
+            let effectiveIsRequired = entry.isRequired ?? options.isRequired;
+
+            if (
+              effectiveIsRequired === undefined &&
+              options.action === 'update'
+            ) {
+              if (existingRequiredMap) {
+                effectiveIsRequired =
+                  existingRequiredMap.get(resolvedId.toLowerCase()) ?? false;
+              } else {
+                let existing: IdentityRefWithVote | null | undefined;
+                try {
+                  existing = await gitApi.getPullRequestReviewer(
+                    resolvedRepositoryId,
+                    options.pullRequestId,
+                    resolvedId,
+                    resolvedProjectId,
+                  );
+                } catch (lookupError) {
+                  if (extractErrorStatusCode(lookupError) !== 404) {
+                    throw lookupError;
+                  }
+                  existing = undefined;
+                }
+                effectiveIsRequired = Boolean(existing?.isRequired);
+              }
+            } else if (effectiveIsRequired === undefined) {
+              effectiveIsRequired = false;
+            }
+
+            const updatedReviewer = await gitApi.createPullRequestReviewer(
+              {
+                id: resolvedId,
+                isRequired: effectiveIsRequired,
+              },
+              resolvedRepositoryId,
+              options.pullRequestId,
+              resolvedId,
+              resolvedProjectId,
+            );
+
+            if (!updatedReviewer) {
+              throw new AzureDevOpsResourceNotFoundError(
+                `Pull request ${options.pullRequestId} or reviewer '${resolvedId}' not found in repository '${resolvedRepositoryId}'`,
+              );
+            }
+
+            if (existingRequiredMap) {
+              existingRequiredMap.set(
+                resolvedId.toLowerCase(),
+                Boolean(updatedReviewer.isRequired ?? effectiveIsRequired),
+              );
+            }
+
+            orderedResults[index] = {
+              input: entry.input,
+              id: resolvedId,
+              status: 'succeeded',
+              reviewer: updatedReviewer,
+            };
+          } else {
+            await deletePullRequestReviewerStrict(
+              gitApi,
+              resolvedRepositoryId,
+              options.pullRequestId,
+              resolvedId,
+              resolvedProjectId,
+            );
+
+            orderedResults[index] = {
+              input: entry.input,
+              id: resolvedId,
+              status: 'succeeded',
+            };
+          }
+        } catch (err) {
+          const mapped = mapReviewerError(
+            err,
+            `Failed to ${options.action} reviewer '${entry.input}' on pull request ${options.pullRequestId}`,
+          );
+          orderedErrors[index] = mapped;
+          orderedResults[index] = {
+            input: entry.input,
+            id: resolvedId,
+            status: 'failed',
+            error: mapped.message,
+          };
+        }
+      }
+    });
+
+    const rawErrors: AzureDevOpsError[] = [];
+    for (const err of orderedErrors) {
+      if (err) {
+        rawErrors.push(err);
       }
     }
 
@@ -338,7 +478,7 @@ export async function managePullRequestReviewers(
       action: options.action,
       pullRequestId: options.pullRequestId,
       repositoryId: resolvedRepositoryId,
-      results,
+      results: orderedResults,
       rawErrors,
     });
   } catch (error) {
