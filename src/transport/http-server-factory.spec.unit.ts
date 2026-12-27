@@ -8,12 +8,12 @@ import type {
   EntraRequestAuthResult,
 } from '../shared/auth/index.ts';
 import { EventEngine } from '../shared/events/index.ts';
-import type { CreateSessionOptions } from '../shared/session/azure-devops-session.ts';
 import type {
   HttpClient,
   HttpRequestOptions,
   HttpResponse,
 } from '../shared/http/http-client.ts';
+import type { CreateSessionOptions } from '../shared/session/azure-devops-session.ts';
 import type { AzureDevOpsConfig } from '../shared/types/index.ts';
 import {
   BoundedLruTtlCache,
@@ -1170,6 +1170,272 @@ void describe('createHttpServerFactory credential-scoped shared caches', () => {
         'org-3:webapi',
       ],
     );
+  });
+
+  void it('coalesces concurrent cold-cache tools/list and completion/complete across stateless servers in the same partition while isolating different PAT and entra-obo partitions', async (t) => {
+    let alphaWitCalls = 0;
+    let alphaFieldsCalls = 0;
+    let alphaProjectsCalls = 0;
+    let betaWitCalls = 0;
+    let betaProjectsCalls = 0;
+
+    let alphaWitStartedResolve!: () => void;
+    const alphaWitStarted = new Promise<void>((resolve) => {
+      alphaWitStartedResolve = resolve;
+    });
+    let releaseAlphaWit!: () => void;
+    const alphaWitGate = new Promise<void>((resolve) => {
+      releaseAlphaWit = resolve;
+    });
+
+    let alphaProjStartedResolve!: () => void;
+    const alphaProjStarted = new Promise<void>((resolve) => {
+      alphaProjStartedResolve = resolve;
+    });
+    let releaseAlphaProj!: () => void;
+    const alphaProjGate = new Promise<void>((resolve) => {
+      releaseAlphaProj = resolve;
+    });
+
+    const createPartitionWebApi = (partition: 'alpha' | 'beta'): WebApi =>
+      ({
+        serverUrl: 'https://dev.azure.com/contoso',
+        getWorkItemTrackingApi: () =>
+          Promise.resolve({
+            getWorkItemTypes: async () => {
+              if (partition === 'alpha') {
+                alphaWitCalls += 1;
+                alphaWitStartedResolve();
+                await alphaWitGate;
+              } else {
+                betaWitCalls += 1;
+              }
+              return [
+                {
+                  name: 'Task',
+                  fields: [
+                    { referenceName: 'System.Title', name: 'Title' },
+                    {
+                      referenceName: `Custom.${partition}Field`,
+                      name: `${partition} Field`,
+                    },
+                  ],
+                },
+              ];
+            },
+            getFields: async () => {
+              if (partition === 'alpha') {
+                alphaFieldsCalls += 1;
+                await alphaWitGate;
+              }
+              return [
+                {
+                  referenceName: `Custom.${partition}Field`,
+                  name: `${partition} Field`,
+                  type: 'string',
+                },
+              ];
+            },
+          }),
+        getCoreApi: () =>
+          Promise.resolve({
+            getProjects: async () => {
+              if (partition === 'alpha') {
+                alphaProjectsCalls += 1;
+                alphaProjStartedResolve();
+                await alphaProjGate;
+                return [{ id: 'p1', name: 'AlphaLiveProject' }];
+              }
+              betaProjectsCalls += 1;
+              return [{ id: 'p2', name: 'BetaLiveProject' }];
+            },
+          }),
+      }) as unknown as WebApi;
+
+    const sharedEventEngine = new EventEngine({
+      bufferSize: 10,
+      pollIntervalMs: 60_000,
+    });
+    t.after(() => sharedEventEngine.close());
+
+    // 1. Per-request PAT stateless HTTP mode: two concurrent alpha requests coalesce, beta stays isolated
+    const patFactory = createHttpServerFactory(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        defaultProject: 'ProjA',
+        toolsets: ['work-items', 'projects'],
+      },
+      {
+        allowPerRequestPat: true,
+        eventBufferSize: 10,
+        eventPollIntervalMs: 60_000,
+      },
+      sharedEventEngine,
+      (cfg, deps) =>
+        createAzureDevOpsServer(cfg, {
+          ...deps,
+          webApiFactory: () =>
+            Promise.resolve(
+              createPartitionWebApi(
+                cfg.personalAccessToken === 'pat-alpha' ? 'alpha' : 'beta',
+              ),
+            ),
+        }),
+    );
+
+    const patServer = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      enableJsonResponse: true,
+      allowPerRequestPat: true,
+      requirePerRequestPat: true,
+      version: '1.0.0',
+      createServer: patFactory,
+    });
+    t.after(() => patServer.close());
+
+    const alphaList1 = postStatelessRpc(
+      patServer.url,
+      { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+      { 'X-Azure-DevOps-PAT': 'pat-alpha' },
+    );
+    const alphaList2 = postStatelessRpc(
+      patServer.url,
+      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+      { 'X-Azure-DevOps-PAT': 'pat-alpha' },
+    );
+    const betaList = postStatelessRpc(
+      patServer.url,
+      { jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} },
+      { 'X-Azure-DevOps-PAT': 'pat-beta' },
+    );
+
+    await alphaWitStarted;
+    // Beta finishes independently while alpha is still gated in flight
+    const betaListRes = await betaList;
+    assert.equal(betaListRes.status, 200);
+    assert.match(JSON.stringify(betaListRes.json), /Custom\.betaField/);
+    assert.equal(betaWitCalls, 1);
+
+    releaseAlphaWit();
+    const [alphaListRes1, alphaListRes2] = await Promise.all([
+      alphaList1,
+      alphaList2,
+    ]);
+    assert.equal(alphaListRes1.status, 200);
+    assert.equal(alphaListRes2.status, 200);
+    assert.match(JSON.stringify(alphaListRes1.json), /Custom\.alphaField/);
+    assert.match(JSON.stringify(alphaListRes2.json), /Custom\.alphaField/);
+    assert.equal(alphaWitCalls, 1);
+    assert.equal(alphaFieldsCalls, 1);
+
+    // Concurrent completion/complete across stateless servers in same PAT partition vs different PAT partition
+    const alphaComp1 = postStatelessRpc(
+      patServer.url,
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'completion/complete',
+        params: {
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        },
+      },
+      { 'X-Azure-DevOps-PAT': 'pat-alpha' },
+    );
+    const alphaComp2 = postStatelessRpc(
+      patServer.url,
+      {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'completion/complete',
+        params: {
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        },
+      },
+      { 'X-Azure-DevOps-PAT': 'pat-alpha' },
+    );
+    const betaComp = postStatelessRpc(
+      patServer.url,
+      {
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'completion/complete',
+        params: {
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        },
+      },
+      { 'X-Azure-DevOps-PAT': 'pat-beta' },
+    );
+
+    await alphaProjStarted;
+    const betaCompRes = await betaComp;
+    assert.equal(betaCompRes.status, 200);
+    assert.match(JSON.stringify(betaCompRes.json), /BetaLiveProject/);
+    assert.equal(betaProjectsCalls, 1);
+
+    releaseAlphaProj();
+    const [alphaCompRes1, alphaCompRes2] = await Promise.all([
+      alphaComp1,
+      alphaComp2,
+    ]);
+    assert.equal(alphaCompRes1.status, 200);
+    assert.equal(alphaCompRes2.status, 200);
+    assert.match(JSON.stringify(alphaCompRes1.json), /AlphaLiveProject/);
+    assert.match(JSON.stringify(alphaCompRes2.json), /AlphaLiveProject/);
+    assert.equal(alphaProjectsCalls, 1);
+
+    // 2. Direct HttpCredentialCacheStore entra-obo partition isolation for in-flight coalesce()
+    const store = new HttpCredentialCacheStore();
+    const aliceProvider = fakeEntraProvider('alice-obo');
+    const bobProvider = fakeEntraProvider('bob-obo');
+    const aliceHandle1 = store.createScopedHandles({
+      authProvider: aliceProvider,
+      user: { oid: 'oid-alice', tid: 'tid-1' },
+    }).sharedMetadataCache;
+    const aliceHandle2 = store.createScopedHandles({
+      authProvider: aliceProvider,
+      user: { oid: 'oid-alice', tid: 'tid-1' },
+    }).sharedMetadataCache;
+    const bobHandle = store.createScopedHandles({
+      authProvider: bobProvider,
+      user: { oid: 'oid-bob', tid: 'tid-1' },
+    }).sharedMetadataCache;
+
+    let aliceLoads = 0;
+    let bobLoads = 0;
+    let releaseAliceLoad!: () => void;
+    const aliceGate = new Promise<void>((resolve) => {
+      releaseAliceLoad = resolve;
+    });
+
+    const aliceP1 = aliceHandle1.coalesce?.('same-key', async () => {
+      aliceLoads += 1;
+      await aliceGate;
+      return 'alice-value';
+    });
+    const aliceP2 = aliceHandle2.coalesce?.('same-key', () => {
+      aliceLoads += 1;
+      return Promise.resolve('alice-should-not-run');
+    });
+    const bobP = bobHandle.coalesce?.('same-key', () => {
+      bobLoads += 1;
+      return Promise.resolve('bob-value');
+    });
+
+    assert.equal(await bobP, 'bob-value');
+    assert.equal(bobLoads, 1);
+    releaseAliceLoad();
+    assert.deepEqual(await Promise.all([aliceP1, aliceP2]), [
+      'alice-value',
+      'alice-value',
+    ]);
+    assert.equal(aliceLoads, 1);
+    store.clear();
   });
 
   void it('reuses identity, analytics schema, and completion caches across sequential stateless HTTP requests and isolates per-request PATs', async (t) => {

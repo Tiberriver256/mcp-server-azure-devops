@@ -66,16 +66,34 @@ export function buildCodeSearchRequest(params: {
   };
 }
 
+function isToolContext(value: WebApi | ToolContext): value is ToolContext {
+  return 'requestAzureDevOps' in value;
+}
+
 /**
  * Search for code in Azure DevOps repositories.
  */
 export async function searchCode(
+  connectionOrContext: WebApi | ToolContext,
+  options: SearchCodeOptions,
+): Promise<CodeSearchResponse>;
+export async function searchCode(
   connection: WebApi,
   options: SearchCodeOptions,
   ctx?: ToolContext,
+): Promise<CodeSearchResponse>;
+export async function searchCode(
+  connectionOrContext: WebApi | ToolContext,
+  options: SearchCodeOptions,
+  ctx?: ToolContext,
 ): Promise<CodeSearchResponse> {
-  const session =
-    ctx ?? createSessionFromEnv({ organizationUrl: connection.serverUrl });
+  const isContext = isToolContext(connectionOrContext);
+  const serverUrl = isContext
+    ? connectionOrContext.config.organizationUrl
+    : connectionOrContext.serverUrl;
+  const session = isContext
+    ? connectionOrContext
+    : (ctx ?? createSessionFromEnv({ organizationUrl: serverUrl }));
 
   const projectId = session.resolveOptionalProjectId(options.projectId);
   if (!projectId) {
@@ -84,7 +102,7 @@ export async function searchCode(
     );
   }
 
-  const baseUrls = resolveAzureDevOpsBaseUrls(connection.serverUrl, {
+  const baseUrls = resolveAzureDevOpsBaseUrls(serverUrl, {
     organizationId: options.organizationId,
     projectId,
   });
@@ -110,7 +128,10 @@ export async function searchCode(
   const results = searchResponse.data;
   const resultItems = Array.isArray(results?.results) ? results.results : [];
 
-  if (options.includeContent && resultItems.length > 0) {
+  if (options.includeContent === true && resultItems.length > 0) {
+    const connection = isContext
+      ? await connectionOrContext.getWebApi(options.organizationId)
+      : connectionOrContext;
     await enrichResultsWithContent(connection, resultItems);
   }
 

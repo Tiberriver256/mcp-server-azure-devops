@@ -12,6 +12,7 @@ import {
 import type { IGitApi } from 'azure-devops-node-api/GitApi.js';
 import { normalizeGitRepoPath } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import { resolvePullRequestRepository } from '../resolve-pull-request-repository.ts';
 import type {
   AddPullRequestCommentOptions,
   AddCommentResponse,
@@ -93,18 +94,16 @@ export async function addPullRequestComment(
     const gitApi = await connection.getGitApi();
     const project = projectId || undefined;
 
-    let pullRequest: GitPullRequest | undefined;
-    let resolvedRepositoryId = repositoryId;
-    if (!resolvedRepositoryId) {
-      pullRequest = await gitApi.getPullRequestById(pullRequestId, project);
-      resolvedRepositoryId = pullRequest?.repository?.id;
-    }
-
-    if (!resolvedRepositoryId) {
-      throw new Error(
-        'repositoryId is required (or must be derivable from pullRequestId)',
-      );
-    }
+    const { repositoryId: resolvedRepositoryId, pullRequest } =
+      await resolvePullRequestRepository(gitApi, {
+        pullRequestId,
+        repositoryId,
+        projectId: project,
+        createMissingRepositoryError: () =>
+          new Error(
+            'repositoryId is required (or must be derivable from pullRequestId)',
+          ),
+      });
 
     // Create comment object
     const comment: Comment = {

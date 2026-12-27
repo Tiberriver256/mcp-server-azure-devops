@@ -30,6 +30,7 @@ export async function updateWikiPage(
     validated.pagePath,
     {
       comment: validated.comment ?? undefined,
+      eTag: validated.eTag ?? undefined,
     },
   );
 }

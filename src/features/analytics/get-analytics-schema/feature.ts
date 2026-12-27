@@ -35,10 +35,10 @@ interface AnalyticsMetadataCacheEntry {
 }
 
 /**
- * Cache-handle-scoped in-flight metadata fetch/parse deduplication map.
- * Keyed by the selected cache handle (`ctx.sharedMetadataCache ?? ctx.sessionCache`)
- * via WeakMap so entries never cross sessions and are automatically garbage-collected
- * when a cache handle is disposed.
+ * Fallback in-flight metadata fetch/parse deduplication map when
+ * `ctx.sharedMetadataCache.coalesce` is unavailable. Keyed by the selected
+ * cache handle via WeakMap so entries never cross sessions and are
+ * automatically garbage-collected when a cache handle is disposed.
  */
 const inFlightMetadataBySession = new WeakMap<
   object,
@@ -171,6 +171,33 @@ async function getOrFetchParsedMetadata(
     cache.delete(cacheKey);
   }
 
+  const loadAndCache = async (): Promise<ParsedEdmxMetadata> => {
+    const parsed = await fetchAndParseMetadata(ctx, odataBaseUrl, version);
+    const completedAtMs = now();
+    const entry: AnalyticsMetadataCacheEntry = {
+      metadata: parsed,
+      expiresAtMs: completedAtMs + ttlMs,
+    };
+    if (maxEntries <= 0 || entry.expiresAtMs <= completedAtMs) {
+      cache.delete(cacheKey);
+    } else if (sharedMetadataCache) {
+      sharedMetadataCache.set(cacheKey, entry);
+    } else if (sessionCache) {
+      setBoundedMetadataCacheEntry(
+        sessionCache,
+        cacheKey,
+        entry,
+        completedAtMs,
+        maxEntries,
+      );
+    }
+    return parsed;
+  };
+
+  if (typeof sharedMetadataCache?.coalesce === 'function') {
+    return sharedMetadataCache.coalesce(cacheKey, loadAndCache);
+  }
+
   const inFlightMap = getOrCreateInFlightMap(cache);
   const existingInFlight = inFlightMap.get(cacheKey);
   if (existingInFlight) {
@@ -179,26 +206,7 @@ async function getOrFetchParsedMetadata(
 
   const inFlightPromise = (async (): Promise<ParsedEdmxMetadata> => {
     try {
-      const parsed = await fetchAndParseMetadata(ctx, odataBaseUrl, version);
-      const completedAtMs = now();
-      const entry: AnalyticsMetadataCacheEntry = {
-        metadata: parsed,
-        expiresAtMs: completedAtMs + ttlMs,
-      };
-      if (maxEntries <= 0 || entry.expiresAtMs <= completedAtMs) {
-        cache.delete(cacheKey);
-      } else if (sharedMetadataCache) {
-        sharedMetadataCache.set(cacheKey, entry);
-      } else if (sessionCache) {
-        setBoundedMetadataCacheEntry(
-          sessionCache,
-          cacheKey,
-          entry,
-          completedAtMs,
-          maxEntries,
-        );
-      }
-      return parsed;
+      return await loadAndCache();
     } finally {
       inFlightMap.delete(cacheKey);
       if (inFlightMap.size === 0) {

@@ -30,10 +30,7 @@ export const searchFeature: FeatureModule = {
       schema: SearchCodeSchema,
       outputSchema: SearchCodeOutputSchema,
       readOnly: true,
-      handler: async (ctx, args) => {
-        const connection = await ctx.getWebApi(args.organizationId);
-        return await searchCode(connection, args, ctx);
-      },
+      handler: (ctx, args) => searchCode(ctx, args),
     }),
     defineTool({
       name: 'search_wiki',

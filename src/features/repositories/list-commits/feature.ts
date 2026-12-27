@@ -2,12 +2,15 @@ import type { WebApi } from 'azure-devops-node-api';
 import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
-import { buildGitChangesDiffs } from '../../../shared/utils/git-diff.ts';
+import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
+import { buildBatchGitChangesDiffs } from '../../../shared/utils/git-diff.ts';
 import type {
   CommitWithContent,
   ListCommitsOptions,
   ListCommitsResponse,
 } from '../types.ts';
+
+export const COMMIT_CHANGES_CONCURRENCY = 6;
 
 /**
  * List commits on a branch including their file-level diffs with bounded
@@ -37,37 +40,48 @@ export async function listCommits(
       return { commits: [] };
     }
 
-    const commitsWithContent: CommitWithContent[] = [];
+    const validCommits = commits.filter(
+      (commit): commit is typeof commit & { commitId: string } =>
+        Boolean(commit.commitId),
+    );
 
-    for (const commit of commits) {
-      const commitId = commit.commitId;
-      if (!commitId) {
-        continue;
-      }
+    if (validCommits.length === 0) {
+      return { commits: [] };
+    }
 
-      const commitChanges = await gitApi.getChanges(
-        commitId,
-        options.repositoryId,
-        options.projectId,
-      );
-      const changeEntries = commitChanges?.changes ?? [];
-      const files = await buildGitChangesDiffs(
-        gitApi,
-        options.repositoryId,
-        options.projectId,
-        changeEntries,
-      );
+    const commitChangesList = await mapWithConcurrency(
+      validCommits,
+      COMMIT_CHANGES_CONCURRENCY,
+      (commit) =>
+        gitApi.getChanges(
+          commit.commitId,
+          options.repositoryId,
+          options.projectId,
+        ),
+    );
 
-      commitsWithContent.push({
-        commitId,
+    const changeGroups = commitChangesList.map(
+      (commitChanges) => commitChanges?.changes ?? [],
+    );
+
+    const groupedFiles = await buildBatchGitChangesDiffs(
+      gitApi,
+      options.repositoryId,
+      options.projectId,
+      changeGroups,
+    );
+
+    const commitsWithContent: CommitWithContent[] = validCommits.map(
+      (commit, index) => ({
+        commitId: commit.commitId,
         comment: commit.comment,
         author: commit.author,
         committer: commit.committer,
         url: commit.url,
         parents: commit.parents,
-        files,
-      });
-    }
+        files: groupedFiles[index],
+      }),
+    );
 
     return { commits: commitsWithContent };
   } catch (error) {

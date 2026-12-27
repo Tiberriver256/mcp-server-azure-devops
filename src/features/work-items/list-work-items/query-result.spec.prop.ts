@@ -10,7 +10,6 @@ import {
   DEFAULT_WORK_ITEM_FIELDS,
   MAX_WIQL_TOP,
   MAX_WORK_ITEM_BATCH_SIZE,
-  chunkWorkItemIds,
   computeServerQueryTop,
   constructDefaultWiql,
   escapeWiqlString,
@@ -147,7 +146,7 @@ void describe('list-work-items query-result properties', () => {
     );
   });
 
-  void it('paginateWorkItemIds and chunkWorkItemIds obey exact slice bounds and 200-ID batch caps', () => {
+  void it('paginateWorkItemIds obeys exact slice bounds', () => {
     fc.assert(
       fc.property(
         fc.array(
@@ -166,22 +165,6 @@ void describe('list-work-items query-result properties', () => {
           );
 
           assert.strictEqual(ids.length, expectedCount);
-
-          const batches = chunkWorkItemIds(ids);
-          assert.deepStrictEqual(batches.flat(), ids);
-
-          if (ids.length === 0) {
-            assert.deepStrictEqual(batches, []);
-          } else {
-            for (let i = 0; i < batches.length; i++) {
-              const batch = batches[i];
-              assert.ok(batch.length >= 1);
-              assert.ok(batch.length <= MAX_WORK_ITEM_BATCH_SIZE);
-              if (i < batches.length - 1) {
-                assert.strictEqual(batch.length, MAX_WORK_ITEM_BATCH_SIZE);
-              }
-            }
-          }
         },
       ),
       { numRuns: 200 },

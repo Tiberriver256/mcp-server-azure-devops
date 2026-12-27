@@ -10,6 +10,7 @@ import {
   WorkItemErrorPolicy,
   WorkItemExpand,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import { normalizeUniqueStrings } from '../../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import { logError } from '../../../shared/logging.ts';
 import { createSessionFromEnv } from '../../../shared/session/azure-devops-session.ts';
@@ -21,32 +22,6 @@ import { pullRequestStatusMapper } from '../../../shared/enums/index.ts';
 
 const WORK_ITEM_BATCH_SIZE = 200;
 const MAX_CONCURRENCY = 5;
-
-function normalizeTags(tags?: string[]): string[] {
-  if (!tags) {
-    return [];
-  }
-
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-
-  for (const rawTag of tags) {
-    const trimmed = rawTag.trim();
-    if (!trimmed) {
-      continue;
-    }
-
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) {
-      continue;
-    }
-
-    seen.add(key);
-    normalized.push(trimmed);
-  }
-
-  return normalized;
-}
 
 /**
  * Updates an existing pull request in Azure DevOps with the specified changes.
@@ -180,8 +155,8 @@ export const updatePullRequest = async (
       );
     }
 
-    const normalizedTagsToAdd = normalizeTags(addTags);
-    const normalizedTagsToRemove = normalizeTags(removeTags);
+    const normalizedTagsToAdd = normalizeUniqueStrings(addTags);
+    const normalizedTagsToRemove = normalizeUniqueStrings(removeTags);
     if (
       effectivePullRequestId &&
       (normalizedTagsToAdd.length > 0 || normalizedTagsToRemove.length > 0)

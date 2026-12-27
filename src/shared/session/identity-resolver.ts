@@ -37,12 +37,12 @@ function isIdentityCacheStore(value: unknown): value is IdentityCacheStore {
 }
 
 function getIdentityCacheStore(
-  cache: SharedMetadataCacheHandle | undefined,
+  backingCache: SharedMetadataCacheHandle | undefined,
 ): IdentityCacheStore | undefined {
-  if (!cache) {
+  if (!backingCache) {
     return undefined;
   }
-  const existing = cache.get(IDENTITY_CACHE_KEY);
+  const existing = backingCache.get(IDENTITY_CACHE_KEY);
   if (isIdentityCacheStore(existing)) {
     return existing;
   }
@@ -51,7 +51,7 @@ function getIdentityCacheStore(
     inFlight: new Map(),
   };
   identityCacheStores.add(store);
-  cache.set(IDENTITY_CACHE_KEY, store);
+  backingCache.set(IDENTITY_CACHE_KEY, store);
   return store;
 }
 
@@ -82,9 +82,9 @@ async function withIdentityCache(
   key: string,
   loader: () => Promise<ResolvedIdentity>,
 ): Promise<ResolvedIdentity> {
-  const cache = ctx.sharedMetadataCache ?? ctx.sessionCache;
-  const store = getIdentityCacheStore(cache);
-  if (!store) {
+  const backingCache = ctx.sharedMetadataCache ?? ctx.sessionCache;
+  const store = getIdentityCacheStore(backingCache);
+  if (!backingCache || !store) {
     return await loader();
   }
 
@@ -104,7 +104,7 @@ async function withIdentityCache(
 
   const pending = loader()
     .then((resolved) => {
-      if (cache?.get(IDENTITY_CACHE_KEY) === store) {
+      if (backingCache.get(IDENTITY_CACHE_KEY) === store) {
         setCachedIdentity(store, key, resolved, Date.now());
       }
       return resolved;

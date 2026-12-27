@@ -4,6 +4,7 @@ import type {
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import {
   asNonEmptyString,
+  normalizeUniqueStrings,
   parseIsoDate,
   validateOffsetPagination,
 } from '../../../shared/domain/ado-normalization.ts';
@@ -113,7 +114,7 @@ export interface ListMyWorkItemsResult {
   readonly mode: MyWorkItemMode;
   readonly projectId?: string;
   readonly count: number;
-  readonly totalCount: number;
+  readonly totalCount?: number;
   readonly hasMore: boolean;
   readonly items: MyWorkItemSummary[];
 }
@@ -133,23 +134,7 @@ function assertSafeWiqlLiteral(label: string, raw: string): string {
  * while preserving first-seen casing and order.
  */
 export function normalizeFilterValues(values?: readonly string[]): string[] {
-  if (!values || values.length === 0) {
-    return [];
-  }
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-  for (const raw of values) {
-    const trimmed = raw.trim();
-    if (trimmed.length === 0) {
-      continue;
-    }
-    const key = trimmed.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      normalized.push(trimmed);
-    }
-  }
-  return normalized;
+  return normalizeUniqueStrings(values);
 }
 
 /**
@@ -333,7 +318,7 @@ export function sortMyWorkItems(
 export function buildRecentActivityResponse(
   rawItems: readonly AccountRecentActivityWorkItemModel2[],
   options: FilterRecentActivityOptions = {},
-): ListMyWorkItemsResult {
+): ListMyWorkItemsResult & { readonly totalCount: number } {
   const { top, skip } = validateMyWorkItemsPagination(
     options.top,
     options.skip,
