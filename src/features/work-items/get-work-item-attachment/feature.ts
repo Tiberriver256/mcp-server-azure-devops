@@ -4,9 +4,14 @@ import * as fsp from 'fs/promises';
 import * as path from 'path';
 import { pipeline } from 'stream/promises';
 import {
+  AzureDevOpsAuthenticationError,
   AzureDevOpsError,
+  AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
+  AzureDevOpsValidationError,
+  extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
+import { assertHttpStreamOk } from '../../../shared/utils/stream.ts';
 import type {
   GetWorkItemAttachmentOptions,
   GetWorkItemAttachmentResult,
@@ -86,6 +91,39 @@ export async function getWorkItemAttachment(
 
     if (!attachmentStream) {
       throw new Error('Failed to download attachment: No content received');
+    }
+
+    try {
+      await assertHttpStreamOk(attachmentStream);
+    } catch (httpStreamError) {
+      const statusCode = extractErrorStatusCode(httpStreamError);
+      const message =
+        httpStreamError instanceof Error
+          ? httpStreamError.message
+          : String(httpStreamError);
+      if (statusCode === 400) {
+        throw new AzureDevOpsValidationError(
+          `Invalid attachment request (${options.attachmentId}): ${message}`,
+        );
+      }
+      if (statusCode === 401) {
+        throw new AzureDevOpsAuthenticationError(
+          `Authentication failed downloading attachment (${options.attachmentId}): ${message}`,
+        );
+      }
+      if (statusCode === 403) {
+        throw new AzureDevOpsPermissionError(
+          `Permission denied downloading attachment (${options.attachmentId}): ${message}`,
+        );
+      }
+      if (statusCode === 404) {
+        throw new AzureDevOpsResourceNotFoundError(
+          `Attachment not found (${options.attachmentId}): ${message}`,
+        );
+      }
+      throw new AzureDevOpsError(
+        `Failed to download attachment (${options.attachmentId}) (HTTP ${statusCode ?? 'error'}): ${message}`,
+      );
     }
 
     const outputDir = path.dirname(options.outputPath);

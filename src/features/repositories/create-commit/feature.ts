@@ -9,9 +9,16 @@ import {
   ItemContentType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+  extractErrorStatusCode,
+  isNotFoundError,
+} from '../../../shared/errors/index.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
+import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
-import { streamToString } from '../../../shared/utils/stream.ts';
+import { readHttpStreamToString } from '../../../shared/utils/stream.ts';
 import type { CreateCommitOptions } from '../types.ts';
 import {
   applyLiteralSearchReplace,
@@ -38,19 +45,63 @@ export type { ParsedSingleFilePatch };
 
 export const HEAD_FETCH_CONCURRENCY = 6;
 
+function isDestroyableStream(value: unknown): value is { destroy: () => void } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'destroy' in value &&
+    typeof value.destroy === 'function'
+  );
+}
+
+function discardReadableStream(stream: NodeJS.ReadableStream): void {
+  if (isDestroyableStream(stream)) {
+    stream.destroy();
+    return;
+  }
+  if (typeof stream.resume === 'function') {
+    stream.resume();
+  }
+}
+
+function isMissingHeadItemError(err: unknown): boolean {
+  if (err instanceof AzureDevOpsResourceNotFoundError) {
+    return true;
+  }
+  if (isNotFoundError(err)) {
+    return true;
+  }
+  const status = extractErrorStatusCode(err);
+  if (status !== undefined) {
+    return status === 404;
+  }
+  if (err instanceof Error && !(err instanceof AzureDevOpsError)) {
+    const msg = err.message.toLowerCase();
+    return (
+      msg.includes('tf401174') ||
+      msg.includes('not found') ||
+      msg.includes('does not exist')
+    );
+  }
+  return false;
+}
+
 /**
  * Create a commit with multiple file changes.
  */
 export async function createCommit(
   connection: WebApi,
   options: CreateCommitOptions,
+  execution?: ToolExecutionOptions,
 ): Promise<void> {
   try {
+    throwIfAborted(execution?.signal);
     const { parsedChanges, requiredHeadFetches } = planCommitHeadFetches(
       options.changes,
     );
 
     const gitApi = await connection.getGitApi();
+    throwIfAborted(execution?.signal);
     const branchName = normalizeGitBranchName(options.branchName);
     const branch = await gitApi.getBranch(
       options.repositoryId,
@@ -66,6 +117,7 @@ export async function createCommit(
       pathToFetch: string,
       allowMissing: boolean,
     ): Promise<HeadFileSnapshot> => {
+      throwIfAborted(execution?.signal);
       try {
         const stream = await gitApi.getItemContent(
           options.repositoryId,
@@ -79,12 +131,21 @@ export async function createCommit(
           { version: branchName, versionType: GitVersionType.Branch },
           true,
         );
+        if (execution?.signal?.aborted) {
+          if (stream) {
+            discardReadableStream(stream);
+          }
+          throwIfAborted(execution.signal);
+        }
         return {
-          content: stream ? await streamToString(stream) : '',
+          content: stream ? await readHttpStreamToString(stream) : '',
           exists: true,
         };
       } catch (err) {
-        if (allowMissing) {
+        if (execution?.signal?.aborted) {
+          throwIfAborted(execution.signal);
+        }
+        if (allowMissing && isMissingHeadItemError(err)) {
           return { content: '', exists: false };
         }
         throw err;
@@ -100,6 +161,7 @@ export async function createCommit(
           await readHeadFile(fetchReq.path, fetchReq.allowMissing),
         ] as const,
     );
+    throwIfAborted(execution?.signal);
     const headFiles = new Map<string, HeadFileSnapshot>(fetchedSnapshots);
 
     let stagedFiles: ReadonlyMap<string, StagedFileState> = new Map();

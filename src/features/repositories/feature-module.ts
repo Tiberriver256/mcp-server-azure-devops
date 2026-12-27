@@ -269,10 +269,14 @@ export const repositoriesFeature: FeatureModule = {
           loadCreateCommit(),
           ctx.getWebApi(args.organizationId),
         ]);
-        await createCommit(connection, {
-          ...args,
-          projectId: ctx.resolveProjectId(args.projectId),
-        });
+        await createCommit(
+          connection,
+          {
+            ...args,
+            projectId: ctx.resolveProjectId(args.projectId),
+          },
+          { signal: ctx.signal },
+        );
         const message = 'Commit created successfully';
         return textToolResult(
           {
@@ -296,10 +300,14 @@ export const repositoriesFeature: FeatureModule = {
           loadListCommits(),
           ctx.getWebApi(args.organizationId),
         ]);
-        return await listCommits(connection, {
-          ...args,
-          projectId: ctx.resolveProjectId(args.projectId),
-        });
+        return await listCommits(
+          connection,
+          {
+            ...args,
+            projectId: ctx.resolveProjectId(args.projectId),
+          },
+          { signal: ctx.signal },
+        );
       },
     }),
     defineTool({

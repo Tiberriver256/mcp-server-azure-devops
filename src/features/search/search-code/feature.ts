@@ -8,8 +8,11 @@ import { AzureDevOpsValidationError } from '../../../shared/errors/index.ts';
 import { resolveAzureDevOpsBaseUrls } from '../../../shared/azure-devops-url.ts';
 import { logError } from '../../../shared/logging.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
-import { streamToString } from '../../../shared/utils/stream.ts';
-import { createSessionFromEnv } from '../../../shared/session/azure-devops-session.ts';
+import { readHttpStreamToString } from '../../../shared/utils/stream.ts';
+import {
+  createSessionFromEnv,
+  throwIfAborted,
+} from '../../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import {
   CODE_SEARCH_LOCATION_ID,
@@ -23,6 +26,25 @@ import type {
 } from '../types.ts';
 
 const MAX_ENRICHED_FILE_BYTES = 1024 * 1024; // 1 MiB per file when enriching code search
+
+function isDestroyableStream(value: unknown): value is { destroy: () => void } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'destroy' in value &&
+    typeof value.destroy === 'function'
+  );
+}
+
+function discardReadableStream(stream: NodeJS.ReadableStream): void {
+  if (isDestroyableStream(stream)) {
+    stream.destroy();
+    return;
+  }
+  if (typeof stream.resume === 'function') {
+    stream.resume();
+  }
+}
 
 export function buildCodeSearchRequest(params: {
   readonly searchBaseUrl: string;
@@ -129,10 +151,11 @@ export async function searchCode(
   const resultItems = Array.isArray(results?.results) ? results.results : [];
 
   if (options.includeContent === true && resultItems.length > 0) {
+    throwIfAborted(session.signal);
     const connection = isContext
       ? await connectionOrContext.getWebApi(options.organizationId)
       : connectionOrContext;
-    await enrichResultsWithContent(connection, resultItems);
+    await enrichResultsWithContent(connection, resultItems, session.signal);
   }
 
   return results;
@@ -141,11 +164,14 @@ export async function searchCode(
 async function enrichResultsWithContent(
   connection: WebApi,
   results: CodeSearchResult[],
+  signal?: AbortSignal,
 ): Promise<void> {
   try {
+    throwIfAborted(signal);
     const gitApi = await connection.getGitApi();
 
     await mapWithConcurrency(results, 5, async (result) => {
+      throwIfAborted(signal);
       try {
         const commitId = Array.isArray(result.versions)
           ? result.versions[0]?.changeId
@@ -167,20 +193,33 @@ async function enrichResultsWithContent(
             : undefined,
           true,
         );
+        if (signal?.aborted) {
+          if (contentStream) {
+            discardReadableStream(contentStream);
+          }
+          throwIfAborted(signal);
+        }
 
         if (contentStream) {
-          result.content = await streamToString(
+          result.content = await readHttpStreamToString(
             contentStream,
             MAX_ENRICHED_FILE_BYTES,
           );
         }
       } catch (error) {
+        if (signal?.aborted) {
+          throw error;
+        }
         logError(
           `Failed to fetch content for ${result.path}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     });
+    throwIfAborted(signal);
   } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
     logError(
       `Failed to enrich results with content: ${error instanceof Error ? error.message : String(error)}`,
     );

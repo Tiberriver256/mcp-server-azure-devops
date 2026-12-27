@@ -190,15 +190,25 @@ export const pipelinesFeature: FeatureModule = {
       outputSchema: ListPipelinesOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
-        const [{ listPipelines }, connection] = await Promise.all([
+        const [{ listPipelinesPage }, connection] = await Promise.all([
           loadListPipelines(),
           ctx.getWebApi(),
         ]);
-        const result = await listPipelines(connection, {
+        const result = await listPipelinesPage(connection, {
           ...args,
           projectId: ctx.resolveProjectId(args.projectId),
         });
-        return jsonToolResult({ items: result, count: result.length }, result);
+        const structured = {
+          items: result.items,
+          count: result.items.length,
+          ...(result.continuationToken !== undefined
+            ? { continuationToken: result.continuationToken }
+            : {}),
+        };
+        return jsonToolResult(
+          structured,
+          result.continuationToken !== undefined ? structured : result.items,
+        );
       },
     }),
     defineTool({
@@ -406,6 +416,7 @@ export const pipelinesFeature: FeatureModule = {
         return await getBuildTestResults(
           connection,
           await withResolvedRun(ctx, connection, args),
+          { signal: ctx.signal },
         );
       },
     }),

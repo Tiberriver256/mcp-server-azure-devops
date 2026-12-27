@@ -112,6 +112,9 @@ export async function updateWorkItemsBatch(
           },
         };
       } catch (error) {
+        if (execution?.signal?.aborted) {
+          throw error;
+        }
         stopped = !plan.continueOnError;
         return {
           workItemId,
@@ -122,5 +125,6 @@ export async function updateWorkItemsBatch(
     },
   );
 
+  throwIfAborted(execution?.signal);
   return summarizeBatchUpdate(results);
 }

@@ -4,6 +4,7 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
 } from '../../../shared/errors/index.ts';
+import { coalesceInFlight } from '../../../shared/session/azure-devops-session.ts';
 import type { SharedMetadataCacheHandle } from '../../../shared/session/azure-devops-session.ts';
 import type { WorkItem } from '../types.ts';
 import {
@@ -36,13 +37,45 @@ const expandMap: Record<string, WorkItemExpand> = {
   all: WorkItemExpand.All,
 };
 
-function isParsedFormLayout(value: unknown): value is ParsedWorkItemFormLayout {
+const inFlightFormLayoutByCache = new WeakMap<
+  object,
+  Map<string, Promise<ParsedWorkItemFormLayout | undefined>>
+>();
+
+function coalesceFormLayout(
+  cache: SharedMetadataCacheHandle,
+  cacheKey: string,
+  loader: () => Promise<ParsedWorkItemFormLayout | undefined>,
+): Promise<ParsedWorkItemFormLayout | undefined> {
+  if (typeof cache.coalesce === 'function') {
+    return cache.coalesce(cacheKey, loader);
+  }
+  let inFlightMap = inFlightFormLayoutByCache.get(cache);
+  if (!inFlightMap) {
+    inFlightMap = new Map<
+      string,
+      Promise<ParsedWorkItemFormLayout | undefined>
+    >();
+    inFlightFormLayoutByCache.set(cache, inFlightMap);
+  }
+  return coalesceInFlight(inFlightMap, cacheKey, loader);
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    'visibleFieldNames' in value &&
-    'hiddenControlFieldNames' in value &&
-    'hasXmlForm' in value
+    Array.isArray(value) && value.every((item) => typeof item === 'string')
+  );
+}
+
+function isParsedFormLayout(value: unknown): value is ParsedWorkItemFormLayout {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const layout = value as Partial<ParsedWorkItemFormLayout>;
+  return (
+    isStringArray(layout.visibleFieldNames) &&
+    isStringArray(layout.hiddenControlFieldNames) &&
+    typeof layout.hasXmlForm === 'boolean'
   );
 }
 
@@ -117,19 +150,37 @@ export async function getWorkItem(
         const cached = options.sessionCache?.get(cacheKey);
         if (isParsedFormLayout(cached)) {
           layout = cached;
-        } else if (typeof witApi.getWorkItemType === 'function') {
-          try {
-            const witDef = await witApi.getWorkItemType(
-              projectName,
-              workItemType,
-            );
-            if (witDef) {
-              layout = parseXmlFormLayout(witDef.xmlForm);
-              options.sessionCache?.set(cacheKey, layout);
+        } else {
+          if (cached !== undefined) {
+            options.sessionCache?.delete(cacheKey);
+          }
+          if (typeof witApi.getWorkItemType === 'function') {
+            const loadLayout = async (): Promise<
+              ParsedWorkItemFormLayout | undefined
+            > => {
+              const witDef = await witApi.getWorkItemType(
+                projectName,
+                workItemType,
+              );
+              if (!witDef) {
+                return undefined;
+              }
+              const parsed = parseXmlFormLayout(witDef.xmlForm);
+              options.sessionCache?.set(cacheKey, parsed);
+              return parsed;
+            };
+            try {
+              layout = options.sessionCache
+                ? await coalesceFormLayout(
+                    options.sessionCache,
+                    cacheKey,
+                    loadLayout,
+                  )
+                : await loadLayout();
+            } catch {
+              // Degrade gracefully when work item type lookup is unavailable or denied.
+              layout = undefined;
             }
-          } catch {
-            // Degrade gracefully when work item type lookup is unavailable or denied.
-            layout = undefined;
           }
         }
       }

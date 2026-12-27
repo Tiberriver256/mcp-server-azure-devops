@@ -9,6 +9,7 @@ import {
   extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
 import { deleteVersionedVsoResource } from '../../../shared/http/vso-rest-client.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
 import { resolvePullRequestRepository } from '../resolve-pull-request-repository.ts';
@@ -214,13 +215,16 @@ async function prefetchExistingReviewerRequiredMap(
   repositoryId: string,
   pullRequestId: number,
   projectId?: string,
+  signal?: AbortSignal,
 ): Promise<Map<string, boolean> | undefined> {
   try {
+    throwIfAborted(signal);
     const existingReviewers = await gitApi.getPullRequestReviewers(
       repositoryId,
       pullRequestId,
       projectId,
     );
+    throwIfAborted(signal);
     if (!Array.isArray(existingReviewers)) {
       return undefined;
     }
@@ -233,7 +237,10 @@ async function prefetchExistingReviewerRequiredMap(
       }
     }
     return requiredByGuid;
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
     return undefined;
   }
 }
@@ -248,7 +255,9 @@ export async function managePullRequestReviewers(
   options: ManagePullRequestReviewersOptions,
 ): Promise<ManagePullRequestReviewersResponse> {
   try {
+    throwIfAborted(ctx.signal);
     const connection = await ctx.getWebApi(options.organizationId);
+    throwIfAborted(ctx.signal);
     const gitApi = await connection.getGitApi();
     const projectId = ctx.resolveOptionalProjectId(options.projectId);
 
@@ -259,6 +268,7 @@ export async function managePullRequestReviewers(
         projectId,
         throwIfNotFound: true,
       });
+    throwIfAborted(ctx.signal);
 
     if (options.action === 'list') {
       const reviewers = await gitApi.getPullRequestReviewers(
@@ -303,6 +313,7 @@ export async function managePullRequestReviewers(
       NormalizedReviewerEntry,
       Phase1ReviewerSlot
     >(entries, phase1Concurrency, async (entry, index) => {
+      throwIfAborted(ctx.signal);
       try {
         const identity = await resolveIdentityId(
           ctx,
@@ -316,6 +327,9 @@ export async function managePullRequestReviewers(
           resolvedId: identity.id,
         };
       } catch (err) {
+        if (ctx.signal?.aborted) {
+          throw err;
+        }
         const mapped = mapReviewerError(
           err,
           `Failed to ${options.action} reviewer '${entry.input}' on pull request ${options.pullRequestId}`,
@@ -335,6 +349,7 @@ export async function managePullRequestReviewers(
           resolvedRepositoryId,
           options.pullRequestId,
           resolvedProjectId,
+          ctx.signal,
         )
       : Promise.resolve(undefined);
 
@@ -342,6 +357,7 @@ export async function managePullRequestReviewers(
       phase1Promise,
       prefetchPromise,
     ]);
+    throwIfAborted(ctx.signal);
 
     const orderedResults = new Array<ReviewerMutationResult>(entries.length);
     const orderedErrors = new Array<AzureDevOpsError | undefined>(
@@ -373,6 +389,7 @@ export async function managePullRequestReviewers(
 
     await mapWithConcurrency(reviewerGroups, MAX_CONCURRENCY, async (group) => {
       for (const slot of group) {
+        throwIfAborted(ctx.signal);
         const { entry, resolvedId, index } = slot;
         try {
           if (options.action === 'add' || options.action === 'update') {
@@ -452,6 +469,9 @@ export async function managePullRequestReviewers(
             };
           }
         } catch (err) {
+          if (ctx.signal?.aborted) {
+            throwIfAborted(ctx.signal);
+          }
           const mapped = mapReviewerError(
             err,
             `Failed to ${options.action} reviewer '${entry.input}' on pull request ${options.pullRequestId}`,
@@ -466,6 +486,7 @@ export async function managePullRequestReviewers(
         }
       }
     });
+    throwIfAborted(ctx.signal);
 
     const rawErrors: AzureDevOpsError[] = [];
     for (const err of orderedErrors) {

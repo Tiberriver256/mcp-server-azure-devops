@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { WebApi } from 'azure-devops-node-api';
 import type { AuthProvider, VerifiedEntraUser } from '../shared/auth/index.ts';
 import {
@@ -205,8 +206,10 @@ export class HttpCredentialCacheStore {
   private readonly webApiCache: BoundedLruTtlCache<Promise<WebApi>>;
   private readonly metadataCache: BoundedLruTtlCache<unknown>;
   private readonly metadataInFlight = new Map<string, Promise<unknown>>();
+  private readonly coalesceGeneration = new AsyncLocalStorage<number>();
   private readonly providerIds = new WeakMap<AuthProvider, number>();
   private nextProviderId = 0;
+  private clearGeneration = 0;
 
   constructor(options: HttpCredentialCacheOptions = {}) {
     const maxEntries = options.maxEntries ?? DEFAULT_HTTP_CACHE_MAX_ENTRIES;
@@ -244,11 +247,19 @@ export class HttpCredentialCacheStore {
       input.authProvider && input.tokenExpiresAt !== undefined
         ? { expiresAt: input.tokenExpiresAt }
         : undefined;
+    const isStaleCoalescedWrite = (): boolean => {
+      const activeGen = this.coalesceGeneration.getStore();
+      return activeGen !== undefined && activeGen !== this.clearGeneration;
+    };
 
     const webApiCache: WebApiCacheHandle = {
       get: (key: string) =>
         this.webApiCache.get(`${keyPrefix}${normalizeWebApiCacheUrl(key)}`),
       set: (key: string, value: Promise<WebApi>) => {
+        if (isStaleCoalescedWrite()) {
+          disposeWebApiPromise(value);
+          return;
+        }
         this.webApiCache.set(
           `${keyPrefix}${normalizeWebApiCacheUrl(key)}`,
           value,
@@ -260,16 +271,54 @@ export class HttpCredentialCacheStore {
           `${keyPrefix}${normalizeWebApiCacheUrl(key)}`,
           expected,
         ),
+      getOrLoad: (
+        key: string,
+        loader: () => Promise<WebApi>,
+      ): Promise<WebApi> => {
+        const normalizedKey = `${keyPrefix}${normalizeWebApiCacheUrl(key)}`;
+        const existing = this.webApiCache.get(normalizedKey);
+        if (existing) {
+          return existing;
+        }
+        let pending: Promise<WebApi>;
+        try {
+          pending = loader();
+        } catch (error: unknown) {
+          return Promise.reject(error);
+        }
+        const tracked = pending.catch((error: unknown) => {
+          this.webApiCache.delete(normalizedKey, tracked);
+          throw error;
+        });
+        if (isStaleCoalescedWrite()) {
+          disposeWebApiPromise(tracked);
+          return tracked;
+        }
+        this.webApiCache.set(normalizedKey, tracked, setOptions);
+        if (this.webApiCache.get(normalizedKey) !== tracked) {
+          disposeWebApiPromise(tracked);
+        }
+        return tracked;
+      },
     };
 
     const sharedMetadataCache: SharedMetadataCacheHandle = {
       get: (key: string) => this.metadataCache.get(`${keyPrefix}${key}`),
       set: (key: string, value: unknown) => {
+        if (isStaleCoalescedWrite()) {
+          return;
+        }
         this.metadataCache.set(`${keyPrefix}${key}`, value, setOptions);
       },
       delete: (key: string) => this.metadataCache.delete(`${keyPrefix}${key}`),
-      coalesce: <T>(key: string, loader: () => Promise<T>): Promise<T> =>
-        coalesceInFlight(this.metadataInFlight, `${keyPrefix}${key}`, loader),
+      coalesce: <T>(key: string, loader: () => Promise<T>): Promise<T> => {
+        const callGeneration = this.clearGeneration;
+        return coalesceInFlight(
+          this.metadataInFlight,
+          `${keyPrefix}${key}`,
+          () => this.coalesceGeneration.run(callGeneration, loader),
+        );
+      },
     };
 
     return {
@@ -280,6 +329,7 @@ export class HttpCredentialCacheStore {
   }
 
   clear(): void {
+    this.clearGeneration += 1;
     this.webApiCache.clear();
     this.metadataCache.clear();
     this.metadataInFlight.clear();

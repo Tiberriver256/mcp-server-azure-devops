@@ -493,13 +493,17 @@ export const workItemsFeature: FeatureModule = {
           loadListWorkItemsForArtifact(),
           ctx.getWebApi(args.organizationId),
         ]);
-        const result = await listWorkItemsForArtifact(connection, {
-          artifactUris: args.artifactUris,
-          gitArtifacts: args.gitArtifacts,
-          projectId: ctx.resolveOptionalProjectId(args.projectId),
-          includeWorkItemDetails: args.includeWorkItemDetails,
-          fields: args.fields,
-        });
+        const result = await listWorkItemsForArtifact(
+          connection,
+          {
+            artifactUris: args.artifactUris,
+            gitArtifacts: args.gitArtifacts,
+            projectId: ctx.resolveOptionalProjectId(args.projectId),
+            includeWorkItemDetails: args.includeWorkItemDetails,
+            fields: args.fields,
+          },
+          { signal: ctx.signal },
+        );
         return jsonToolResult({ ...result });
       },
     }),

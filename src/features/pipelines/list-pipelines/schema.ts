@@ -18,4 +18,11 @@ export const ListPipelinesSchema = z.object({
     .string()
     .optional()
     .describe('Order by field and direction (for example, "createdDate desc")'),
+  // Continuation token from a previous response
+  continuationToken: z
+    .string()
+    .optional()
+    .describe(
+      'Continuation token from a previous response to fetch the next page',
+    ),
 });

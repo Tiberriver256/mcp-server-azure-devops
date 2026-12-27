@@ -114,13 +114,42 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 const OMIT_JSON_VALUE = Symbol('ado.omitJsonValue');
 
-function hasToJsonMethod(value: object): value is { toJSON(): unknown } {
-  return 'toJSON' in value && typeof value.toJSON === 'function';
+type ToJsonMethod = (this: object, propKey: string) => unknown;
+
+function isToJsonMethod(fn: unknown): fn is ToJsonMethod {
+  return typeof fn === 'function';
+}
+
+function unboxPrimitiveWrapper(
+  value: object,
+): string | number | boolean | bigint | undefined {
+  try {
+    return String.prototype.valueOf.call(value);
+  } catch {
+    // Not a String wrapper.
+  }
+  try {
+    return Number.prototype.valueOf.call(value);
+  } catch {
+    // Not a Number wrapper.
+  }
+  try {
+    return Boolean.prototype.valueOf.call(value);
+  } catch {
+    // Not a Boolean wrapper.
+  }
+  try {
+    return BigInt.prototype.valueOf.call(value);
+  } catch {
+    // Not a BigInt wrapper.
+  }
+  return undefined;
 }
 
 function normalizeJsonValue(
   value: unknown,
   seen: Set<object> = new Set(),
+  key = '',
   skipToJson = false,
 ): unknown {
   if (value === null) {
@@ -139,8 +168,16 @@ function normalizeJsonValue(
     return OMIT_JSON_VALUE;
   }
 
-  if (!skipToJson && hasToJsonMethod(value)) {
-    return normalizeJsonValue(value.toJSON(), seen, true);
+  if (!skipToJson) {
+    const toJson = (value as { toJSON?: unknown }).toJSON;
+    if (isToJsonMethod(toJson)) {
+      return normalizeJsonValue(toJson.call(value, key), seen, key, true);
+    }
+  }
+
+  const unboxed = unboxPrimitiveWrapper(value);
+  if (unboxed !== undefined) {
+    return normalizeJsonValue(unboxed, seen, key, true);
   }
 
   if (seen.has(value)) {
@@ -152,7 +189,7 @@ function normalizeJsonValue(
     if (Array.isArray(value)) {
       const out = new Array<unknown>(value.length);
       for (let i = 0; i < value.length; i += 1) {
-        const normalized = normalizeJsonValue(value[i], seen);
+        const normalized = normalizeJsonValue(value[i], seen, String(i));
         out[i] = normalized === OMIT_JSON_VALUE ? null : normalized;
       }
       return out;
@@ -161,20 +198,20 @@ function normalizeJsonValue(
     const out: Record<string, unknown> = {};
     const entries: Array<[string, unknown]> = Object.entries(value);
     for (let i = 0; i < entries.length; i += 1) {
-      const [key, propValue] = entries[i];
-      const normalized = normalizeJsonValue(propValue, seen);
+      const [propKey, propValue] = entries[i];
+      const normalized = normalizeJsonValue(propValue, seen, propKey);
       if (normalized === OMIT_JSON_VALUE) {
         continue;
       }
-      if (key === '__proto__') {
-        Object.defineProperty(out, key, {
+      if (propKey === '__proto__') {
+        Object.defineProperty(out, propKey, {
           value: normalized,
           enumerable: true,
           writable: true,
           configurable: true,
         });
       } else {
-        out[key] = normalized;
+        out[propKey] = normalized;
       }
     }
     return out;
@@ -278,25 +315,25 @@ export function formatToolResult(
   if (isMcpToolResult(value)) {
     return value;
   }
+  if (options?.includeStructuredContent && isPlainRecord(value)) {
+    const normalized = normalizeJsonValue(value);
+    const text = JSON.stringify(normalized, null, 2) ?? '';
+    if (isPlainRecord(normalized) && text.length > 0) {
+      return {
+        content: [{ type: 'text', text }],
+        structuredContent: normalized,
+      };
+    }
+    return {
+      content: [{ type: 'text', text }],
+    };
+  }
   const text =
     value === undefined
       ? ''
       : typeof value === 'string'
         ? value
         : (JSON.stringify(value, null, 2) ?? '');
-  if (
-    options?.includeStructuredContent &&
-    isPlainRecord(value) &&
-    text.length > 0
-  ) {
-    const normalized = normalizeJsonValue(value);
-    if (isPlainRecord(normalized)) {
-      return {
-        content: [{ type: 'text', text }],
-        structuredContent: normalized,
-      };
-    }
-  }
   return {
     content: [{ type: 'text', text }],
   };
