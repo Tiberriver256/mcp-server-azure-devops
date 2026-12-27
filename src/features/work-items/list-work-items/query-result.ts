@@ -141,23 +141,6 @@ export function paginateWorkItemIds(
 }
 
 /**
- * Splits a list of work item IDs into sequential batches capped at `batchSize`.
- */
-export function chunkWorkItemIds(
-  workItemIds: readonly number[],
-  batchSize = MAX_WORK_ITEM_BATCH_SIZE,
-): number[][] {
-  if (workItemIds.length === 0) {
-    return [];
-  }
-  const batches: number[][] = [];
-  for (let offset = 0; offset < workItemIds.length; offset += batchSize) {
-    batches.push(workItemIds.slice(offset, offset + batchSize));
-  }
-  return batches;
-}
-
-/**
  * Merges requested work item fields onto `DEFAULT_WORK_ITEM_FIELDS` without duplicates.
  */
 export function mergeWorkItemFields(
