@@ -13,6 +13,7 @@ import { HttpError } from '../../../shared/http/http-client.ts';
 import type { HttpRequestOptions } from '../../../shared/http/http-client.ts';
 import { createAzureDevOpsSession } from '../../../shared/session/azure-devops-session.ts';
 import { clearSearchApiVersionCache } from '../api-version.ts';
+import { searchFeature } from '../index.ts';
 import { searchCode } from './feature.ts';
 
 function makeSearchContext(
@@ -121,6 +122,194 @@ void describe('searchCode', () => {
       10,
     );
     assert.strictEqual(result.results[0].content, 'export const x = 1;');
+  });
+
+  void it('defaults search_code to includeContent=true, caps $top to 10, and enriches file content', async () => {
+    let capturedReq: HttpRequestOptions | undefined;
+    const ctx = makeSearchContext(async (req) => {
+      capturedReq = req;
+      return {
+        status: 200,
+        data: {
+          count: 1,
+          results: [
+            {
+              fileName: 'index.ts',
+              path: '/src/index.ts',
+              project: { name: 'proj1', id: 'p1' },
+              repository: { name: 'repo1', id: 'r1', type: 'git' },
+              versions: [{ branchName: 'main', changeId: 'abc123' }],
+              matches: {},
+            },
+          ],
+          facets: {},
+          infoCode: 0,
+        },
+      };
+    });
+
+    const mockGitApi = {
+      getItemContent: mock.fn(() =>
+        Promise.resolve(Readable.from([Buffer.from('export const x = 1;')])),
+      ),
+    };
+    const mockGetWebApi = mock.method(ctx, 'getWebApi', async () => {
+      return {
+        serverUrl: 'https://dev.azure.com/test-org',
+        getGitApi: mock.fn(() => Promise.resolve(mockGitApi)),
+      } as unknown as WebApi;
+    });
+
+    const searchCodeTool = searchFeature.tools.find(
+      (tool) => tool.name === 'search_code',
+    );
+    assert.ok(searchCodeTool, 'search_code tool must be registered');
+
+    const toolResult = await searchCodeTool.execute(ctx, {
+      searchText: 'const x',
+      projectId: 'proj1',
+    });
+
+    assert.strictEqual(toolResult.isError, undefined);
+    assert.strictEqual(
+      capturedReq?.url,
+      'https://almsearch.dev.azure.com/test-org/proj1/_apis/search/codesearchresults',
+    );
+    const body = capturedReq?.body as
+      | { $top?: number; includeSnippet?: boolean }
+      | undefined;
+    assert.strictEqual(body?.$top, 10);
+    assert.strictEqual(body?.includeSnippet, true);
+    assert.strictEqual(mockGetWebApi.mock.callCount(), 1);
+    assert.strictEqual(mockGitApi.getItemContent.mock.callCount(), 1);
+  });
+
+  void it('honors top > 10 and skips ctx.getWebApi when includeContent is false', async () => {
+    let capturedReq: HttpRequestOptions | undefined;
+    const ctx = makeSearchContext(async (req) => {
+      capturedReq = req;
+      return {
+        status: 200,
+        data: {
+          count: 1,
+          results: [
+            {
+              fileName: 'index.ts',
+              path: '/src/index.ts',
+              project: { name: 'proj1', id: 'p1' },
+              repository: { name: 'repo1', id: 'r1', type: 'git' },
+              versions: [{ branchName: 'main', changeId: 'abc123' }],
+              matches: {},
+            },
+          ],
+          facets: {},
+          infoCode: 0,
+        },
+      };
+    });
+
+    const mockGetWebApi = mock.method(ctx, 'getWebApi', async () => {
+      throw new Error('getWebApi must not be called when includeContent=false');
+    });
+
+    const searchCodeTool = searchFeature.tools.find(
+      (tool) => tool.name === 'search_code',
+    );
+    assert.ok(searchCodeTool, 'search_code tool must be registered');
+
+    const toolResult = await searchCodeTool.execute(ctx, {
+      searchText: 'const x',
+      projectId: 'proj1',
+      top: 50,
+      includeContent: false,
+    });
+
+    assert.strictEqual(toolResult.isError, undefined);
+    assert.strictEqual(
+      (capturedReq?.body as { $top?: number } | undefined)?.$top,
+      50,
+    );
+    assert.strictEqual(mockGetWebApi.mock.callCount(), 0);
+  });
+
+  void it('lazily calls ctx.getWebApi, clamps $top to 10, and populates content when includeContent is true', async () => {
+    let capturedReq: HttpRequestOptions | undefined;
+    const ctx = makeSearchContext(async (req) => {
+      capturedReq = req;
+      return {
+        status: 200,
+        data: {
+          count: 1,
+          results: [
+            {
+              fileName: 'index.ts',
+              path: '/src/index.ts',
+              project: { name: 'proj1', id: 'p1' },
+              repository: { name: 'repo1', id: 'r1', type: 'git' },
+              versions: [{ branchName: 'main', changeId: 'abc123' }],
+              matches: {},
+            },
+          ],
+          facets: {},
+          infoCode: 0,
+        },
+      };
+    });
+
+    const mockGitApi = {
+      getItemContent: mock.fn(() =>
+        Promise.resolve(Readable.from([Buffer.from('export const y = 2;')])),
+      ),
+    };
+    const mockGetWebApi = mock.method(ctx, 'getWebApi', async () => {
+      return {
+        serverUrl: 'https://dev.azure.com/other-org',
+        getGitApi: mock.fn(() => Promise.resolve(mockGitApi)),
+      } as unknown as WebApi;
+    });
+
+    const result = await searchCode(ctx, {
+      searchText: 'const y',
+      organizationId: 'other-org',
+      projectId: 'proj1',
+      top: 50,
+      includeContent: true,
+    });
+
+    assert.strictEqual(
+      capturedReq?.url,
+      'https://almsearch.dev.azure.com/other-org/proj1/_apis/search/codesearchresults',
+    );
+    assert.strictEqual(
+      (capturedReq?.body as { $top?: number } | undefined)?.$top,
+      10,
+    );
+    assert.strictEqual(mockGetWebApi.mock.callCount(), 1);
+    assert.deepStrictEqual(mockGetWebApi.mock.calls[0].arguments, [
+      'other-org',
+    ]);
+    assert.strictEqual(mockGitApi.getItemContent.mock.callCount(), 1);
+    assert.strictEqual(result.results[0].content, 'export const y = 2;');
+  });
+
+  void it('skips ctx.getWebApi when includeContent is true but search returns 0 results', async () => {
+    const ctx = makeSearchContext(async () => ({
+      status: 200,
+      data: { count: 0, results: [], facets: {}, infoCode: 0 },
+    }));
+
+    const mockGetWebApi = mock.method(ctx, 'getWebApi', async () => {
+      throw new Error('getWebApi must not be called when results are empty');
+    });
+
+    const result = await searchCode(ctx, {
+      searchText: 'nonexistent',
+      projectId: 'proj1',
+      includeContent: true,
+    });
+
+    assert.strictEqual(result.count, 0);
+    assert.strictEqual(mockGetWebApi.mock.callCount(), 0);
   });
 
   void it('targets on-premises Server collection URL directly', async () => {

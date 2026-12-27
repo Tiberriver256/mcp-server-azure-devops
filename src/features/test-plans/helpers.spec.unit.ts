@@ -235,6 +235,75 @@ void describe('test-plans helpers', () => {
         AzureDevOpsResourceNotFoundError,
       );
     });
+
+    void it('throws AzureDevOpsError when getVersioningData omits requestUrl or apiVersion', async () => {
+      await assert.rejects(
+        () =>
+          fetchPagedTestPlanCollection({
+            testPlanApi: {
+              vsoClient: {
+                getVersioningData: mock.fn(() =>
+                  Promise.resolve({
+                    requestUrl: '',
+                    apiVersion: '7.1',
+                  }),
+                ),
+              },
+              createRequestOptions: mock.fn(() => ({})),
+              rest: {
+                get: mock.fn(() =>
+                  Promise.resolve({
+                    statusCode: 200,
+                    result: { value: [] },
+                    headers: {},
+                  }),
+                ),
+              },
+            },
+            apiVersion: '7.2-preview.1',
+            locationId: TEST_PLANS_LOCATION_ID,
+            routeValues: { project: 'proj' },
+            queryParams: {},
+            typeInfo: {},
+            fallback: mock.fn(() => Promise.resolve(undefined)),
+          }),
+        AzureDevOpsError,
+      );
+
+      await assert.rejects(
+        () =>
+          fetchPagedTestPlanCollection({
+            testPlanApi: {
+              vsoClient: {
+                getVersioningData: mock.fn(() =>
+                  Promise.resolve({
+                    requestUrl:
+                      'https://dev.azure.com/org/proj/_apis/testplan/plans',
+                    apiVersion: '',
+                  }),
+                ),
+              },
+              createRequestOptions: mock.fn(() => ({})),
+              rest: {
+                get: mock.fn(() =>
+                  Promise.resolve({
+                    statusCode: 200,
+                    result: { value: [] },
+                    headers: {},
+                  }),
+                ),
+              },
+            },
+            apiVersion: '7.2-preview.1',
+            locationId: TEST_PLANS_LOCATION_ID,
+            routeValues: { project: 'proj' },
+            queryParams: {},
+            typeInfo: {},
+            fallback: mock.fn(() => Promise.resolve(undefined)),
+          }),
+        AzureDevOpsError,
+      );
+    });
   });
 
   void describe('parseStrictIsoDate & isValidIsoDateString', () => {

@@ -35,11 +35,8 @@ export const searchFeature: FeatureModule = {
       outputSchema: SearchCodeOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
-        const [{ searchCode }, connection] = await Promise.all([
-          loadSearchCode(),
-          ctx.getWebApi(args.organizationId),
-        ]);
-        return await searchCode(connection, args, ctx);
+        const { searchCode } = await loadSearchCode();
+        return await searchCode(ctx, args);
       },
     }),
     defineTool({

@@ -76,8 +76,8 @@ export const wikisFeature: FeatureModule = {
       outputSchema: GetWikiPageOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
-        const { getWikiPage } = await loadGetWikiPage();
-        const content = await getWikiPage(
+        const { getWikiPageWithVersion } = await loadGetWikiPage();
+        const page = await getWikiPageWithVersion(
           {
             organizationId: args.organizationId ?? undefined,
             projectId: args.projectId ?? undefined,
@@ -90,9 +90,10 @@ export const wikisFeature: FeatureModule = {
           {
             wikiId: args.wikiId,
             pagePath: args.pagePath,
-            content,
+            content: page.content,
+            ...(page.version !== undefined ? { version: page.version } : {}),
           },
-          content,
+          page.content,
         );
       },
     }),

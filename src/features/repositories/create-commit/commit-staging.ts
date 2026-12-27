@@ -42,6 +42,15 @@ export interface RequiredHeadFetch {
   readonly allowMissing: boolean;
 }
 
+export interface PlannedHeadFetch extends RequiredHeadFetch {
+  readonly key: string;
+}
+
+export interface CommitStagingPlan {
+  readonly parsedChanges: readonly ParsedCommitChange[];
+  readonly requiredHeadFetches: readonly PlannedHeadFetch[];
+}
+
 export type PlannedCommitChange =
   | { readonly kind: 'delete'; readonly path: string }
   | {
@@ -261,6 +270,44 @@ export function getRequiredHeadFetch(
     path: parsedChange.parsed.oldPath ?? parsedChange.parsed.targetPath,
     allowMissing: false,
   };
+}
+
+/**
+ * Parse all incoming commit changes up front and compute the ordered list of
+ * unique HEAD files that must be fetched before applying changes.
+ */
+export function planCommitHeadFetches(
+  changes: readonly FileChange[],
+): CommitStagingPlan {
+  const parsedChanges: ParsedCommitChange[] = [];
+  const requiredHeadFetches: PlannedHeadFetch[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const file of changes) {
+    const parsedChange = parseCommitChange(file);
+    parsedChanges.push(parsedChange);
+
+    if (seenKeys.has(parsedChange.key)) {
+      continue;
+    }
+    seenKeys.add(parsedChange.key);
+
+    if (parsedChange.mode === 'search-replace') {
+      requiredHeadFetches.push({
+        key: parsedChange.key,
+        path: parsedChange.path,
+        allowMissing: true,
+      });
+    } else if (parsedChange.parsed.kind !== 'add') {
+      requiredHeadFetches.push({
+        key: parsedChange.key,
+        path: parsedChange.parsed.oldPath ?? parsedChange.parsed.targetPath,
+        allowMissing: false,
+      });
+    }
+  }
+
+  return { parsedChanges, requiredHeadFetches };
 }
 
 /**

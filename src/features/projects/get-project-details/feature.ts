@@ -13,13 +13,79 @@ import type {
   TeamProject,
   WebApiTeam,
 } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
-import type { WorkItemField } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+import type {
+  FieldType,
+  WorkItemField,
+  WorkItemType,
+  WorkItemTypeFieldInstance,
+} from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 
-// Type for work item type field with additional properties
+// Type for work item type field with additional properties from either
+// embedded fieldInstances/fields or getWorkItemTypeFieldsWithReferences
 interface WorkItemTypeField extends WorkItemField {
+  alwaysRequired?: boolean;
   isRequired?: boolean;
   isIdentity?: boolean;
   isPicklist?: boolean;
+  helpText?: string;
+}
+
+const FIELD_TYPE_NAMES: Record<number, string> = {
+  0: 'string',
+  1: 'integer',
+  2: 'datetime',
+  3: 'plaintext',
+  4: 'html',
+  5: 'treepath',
+  6: 'history',
+  7: 'double',
+  8: 'guid',
+  9: 'boolean',
+  10: 'identity',
+  11: 'pickliststring',
+  12: 'picklistinteger',
+  13: 'picklistdouble',
+};
+
+function normalizeFieldType(
+  rawType: FieldType | number | string | undefined,
+): string {
+  if (typeof rawType === 'number') {
+    return FIELD_TYPE_NAMES[rawType] ?? 'string';
+  }
+  if (typeof rawType === 'string') {
+    const trimmed = rawType.trim();
+    return trimmed ? trimmed.toLowerCase() : 'string';
+  }
+  return 'string';
+}
+
+function getEmbeddedFields(
+  wit: WorkItemType,
+): WorkItemTypeFieldInstance[] | undefined {
+  if (Array.isArray(wit.fieldInstances) && wit.fieldInstances.length > 0) {
+    return wit.fieldInstances;
+  }
+  if (Array.isArray(wit.fields) && wit.fields.length > 0) {
+    return wit.fields;
+  }
+  return undefined;
+}
+
+function mapWorkItemTypeField(
+  field: WorkItemTypeField,
+  definition?: WorkItemField,
+): NonNullable<WorkItemTypeInfo['fields']>[number] {
+  return {
+    name: field.name || definition?.name || 'Unknown',
+    referenceName:
+      field.referenceName || definition?.referenceName || 'Unknown',
+    type: normalizeFieldType(definition?.type ?? field.type),
+    required: field.alwaysRequired ?? field.isRequired ?? false,
+    isIdentity: definition?.isIdentity ?? field.isIdentity ?? false,
+    isPicklist: definition?.isPicklist ?? field.isPicklist ?? false,
+    description: definition?.description ?? field.description ?? field.helpText,
+  };
 }
 
 /**
@@ -136,20 +202,66 @@ export async function getProjectDetails(
       },
     };
 
-    // If teams are requested, pass $expandIdentity in the 5th argument slot (not $mine)
+    // Run requested independent branches concurrently after project validation
+    const teamsPromise = includeTeams
+      ? (async (): Promise<WebApiTeam[]> => {
+          const expandIdentityParam = await resolveExpandIdentityParam(
+            coreApi,
+            expandTeamIdentity,
+            PROJECT_TEAMS_LOCATION_ID,
+          );
+          const teams = await coreApi.getTeams(
+            projectId,
+            undefined,
+            undefined,
+            undefined,
+            expandIdentityParam,
+          );
+          return teams ?? [];
+        })()
+      : Promise.resolve(undefined);
+
+    const workItemTrackingPromise =
+      includeProcess && includeWorkItemTypes
+        ? (async () => {
+            const workItemTrackingApi =
+              await connection.getWorkItemTrackingApi();
+            const workItemTypesPromise =
+              workItemTrackingApi.getWorkItemTypes(projectId);
+            const fieldDefinitionsPromise =
+              includeFields &&
+              typeof workItemTrackingApi.getFields === 'function'
+                ? workItemTrackingApi
+                    .getFields(projectId)
+                    .catch((error: unknown) => {
+                      logError(
+                        `Error fetching project field definitions: ${
+                          error instanceof Error ? error.message : String(error)
+                        }`,
+                      );
+                      return undefined;
+                    })
+                : Promise.resolve(undefined);
+
+            const [workItemTypes, fieldDefinitions] = await Promise.all([
+              workItemTypesPromise,
+              fieldDefinitionsPromise,
+            ]);
+
+            return {
+              workItemTrackingApi,
+              workItemTypes: workItemTypes ?? [],
+              fieldDefinitions,
+            };
+          })()
+        : Promise.resolve(undefined);
+
+    const [teams, workItemTrackingData] = await Promise.all([
+      teamsPromise,
+      workItemTrackingPromise,
+    ]);
+
     if (includeTeams) {
-      const expandIdentityParam = await resolveExpandIdentityParam(
-        coreApi,
-        expandTeamIdentity,
-        PROJECT_TEAMS_LOCATION_ID,
-      );
-      const teams = await coreApi.getTeams(
-        projectId,
-        undefined,
-        undefined,
-        undefined,
-        expandIdentityParam,
-      );
       result.teams = teams ?? [];
     }
 
@@ -174,13 +286,23 @@ export async function getProjectDetails(
         type: 'system',
       };
 
-      // If work item types are requested, get them
-      if (includeWorkItemTypes) {
-        // In a real implementation, we would get work item types from the API
-        // For now, we'll use the work item tracking API to get basic types
-        const workItemTrackingApi = await connection.getWorkItemTrackingApi();
-        const workItemTypes =
-          await workItemTrackingApi.getWorkItemTypes(projectId);
+      // If work item types are requested, populate them from the fetched data
+      if (includeWorkItemTypes && workItemTrackingData) {
+        const { workItemTrackingApi, workItemTypes, fieldDefinitions } =
+          workItemTrackingData;
+
+        // Build case-insensitive lookup map of project-wide field definitions
+        const fieldDefinitionsByRef = new Map<string, WorkItemField>();
+        if (includeFields && Array.isArray(fieldDefinitions)) {
+          for (const def of fieldDefinitions) {
+            const refName = def.referenceName?.trim();
+            if (refName) {
+              fieldDefinitionsByRef.set(refName.toLowerCase(), def);
+            }
+          }
+        }
+
+        const typesNeedingFallback: WorkItemTypeInfo[] = [];
 
         // Map the work item types to our format
         const processWorkItemTypes: WorkItemTypeInfo[] = workItemTypes.map(
@@ -200,13 +322,27 @@ export async function getProjectDetails(
               ],
             };
 
-            // If fields are requested, don't add fields here - we'll add them after fetching from API
+            if (includeFields) {
+              const embeddedFields = getEmbeddedFields(wit);
+              if (embeddedFields) {
+                workItemTypeInfo.fields = embeddedFields.map((field) => {
+                  const refKey = field.referenceName?.trim().toLowerCase();
+                  const definition = refKey
+                    ? fieldDefinitionsByRef.get(refKey)
+                    : undefined;
+                  return mapWorkItemTypeField(field, definition);
+                });
+              } else {
+                typesNeedingFallback.push(workItemTypeInfo);
+              }
+            }
+
             return workItemTypeInfo;
           },
         );
 
-        // If fields are requested, get the field definitions from the API
-        if (includeFields) {
+        // Fall back to per-type field lookups only for types missing embedded fields
+        if (includeFields && typesNeedingFallback.length > 0) {
           const fallbackFields = [
             {
               name: 'Title',
@@ -223,7 +359,7 @@ export async function getProjectDetails(
           ];
 
           try {
-            await mapWithConcurrency(processWorkItemTypes, 6, async (wit) => {
+            await mapWithConcurrency(typesNeedingFallback, 6, async (wit) => {
               try {
                 const typeSpecificFields =
                   await workItemTrackingApi.getWorkItemTypeFieldsWithReferences(
@@ -231,17 +367,14 @@ export async function getProjectDetails(
                     wit.name,
                   );
 
-                wit.fields = typeSpecificFields.map(
-                  (field: WorkItemTypeField) => ({
-                    name: field.name || 'Unknown',
-                    referenceName: field.referenceName || 'Unknown',
-                    type: field.type?.toString().toLowerCase() || 'string',
-                    required: field.isRequired || false,
-                    isIdentity: field.isIdentity || false,
-                    isPicklist: field.isPicklist || false,
-                    description: field.description,
-                  }),
-                );
+                wit.fields = (typeSpecificFields ?? []).map((field) => {
+                  const typedField = field as WorkItemTypeField;
+                  const refKey = typedField.referenceName?.trim().toLowerCase();
+                  const definition = refKey
+                    ? fieldDefinitionsByRef.get(refKey)
+                    : undefined;
+                  return mapWorkItemTypeField(typedField, definition);
+                });
               } catch (typeFieldError) {
                 logError(
                   `Error fetching fields for work item type ${wit.name}: ${
@@ -262,7 +395,7 @@ export async function getProjectDetails(
               }`,
             );
 
-            processWorkItemTypes.forEach((wit) => {
+            typesNeedingFallback.forEach((wit) => {
               wit.fields = fallbackFields.map((field) => ({ ...field }));
             });
           }

@@ -102,11 +102,12 @@ List work items assigned to, created by, or recently accessed by the authenticat
 
 **Response**
 
-Returns `{ mode, projectId?, count, totalCount, hasMore, items }` in both `structuredContent` and JSON text. Items sort deterministically by `activityDate` or `changedDate` descending and tie-break by `id` ascending.
+Returns `{ mode, projectId?, count, totalCount?, hasMore, items }` in both `structuredContent` and JSON text. In `assigned` and `created` WIQL modes, `totalCount` is returned when the full result fits within the query window. It is omitted when `hasMore` is `true`. In `recent_activity` mode, `totalCount` is always returned. Items sort deterministically by `activityDate` or `changedDate` descending and tie-break by `id` ascending.
 
 **Error Cases**
 
 - `AzureDevOpsValidationError` when `top`, `skip`, or filter values contain invalid bounds or control characters.
+- `AzureDevOpsValidationError` when `skip` is `20000` or greater in `assigned` or `created` mode (the Azure DevOps WIQL offset ceiling).
 - `AzureDevOpsResourceNotFoundError` when the requested project does not exist.
 - `AzureDevOpsAuthenticationError` or permission error when credentials lack work item read access (`vso.work`).
 

@@ -57,6 +57,7 @@ import {
   wrapToolResultWithSpotlighting,
 } from './shared/security/spotlighting.ts';
 import {
+  coalesceInFlight,
   createAzureDevOpsSession,
   disposeAzureDevOpsSession,
   throwIfAborted,
@@ -735,31 +736,55 @@ export function createAzureDevOpsServerFromModules(
     return lookupPromise;
   };
 
+  const localMetadataInFlight = new Map<string, Promise<unknown>>();
+  const coalesceMetadata = <T>(
+    key: string,
+    loader: () => Promise<T>,
+  ): Promise<T> => {
+    if (typeof session.sharedMetadataCache?.coalesce === 'function') {
+      return session.sharedMetadataCache.coalesce(key, loader);
+    }
+    return coalesceInFlight(localMetadataInFlight, key, loader);
+  };
+
   const getCachedCompletionCandidates = async (
     cacheKey: string,
     fetcher: () => Promise<readonly string[]>,
     fallback: readonly string[] = [],
   ): Promise<readonly string[]> => {
+    const completionCache = session.sharedMetadataCache ?? session.sessionCache;
     const now = Date.now();
-    const rawCached = session.sessionCache?.get(cacheKey);
+    const rawCached = completionCache?.get(cacheKey);
     if (isCompletionCacheEntry(rawCached)) {
       if (isCompletionCacheFresh(rawCached, now)) {
-        return rawCached.candidates;
+        return fallback.length > 0
+          ? [...rawCached.candidates, ...fallback]
+          : rawCached.candidates;
       }
-      session.sessionCache?.delete(cacheKey);
+      completionCache?.delete(cacheKey);
     }
     try {
-      const live = await fetcher();
-      const merged = [...live, ...fallback];
-      session.sessionCache?.set(cacheKey, {
-        candidates: merged,
-        expiresAtMs: now + COMPLETION_CACHE_TTL_MS,
-      } satisfies CompletionCacheEntry);
-      return merged;
+      const live = await coalesceMetadata(cacheKey, async () => {
+        const fetched = await fetcher();
+        const snapshot = [...fetched];
+        completionCache?.set(cacheKey, {
+          candidates: snapshot,
+          expiresAtMs: Date.now() + COMPLETION_CACHE_TTL_MS,
+        } satisfies CompletionCacheEntry);
+        return snapshot;
+      });
+      return fallback.length > 0 ? [...live, ...fallback] : live;
     } catch {
       return fallback;
     }
   };
+
+  const resolveCompletionOrgKey = (
+    explicitOrganizationId?: string,
+  ): string | undefined =>
+    explicitOrganizationId ??
+    session.baseUrls.organization ??
+    session.baseUrls.collection;
 
   const lookupCompletionCandidates = async (
     target: CompletionTarget,
@@ -782,7 +807,7 @@ export function createAzureDevOpsServerFromModules(
             typeof value === 'string' && value.trim().length > 0,
         );
         const cacheKey = buildCompletionCacheKey('projects', {
-          organizationId: target.organizationId,
+          organizationId: resolveCompletionOrgKey(target.organizationId),
         });
         return await getCachedCompletionCandidates(
           cacheKey,
@@ -814,7 +839,7 @@ export function createAzureDevOpsServerFromModules(
             ? [workspaceHint.repository]
             : [];
         const cacheKey = buildCompletionCacheKey('repositories', {
-          organizationId: target.organizationId,
+          organizationId: resolveCompletionOrgKey(target.organizationId),
           projectId,
         });
         return await getCachedCompletionCandidates(
@@ -840,7 +865,7 @@ export function createAzureDevOpsServerFromModules(
           session.config.defaultProject ??
           workspaceHint?.project;
         const cacheKey = buildCompletionCacheKey('teams', {
-          organizationId: target.organizationId,
+          organizationId: resolveCompletionOrgKey(target.organizationId),
           projectId,
         });
         return await getCachedCompletionCandidates(cacheKey, async () => {
@@ -868,7 +893,7 @@ export function createAzureDevOpsServerFromModules(
           return [];
         }
         const cacheKey = buildCompletionCacheKey('branches', {
-          organizationId: target.organizationId,
+          organizationId: resolveCompletionOrgKey(target.organizationId),
           projectId,
           repositoryId,
         });
@@ -895,7 +920,7 @@ export function createAzureDevOpsServerFromModules(
           return [];
         }
         const cacheKey = buildCompletionCacheKey('work-item-types', {
-          organizationId: target.organizationId,
+          organizationId: resolveCompletionOrgKey(target.organizationId),
           projectId,
         });
         return await getCachedCompletionCandidates(cacheKey, async () => {
@@ -927,6 +952,7 @@ export function createAzureDevOpsServerFromModules(
     taskTerminalWaiters.clear();
     taskStoreState = createTaskStoreState<McpCallToolResult>();
     sessionLogLevels.clear();
+    localMetadataInFlight.clear();
     // Clear only request/session-owned state; never clear injected shared caches.
     session.sessionCache?.clear();
     disposeAzureDevOpsSession(session);
@@ -959,6 +985,11 @@ export function createAzureDevOpsServerFromModules(
         if (key.startsWith(DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX)) {
           session.sessionCache.delete(key);
         }
+      }
+    }
+    for (const key of Array.from(localMetadataInFlight.keys())) {
+      if (key.startsWith(DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX)) {
+        localMetadataInFlight.delete(key);
       }
     }
     if (
@@ -1086,68 +1117,71 @@ export function createAzureDevOpsServerFromModules(
     }
 
     try {
-      const enrichedResult = await withStrictTimeout(
-        (async () => {
-          const connection = await session.getWebApi();
-          const witApi = await connection.getWorkItemTrackingApi();
-          if (typeof witApi.getWorkItemTypes !== 'function') {
-            return staticResult;
-          }
-
-          const workItemTypesPromise = witApi.getWorkItemTypes(targetProject);
-          const fieldDefinitionsPromise =
-            typeof witApi.getFields === 'function'
-              ? witApi.getFields(targetProject).catch(() => undefined)
-              : Promise.resolve(undefined);
-
-          const [workItemTypes, fieldDefinitions] = await Promise.all([
-            workItemTypesPromise,
-            fieldDefinitionsPromise,
-          ]);
-
-          if (!Array.isArray(workItemTypes) || workItemTypes.length === 0) {
-            return staticResult;
-          }
-
-          const catalog = buildProjectWorkItemFieldCatalog({
-            projectId: targetProject,
-            workItemTypes,
-            fieldDefinitions: Array.isArray(fieldDefinitions)
-              ? fieldDefinitions
-              : undefined,
-          });
-
-          if (generation === rootsGeneration && schemaCache) {
-            for (const entry of catalog.formLayouts) {
-              const layoutKey = buildFormLayoutCacheKey(
-                dynamicOrgKey,
-                targetProject,
-                entry.workItemTypeName,
-              );
-              schemaCache.set(layoutKey, entry.layout);
+      const enrichedResult = await coalesceMetadata(cacheKey, async () => {
+        const result = await withStrictTimeout(
+          (async () => {
+            const connection = await session.getWebApi();
+            const witApi = await connection.getWorkItemTrackingApi();
+            if (typeof witApi.getWorkItemTypes !== 'function') {
+              return staticResult;
             }
-          }
 
-          if (catalog.fields.length === 0) {
-            return staticResult;
-          }
+            const workItemTypesPromise = witApi.getWorkItemTypes(targetProject);
+            const fieldDefinitionsPromise =
+              typeof witApi.getFields === 'function'
+                ? witApi.getFields(targetProject).catch(() => undefined)
+                : Promise.resolve(undefined);
 
-          return {
-            tools: applyDynamicWorkItemOutputSchemas(
-              staticResult.tools,
-              catalog,
-            ),
-          };
-        })(),
-        DYNAMIC_WORK_ITEM_SCHEMA_TIMEOUT_MS,
-      );
+            const [workItemTypes, fieldDefinitions] = await Promise.all([
+              workItemTypesPromise,
+              fieldDefinitionsPromise,
+            ]);
 
-      if (generation === rootsGeneration) {
-        schemaCache?.set(cacheKey, {
-          resolved: true,
-          result: enrichedResult,
-        } satisfies DynamicWorkItemToolsCacheEntry);
-      }
+            if (!Array.isArray(workItemTypes) || workItemTypes.length === 0) {
+              return staticResult;
+            }
+
+            const catalog = buildProjectWorkItemFieldCatalog({
+              projectId: targetProject,
+              workItemTypes,
+              fieldDefinitions: Array.isArray(fieldDefinitions)
+                ? fieldDefinitions
+                : undefined,
+            });
+
+            if (generation === rootsGeneration && schemaCache) {
+              for (const entry of catalog.formLayouts) {
+                const layoutKey = buildFormLayoutCacheKey(
+                  dynamicOrgKey,
+                  targetProject,
+                  entry.workItemTypeName,
+                );
+                schemaCache.set(layoutKey, entry.layout);
+              }
+            }
+
+            if (catalog.fields.length === 0) {
+              return staticResult;
+            }
+
+            return {
+              tools: applyDynamicWorkItemOutputSchemas(
+                staticResult.tools,
+                catalog,
+              ),
+            };
+          })(),
+          DYNAMIC_WORK_ITEM_SCHEMA_TIMEOUT_MS,
+        );
+
+        if (generation === rootsGeneration) {
+          schemaCache?.set(cacheKey, {
+            resolved: true,
+            result,
+          } satisfies DynamicWorkItemToolsCacheEntry);
+        }
+        return result;
+      });
       return enrichedResult;
     } catch {
       if (generation === rootsGeneration) {
