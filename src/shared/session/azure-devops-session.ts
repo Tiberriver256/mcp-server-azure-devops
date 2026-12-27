@@ -122,6 +122,7 @@ export interface ToolContext {
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly http: HttpClient;
   readonly eventEngine?: EventEngine;
+  readonly getEventEngine?: () => Promise<EventEngine | undefined>;
   readonly sessionCache?: Map<string, unknown>;
   readonly sharedMetadataCache?: SharedMetadataCacheHandle;
   readonly signal?: AbortSignal;
@@ -225,6 +226,7 @@ export interface CreateSessionOptions {
   httpClient?: HttpClient;
   authProvider?: AuthProvider;
   eventEngine?: EventEngine;
+  getEventEngine?: () => Promise<EventEngine | undefined>;
   sessionId?: string;
   webApiCache?: WebApiCacheHandle;
   sharedMetadataCache?: SharedMetadataCacheHandle;
@@ -580,6 +582,7 @@ export function createAzureDevOpsSession(
     baseUrls,
     http,
     ...(deps.eventEngine ? { eventEngine: deps.eventEngine } : {}),
+    ...(deps.getEventEngine ? { getEventEngine: deps.getEventEngine } : {}),
     sessionCache,
     ...(deps.sharedMetadataCache
       ? { sharedMetadataCache: deps.sharedMetadataCache }

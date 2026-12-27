@@ -220,26 +220,36 @@ async function main() {
       );
     }
 
-    const { loadFeatureModules, resolveNeededToolsets } = await loadLazy(
-      './features/toolset-loader.js',
-      () => import('./features/toolset-loader.ts'),
-    );
+    const { hasEnabledEventTools, loadFeatureModules, resolveNeededToolsets } =
+      await loadLazy(
+        './features/toolset-loader.js',
+        () => import('./features/toolset-loader.ts'),
+      );
     const neededToolsets = resolveNeededToolsets({
       toolsets: config.toolsets,
       enabledTools: config.enabledTools,
     });
+    const shouldInitEventEngine =
+      !entraObo &&
+      hasEnabledEventTools({
+        toolsets: config.toolsets,
+        enabledTools: config.enabledTools,
+        disabledTools: config.disabledTools,
+      });
 
     const [
       featureModules,
       { createAzureDevOpsServerFromModules },
-      { EventEngine },
+      eventEngineModule,
     ] = await Promise.all([
       loadFeatureModules(neededToolsets),
       loadLazy('./server-core.js', () => import('./server-core.ts')),
-      loadLazy(
-        './shared/events/event-engine.js',
-        () => import('./shared/events/event-engine.ts'),
-      ),
+      shouldInitEventEngine
+        ? loadLazy(
+            './shared/events/event-engine.js',
+            () => import('./shared/events/event-engine.ts'),
+          )
+        : Promise.resolve(null),
     ]);
 
     const createServer = (
@@ -252,10 +262,12 @@ async function main() {
         sessionDeps,
       );
 
-    const eventEngine = new EventEngine({
-      bufferSize: runtime.eventBufferSize,
-      pollIntervalMs: runtime.eventPollIntervalMs,
-    });
+    const eventEngine = eventEngineModule
+      ? new eventEngineModule.EventEngine({
+          bufferSize: runtime.eventBufferSize,
+          pollIntervalMs: runtime.eventPollIntervalMs,
+        })
+      : undefined;
 
     if (runtime.transport === 'http') {
       // Fail fast on invalid Azure DevOps config before binding HTTP port
@@ -338,7 +350,7 @@ async function main() {
             }
           : {}),
         onWebhookRequest:
-          !entraObo && runtime.webhookSecret
+          !entraObo && runtime.webhookSecret && eventEngine
             ? createHttpWebhookHandler(eventEngine, runtime.webhookSecret)
             : undefined,
       });
@@ -352,7 +364,7 @@ async function main() {
         logInfo(`Received ${signal}; draining HTTP MCP server...`);
         try {
           await started.close();
-          eventEngine.close();
+          eventEngine?.close();
           process.exit(0);
         } catch (err) {
           const safeMsg = redactSecrets(
@@ -385,7 +397,7 @@ async function main() {
     logInfo('Azure DevOps MCP Server running on stdio');
 
     const shutdownStdio = async () => {
-      eventEngine.close();
+      eventEngine?.close();
       await server.close();
       process.exit(0);
     };

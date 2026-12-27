@@ -1,14 +1,13 @@
 import type { IncomingMessage } from 'node:http';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { KNOWN_TOOLS_BY_TOOLSET } from '../features/toolset-loader.ts';
+import { hasEnabledEventTools } from '../features/toolset-loader.ts';
 import {
   AuthenticationMethod,
   createAuthProvider,
 } from '../shared/auth/index.ts';
 import type { AuthProvider } from '../shared/auth/index.ts';
-import { resolveSelectedToolsets } from '../shared/config/index.ts';
 import type { ResolvedServerRuntimeOptions } from '../shared/config/index.ts';
-import { EventEngine } from '../shared/events/event-engine.ts';
+import type { EventEngine } from '../shared/events/event-engine.ts';
 import { verifyWebhookAuth } from '../shared/events/webhook-normalizer.ts';
 import { logInfo } from '../shared/logging.ts';
 import type { CreateSessionOptions } from '../shared/session/azure-devops-session.ts';
@@ -41,37 +40,6 @@ export interface HttpServerFactoryFn {
   getCacheStats(): HttpCredentialCacheStats;
 }
 
-function hasEnabledEventTools(config: AzureDevOpsConfig): boolean {
-  let selectedToolsets: readonly string[];
-  try {
-    selectedToolsets = resolveSelectedToolsets(config.toolsets);
-  } catch {
-    // Let createServer surface invalid toolset validation errors.
-    return false;
-  }
-  if (!selectedToolsets.includes('events')) {
-    return false;
-  }
-  const enabledSet =
-    config.enabledTools && config.enabledTools.length > 0
-      ? new Set(config.enabledTools.map((t) => t.trim()))
-      : undefined;
-  const disabledSet =
-    config.disabledTools && config.disabledTools.length > 0
-      ? new Set(config.disabledTools.map((t) => t.trim()))
-      : undefined;
-
-  return KNOWN_TOOLS_BY_TOOLSET.events.some((toolName) => {
-    if (enabledSet && !enabledSet.has(toolName)) {
-      return false;
-    }
-    if (disabledSet && disabledSet.has(toolName)) {
-      return false;
-    }
-    return true;
-  });
-}
-
 export interface HttpServerFactoryOptions extends HttpCredentialCacheOptions {
   /** Override auth provider creation for the default shared mode (for tests). */
   readonly createAuthProvider?: typeof createAuthProvider;
@@ -83,7 +51,7 @@ export function createHttpServerFactory(
     ResolvedServerRuntimeOptions,
     'allowPerRequestPat' | 'eventBufferSize' | 'eventPollIntervalMs'
   >,
-  sharedEventEngine: EventEngine,
+  sharedEventEngine: EventEngine | undefined,
   createServer: ServerFactoryFn,
   cacheOptions?: HttpServerFactoryOptions,
 ): HttpServerFactoryFn {
@@ -136,27 +104,30 @@ export function createHttpServerFactory(
         return { server };
       }
 
-      const effectiveConfig = buildEffectiveHttpSessionConfig(config, {
-        personalAccessToken,
-        disabledTools,
-        supportsTasks,
-      });
+      const effectiveConfig: AzureDevOpsConfig = {
+        ...buildEffectiveHttpSessionConfig(config, {
+          personalAccessToken,
+          disabledTools,
+          supportsTasks,
+        }),
+        eventBufferSize: config.eventBufferSize ?? runtime.eventBufferSize,
+        eventPollIntervalMs:
+          config.eventPollIntervalMs ?? runtime.eventPollIntervalMs,
+      };
       const { webApiCache, sharedMetadataCache } =
         credentialCaches.createScopedHandles({
           personalAccessToken,
         });
 
       const eventsEnabled = hasEnabledEventTools(effectiveConfig);
-      const isolatedEventEngine =
-        eventsEnabled && runtime.allowPerRequestPat && personalAccessToken
-          ? new EventEngine({
-              bufferSize: runtime.eventBufferSize,
-              pollIntervalMs: runtime.eventPollIntervalMs,
-            })
+      const useIsolatedEventEngine =
+        eventsEnabled &&
+        runtime.allowPerRequestPat &&
+        Boolean(personalAccessToken);
+      const sessionEventEngine =
+        eventsEnabled && !useIsolatedEventEngine
+          ? sharedEventEngine
           : undefined;
-      const sessionEventEngine = eventsEnabled
-        ? (isolatedEventEngine ?? sharedEventEngine)
-        : undefined;
       const defaultAuthProvider = personalAccessToken
         ? undefined
         : getSharedAuthProvider();
@@ -170,10 +141,8 @@ export function createHttpServerFactory(
       return {
         server,
         cleanup: () => {
-          if (isolatedEventEngine) {
-            isolatedEventEngine.close();
-          } else if (eventsEnabled && sessionId) {
-            sharedEventEngine.cleanupSession(sessionId);
+          if (!useIsolatedEventEngine && eventsEnabled && sessionId) {
+            sharedEventEngine?.cleanupSession(sessionId);
           }
         },
       };
