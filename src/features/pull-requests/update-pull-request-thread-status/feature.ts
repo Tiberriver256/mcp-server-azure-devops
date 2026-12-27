@@ -1,6 +1,7 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { GitPullRequestCommentThread } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import { resolvePullRequestRepository } from '../resolve-pull-request-repository.ts';
 import type {
   UpdatePullRequestThreadStatusOptions,
   UpdatePullRequestThreadStatusResponse,
@@ -34,17 +35,16 @@ export async function updatePullRequestThreadStatus(
     const gitApi = await connection.getGitApi();
     const project = projectId || undefined;
 
-    let resolvedRepositoryId = repositoryId || options.repositoryId;
-    if (!resolvedRepositoryId) {
-      const pr = await gitApi.getPullRequestById(pullRequestId, project);
-      resolvedRepositoryId = pr?.repository?.id;
-    }
-
-    if (!resolvedRepositoryId) {
-      throw new Error(
-        'repositoryId is required (or must be derivable from pullRequestId)',
-      );
-    }
+    const { repositoryId: resolvedRepositoryId } =
+      await resolvePullRequestRepository(gitApi, {
+        pullRequestId,
+        repositoryId: repositoryId || options.repositoryId,
+        projectId: project,
+        createMissingRepositoryError: () =>
+          new Error(
+            'repositoryId is required (or must be derivable from pullRequestId)',
+          ),
+      });
 
     // Map status string to CommentThreadStatus enum using commentThreadStatusMapper
     const mappedStatus = commentThreadStatusMapper.toEnum(options.status);

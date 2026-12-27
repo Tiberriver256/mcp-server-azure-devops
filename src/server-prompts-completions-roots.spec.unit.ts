@@ -18,6 +18,7 @@ import {
 import type { WebApi } from 'azure-devops-node-api';
 import { createAzureDevOpsServer } from './server.ts';
 import { AuthenticationMethod } from './shared/auth/index.ts';
+import { HttpCredentialCacheStore } from './transport/http-credential-cache.ts';
 import { buildEffectiveHttpSessionConfig } from './transport/http-session-config.ts';
 
 async function connectClient(
@@ -865,113 +866,157 @@ void describe('MCP prompts, argument completions, and stdio roots/list workspace
     }
   });
 
-  void it('coalesces concurrent cold-cache completion fetches and retries cleanly after failure', async () => {
-    let projectFetchCount = 0;
+  void it('coalesces N = 10 concurrent cold-cache completion/complete requests, keeps shared cache free of per-caller fallbacks, isolates by org, and recovers after rejection', async () => {
+    const CONCURRENCY = 10;
+    let projectCalls = 0;
     let shouldFail = true;
-    let firstFetchStartedResolve!: () => void;
-    const firstFetchStarted = new Promise<void>((resolve) => {
-      firstFetchStartedResolve = resolve;
+    let releaseBurst!: () => void;
+    const burstGate = new Promise<void>((resolve) => {
+      releaseBurst = resolve;
     });
-    let releaseFirstFetch!: () => void;
-    const firstFetchGate = new Promise<void>((resolve) => {
-      releaseFirstFetch = resolve;
-    });
-
-    let secondFetchStartedResolve!: () => void;
-    const secondFetchStarted = new Promise<void>((resolve) => {
-      secondFetchStartedResolve = resolve;
-    });
-    let releaseSecondFetch!: () => void;
-    const secondFetchGate = new Promise<void>((resolve) => {
-      releaseSecondFetch = resolve;
+    let burstStartedResolve!: () => void;
+    const burstStarted = new Promise<void>((resolve) => {
+      burstStartedResolve = resolve;
     });
 
     const mockWebApi = {
       serverUrl: 'https://dev.azure.com/contoso',
-      getCoreApi: mock.fn(() =>
+      getCoreApi: () =>
         Promise.resolve({
-          getProjects: mock.fn(async () => {
-            projectFetchCount += 1;
+          getProjects: async () => {
+            projectCalls += 1;
             if (shouldFail) {
-              firstFetchStartedResolve();
-              await firstFetchGate;
-              throw new Error('transient 503');
+              throw new Error('transient upstream failure');
             }
-            secondFetchStartedResolve();
-            await secondFetchGate;
+            if (projectCalls === 2) {
+              burstStartedResolve();
+              await burstGate;
+            }
             return [
               { id: 'p1', name: 'Core' },
               { id: 'p2', name: 'Commerce' },
             ];
-          }),
+          },
         }),
-      ),
     } as unknown as WebApi;
 
-    const server = createAzureDevOpsServer(baseConfig, {
-      webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)),
+    const store = new HttpCredentialCacheStore();
+    const sharedHandles = store.createScopedHandles({
+      personalAccessToken: 'shared-pat',
     });
-    const pair = await connectClient(server);
+
+    const serverA = createAzureDevOpsServer(
+      {
+        ...baseConfig,
+        defaultProject: 'FallbackAlpha',
+      },
+      {
+        sharedMetadataCache: sharedHandles.sharedMetadataCache,
+        webApiFactory: () => Promise.resolve(mockWebApi),
+      },
+    );
+    const serverB = createAzureDevOpsServer(
+      {
+        ...baseConfig,
+        defaultProject: 'FallbackBeta',
+      },
+      {
+        sharedMetadataCache: sharedHandles.sharedMetadataCache,
+        webApiFactory: () => Promise.resolve(mockWebApi),
+      },
+    );
+    const serverOtherOrg = createAzureDevOpsServer(
+      {
+        ...baseConfig,
+        organizationUrl: 'https://dev.azure.com/fabrikam',
+        defaultProject: 'FabrikamDefault',
+      },
+      {
+        sharedMetadataCache: sharedHandles.sharedMetadataCache,
+        webApiFactory: () =>
+          Promise.resolve({
+            serverUrl: 'https://dev.azure.com/fabrikam',
+            getCoreApi: () =>
+              Promise.resolve({
+                getProjects: () =>
+                  Promise.resolve([{ id: 'f1', name: 'FabrikamOnly' }]),
+              }),
+          } as unknown as WebApi),
+      },
+    );
+
+    const pairA = await connectClient(serverA);
+    const pairB = await connectClient(serverB);
+    const pairOtherOrg = await connectClient(serverOtherOrg);
     try {
-      // 1. Concurrent cold-cache calls during a failing upstream fetch:
-      // only 1 upstream call, both return fallback ['DemoProject'], cache is not poisoned.
-      const failReq1 = pair.client.complete({
-        ref: { type: 'ref/prompt', name: 'pr-review' },
-        argument: { name: 'projectId', value: 'demo' },
-      });
-      await firstFetchStarted;
-      const failReq2 = pair.client.complete({
-        ref: { type: 'ref/prompt', name: 'pr-review' },
-        argument: { name: 'projectId', value: 'demo' },
-      });
-      releaseFirstFetch();
-
-      const [failRes1, failRes2] = await Promise.all([failReq1, failReq2]);
-      assert.deepStrictEqual(
-        CompleteResultSchema.parse(failRes1).completion.values,
-        ['DemoProject'],
-      );
-      assert.deepStrictEqual(
-        CompleteResultSchema.parse(failRes2).completion.values,
-        ['DemoProject'],
-      );
-      assert.strictEqual(projectFetchCount, 1);
-
-      // 2. Subsequent concurrent calls retry cleanly and coalesce into 1 successful upstream fetch
-      shouldFail = false;
-      const okReq1 = pair.client.complete({
-        ref: { type: 'ref/prompt', name: 'pr-review' },
-        argument: { name: 'projectId', value: 'co' },
-      });
-      await secondFetchStarted;
-      const okReq2 = pair.client.complete({
-        ref: { type: 'ref/prompt', name: 'pr-review' },
-        argument: { name: 'projectId', value: 'co' },
-      });
-      releaseSecondFetch();
-
-      const [okRes1, okRes2] = await Promise.all([okReq1, okReq2]);
-      assert.deepStrictEqual(
-        CompleteResultSchema.parse(okRes1).completion.values,
-        ['Commerce', 'Core'],
-      );
-      assert.deepStrictEqual(
-        CompleteResultSchema.parse(okRes2).completion.values,
-        ['Commerce', 'Core'],
-      );
-      assert.strictEqual(projectFetchCount, 2);
-
-      // 3. Subsequent call hits warm cache without triggering another upstream fetch
-      const cachedRes = CompleteResultSchema.parse(
-        await pair.client.complete({
+      // 1. First request fails -> falls back without poisoning shared cache, and clears in-flight entry
+      const failedRes = CompleteResultSchema.parse(
+        await pairA.client.complete({
           ref: { type: 'ref/prompt', name: 'pr-review' },
-          argument: { name: 'projectId', value: 'co' },
+          argument: { name: 'projectId', value: '' },
         }),
       );
-      assert.deepStrictEqual(cachedRes.completion.values, ['Commerce', 'Core']);
-      assert.strictEqual(projectFetchCount, 2);
+      assert.deepStrictEqual(failedRes.completion.values, ['FallbackAlpha']);
+      assert.strictEqual(projectCalls, 1);
+
+      // 2. Upstream recovers -> N = 10 concurrent requests across serverA and serverB coalesce into 1 upstream call
+      shouldFail = false;
+      const concurrentReqs = Array.from({ length: CONCURRENCY }, (_, idx) =>
+        (idx % 2 === 0 ? pairA.client : pairB.client).complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        }),
+      );
+      await burstStarted;
+      releaseBurst();
+
+      const concurrentResults = (await Promise.all(concurrentReqs)).map((res) =>
+        CompleteResultSchema.parse(res),
+      );
+      assert.strictEqual(projectCalls, 2);
+
+      // Each caller sees live candidates merged with ONLY its own fallback
+      for (let i = 0; i < CONCURRENCY; i += 1) {
+        const expected =
+          i % 2 === 0
+            ? ['Commerce', 'Core', 'FallbackAlpha']
+            : ['Commerce', 'Core', 'FallbackBeta'];
+        assert.deepStrictEqual(
+          concurrentResults[i].completion.values,
+          expected,
+        );
+      }
+
+      // 3. Subsequent warm-cache read on serverB still does not see serverA's fallback and makes 0 new calls
+      const warmB = CompleteResultSchema.parse(
+        await pairB.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        }),
+      );
+      assert.deepStrictEqual(warmB.completion.values, [
+        'Commerce',
+        'Core',
+        'FallbackBeta',
+      ]);
+      assert.strictEqual(projectCalls, 2);
+
+      // 4. Different organization sharing the same metadata cache stays isolated
+      const otherOrgRes = CompleteResultSchema.parse(
+        await pairOtherOrg.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        }),
+      );
+      assert.deepStrictEqual(otherOrgRes.completion.values, [
+        'FabrikamDefault',
+        'FabrikamOnly',
+      ]);
     } finally {
-      await pair.close();
+      await pairA.close();
+      await pairB.close();
+      await pairOtherOrg.close();
+      store.clear();
     }
   });
 });

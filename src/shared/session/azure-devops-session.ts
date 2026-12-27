@@ -115,7 +115,38 @@ export interface SharedMetadataCacheHandle {
   get(key: string): unknown;
   set(key: string, value: unknown): void;
   delete(key: string): boolean | void;
-  runInFlight?<T>(key: string, load: () => Promise<T>): Promise<T>;
+  coalesce?<T>(key: string, loader: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Deduplicate concurrent in-flight async loads keyed by `key`.
+ * Cleans up in a `finally` block using promise identity comparison so
+ * rejected, timed-out, or superseded loads never stay stuck or clobber
+ * newer in-flight entries.
+ */
+export function coalesceInFlight<T>(
+  inFlight: Map<string, Promise<unknown>>,
+  key: string,
+  loader: () => Promise<T>,
+): Promise<T> {
+  const existing = inFlight.get(key);
+  if (existing) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return existing as Promise<T>;
+  }
+  let basePromise: Promise<T>;
+  try {
+    basePromise = loader();
+  } catch (error: unknown) {
+    basePromise = Promise.reject(error);
+  }
+  const pending: Promise<T> = basePromise.finally(() => {
+    if (inFlight.get(key) === pending) {
+      inFlight.delete(key);
+    }
+  });
+  inFlight.set(key, pending);
+  return pending;
 }
 
 export interface ToolContext {

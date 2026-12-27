@@ -6,6 +6,7 @@ import {
   isDate,
   isDateLike,
   normalizeIdentityRef,
+  normalizeUniqueStrings,
   parseIsoDate,
   parseIsoDateString,
   summarizeIdentity,
@@ -37,6 +38,46 @@ void describe('ado-normalization unit tests', () => {
       ]) {
         assert.strictEqual(asNonEmptyString(value), undefined);
       }
+    });
+  });
+
+  void describe('normalizeUniqueStrings', () => {
+    void it('returns a fresh empty array for undefined, empty, or whitespace-only inputs', () => {
+      const fromUndefined = normalizeUniqueStrings(undefined);
+      const fromEmpty = normalizeUniqueStrings([]);
+      assert.deepStrictEqual(fromUndefined, []);
+      assert.deepStrictEqual(fromEmpty, []);
+      assert.notStrictEqual(fromUndefined, fromEmpty);
+      assert.deepStrictEqual(normalizeUniqueStrings(['', '   ', '\t\r\n']), []);
+    });
+
+    void it('trims leading and trailing whitespace and skips blank entries', () => {
+      assert.deepStrictEqual(
+        normalizeUniqueStrings(['  Alpha  ', '', '\tBeta\n', '   ', 'Gamma ']),
+        ['Alpha', 'Beta', 'Gamma'],
+      );
+    });
+
+    void it('deduplicates case-insensitively while preserving first-seen casing and order', () => {
+      const input = [
+        '  Tag-One ',
+        'tag-one',
+        'TAG-ONE',
+        'Beta',
+        '  beta  ',
+        'Gamma',
+        'gamma',
+        'Alpha',
+      ];
+      const snapshot = [...input];
+
+      assert.deepStrictEqual(normalizeUniqueStrings(input), [
+        'Tag-One',
+        'Beta',
+        'Gamma',
+        'Alpha',
+      ]);
+      assert.deepStrictEqual(input, snapshot);
     });
   });
 

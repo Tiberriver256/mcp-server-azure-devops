@@ -582,6 +582,84 @@ void describe('Analytics feature module & handlers', () => {
     assert.equal(requests.length, 3);
   });
 
+  void it('get_analytics_schema uses sharedMetadataCache.coalesce to deduplicate concurrent fetches across distinct contexts', async () => {
+    let fetchCount = 0;
+    let resolveFetch!: (value: HttpResponse<unknown>) => void;
+    const pendingFetch = new Promise<HttpResponse<unknown>>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    const backingStore = new Map<string, unknown>();
+    const inFlight = new Map<string, Promise<unknown>>();
+    let coalesceCalls = 0;
+
+    const makeSharedHandle = () => ({
+      get: (key: string) => backingStore.get(key),
+      set: (key: string, value: unknown) => {
+        backingStore.set(key, value);
+      },
+      delete: (key: string) => backingStore.delete(key),
+      coalesce: <T>(key: string, loader: () => Promise<T>): Promise<T> => {
+        coalesceCalls += 1;
+        const existing = inFlight.get(key) as Promise<T> | undefined;
+        if (existing) {
+          return existing;
+        }
+        const promise = loader().finally(() => {
+          if (inFlight.get(key) === promise) {
+            inFlight.delete(key);
+          }
+        });
+        inFlight.set(key, promise);
+        return promise;
+      },
+    });
+
+    const { ctx: base1 } = createMockToolContext(() => {
+      fetchCount += 1;
+      return pendingFetch;
+    });
+    const { ctx: base2 } = createMockToolContext(() => {
+      fetchCount += 1;
+      return pendingFetch;
+    });
+
+    // Distinct wrapper handles (simulating stateless HTTP requests sharing one pool)
+    const ctx1: ToolContext = {
+      ...base1,
+      sharedMetadataCache: makeSharedHandle(),
+    };
+    const ctx2: ToolContext = {
+      ...base2,
+      sharedMetadataCache: makeSharedHandle(),
+    };
+
+    const p1 = getAnalyticsSchema(ctx1, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+    });
+    const p2 = getAnalyticsSchema(ctx2, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+
+    resolveFetch({
+      status: 200,
+      headers: { 'content-type': 'application/xml' },
+      data: SAMPLE_METADATA_XML,
+    });
+
+    const [summary, detail] = await Promise.all([p1, p2]);
+    assert.equal(fetchCount, 1);
+    assert.equal(coalesceCalls, 2);
+    assert.ok('entitySets' in summary);
+    assert.ok('properties' in detail);
+    assert.equal(detail.entitySet, 'WorkItems');
+  });
+
   void it('query_analytics executes project-scoped, org-scoped, and on-prem Server queries', async () => {
     const { ctx, requests } = createMockToolContext(() => ({
       status: 200,
@@ -1092,6 +1170,145 @@ void describe('Analytics feature module & handlers', () => {
       typeof flakyMock.requests[0].query?.$apply === 'string' &&
         !flakyMock.requests[0].query.$apply.includes('ResultFlakyCount gt 0') &&
         flakyMock.requests[0].query.$apply.endsWith('/filter(FlakyCount gt 0)'),
+    );
+  });
+
+  void it('compileAnalyticsMetricPreset emits exact $apply filter clauses for all 6 presets across date windows, escaped strings, and empty filters', () => {
+    const fixedNow = new Date('2026-11-25T12:00:00.500Z');
+    const sharedFilters = {
+      scope: 'project' as const,
+      version: 'v3.0-preview' as const,
+      days: 14,
+      startDate: '2026-11-01T00:00:00Z',
+      endDate: '2026-11-25T23:59:59Z',
+      pipelineName: "CI'Main",
+      branchName: "refs/heads/feat'1",
+      workflow: 'Build' as const,
+      workItemType: "User's Story",
+      areaPath: "DemoProject\\Team'A",
+      iterationPath: "DemoProject\\Sprint'2",
+    };
+
+    const fullExpected = {
+      pipeline_pass_rate:
+        "filter(CompletedDateSK ge 20261111 and CompletedDate ge 2026-11-01T00:00:00Z and CompletedDate le 2026-11-25T23:59:59Z and Pipeline/PipelineName eq 'CI''Main' and Branch/BranchName eq 'refs/heads/feat''1')/" +
+        'groupby((Pipeline/PipelineId,Pipeline/PipelineName),' +
+        'aggregate($count as TotalRuns,SucceededCount with sum as SucceededRuns,FailedCount with sum as FailedRuns,PartiallySucceededCount with sum as PartiallySucceededRuns,CanceledCount with sum as CanceledRuns))',
+      pipeline_duration_percentiles:
+        "filter(CompletedDateSK ge 20261111 and CompletedDate ge 2026-11-01T00:00:00Z and CompletedDate le 2026-11-25T23:59:59Z and Pipeline/PipelineName eq 'CI''Main' and Branch/BranchName eq 'refs/heads/feat''1')/" +
+        'groupby((Pipeline/PipelineId,Pipeline/PipelineName),' +
+        'aggregate($count as TotalRuns,TotalDurationSeconds with average as AvgTotalDurationSeconds,TotalDurationSeconds with min as MinTotalDurationSeconds,TotalDurationSeconds with max as MaxTotalDurationSeconds,QueueDurationSeconds with average as AvgQueueDurationSeconds,RunDurationSeconds with average as AvgRunDurationSeconds))',
+      flaky_tests:
+        "filter(DateSK ge 20261111 and Date/Date ge 2026-11-01T00:00:00Z and Date/Date le 2026-11-25T23:59:59Z and Workflow eq 'Build' and Pipeline/PipelineName eq 'CI''Main' and Branch/BranchName eq 'refs/heads/feat''1')/" +
+        'groupby((Test/TestName),' +
+        'aggregate(ResultFlakyCount with sum as FlakyCount,ResultCount with sum as TotalResults,ResultFailCount with sum as FailedCount,ResultPassCount with sum as PassedCount))' +
+        '/filter(FlakyCount gt 0)',
+      failed_tests:
+        "filter(DateSK ge 20261111 and Date/Date ge 2026-11-01T00:00:00Z and Date/Date le 2026-11-25T23:59:59Z and Workflow eq 'Build' and Pipeline/PipelineName eq 'CI''Main' and Branch/BranchName eq 'refs/heads/feat''1')/" +
+        'groupby((Test/TestName),' +
+        'aggregate(ResultFailCount with sum as FailedCount,ResultCount with sum as TotalResults,ResultPassCount with sum as PassedCount,ResultFlakyCount with sum as FlakyCount))' +
+        '/filter(FailedCount gt 0)',
+      work_item_cycle_time:
+        "filter(StateCategory eq 'Completed' and CompletedDateSK ge 20261111 and CompletedDate ge 2026-11-01T00:00:00Z and CompletedDate le 2026-11-25T23:59:59Z and WorkItemType eq 'User''s Story' and Area/AreaPath eq 'DemoProject\\Team''A' and Iteration/IterationPath eq 'DemoProject\\Sprint''2')/" +
+        'groupby((WorkItemType),' +
+        'aggregate($count as CompletedCount,CycleTimeDays with average as AvgCycleTimeDays,LeadTimeDays with average as AvgLeadTimeDays,CycleTimeDays with min as MinCycleTimeDays,CycleTimeDays with max as MaxCycleTimeDays))',
+      work_item_counts:
+        "filter(ChangedDate ge 2026-11-11T12:00:00Z and ChangedDate ge 2026-11-01T00:00:00Z and ChangedDate le 2026-11-25T23:59:59Z and WorkItemType eq 'User''s Story' and Area/AreaPath eq 'DemoProject\\Team''A' and Iteration/IterationPath eq 'DemoProject\\Sprint''2')/" +
+        'groupby((WorkItemType,State,StateCategory),' +
+        'aggregate($count as Count,StoryPoints with sum as TotalStoryPoints))',
+    } as const;
+
+    const presets = [
+      'pipeline_pass_rate',
+      'pipeline_duration_percentiles',
+      'flaky_tests',
+      'failed_tests',
+      'work_item_cycle_time',
+      'work_item_counts',
+    ] as const;
+
+    for (const metric of presets) {
+      const compiled = compileAnalyticsMetricPreset(
+        {
+          metric,
+          ...sharedFilters,
+        },
+        fixedNow,
+      );
+      assert.equal(compiled.apply, fullExpected[metric]);
+    }
+
+    // Empty / omitted optional filters: empty strings omitted, only work_item_cycle_time keeps StateCategory filter
+    const emptyExpected = {
+      pipeline_pass_rate:
+        'groupby((Pipeline/PipelineId,Pipeline/PipelineName),' +
+        'aggregate($count as TotalRuns,SucceededCount with sum as SucceededRuns,FailedCount with sum as FailedRuns,PartiallySucceededCount with sum as PartiallySucceededRuns,CanceledCount with sum as CanceledRuns))',
+      pipeline_duration_percentiles:
+        'groupby((Pipeline/PipelineId,Pipeline/PipelineName),' +
+        'aggregate($count as TotalRuns,TotalDurationSeconds with average as AvgTotalDurationSeconds,TotalDurationSeconds with min as MinTotalDurationSeconds,TotalDurationSeconds with max as MaxTotalDurationSeconds,QueueDurationSeconds with average as AvgQueueDurationSeconds,RunDurationSeconds with average as AvgRunDurationSeconds))',
+      flaky_tests:
+        'groupby((Test/TestName),' +
+        'aggregate(ResultFlakyCount with sum as FlakyCount,ResultCount with sum as TotalResults,ResultFailCount with sum as FailedCount,ResultPassCount with sum as PassedCount))' +
+        '/filter(FlakyCount gt 0)',
+      failed_tests:
+        'groupby((Test/TestName),' +
+        'aggregate(ResultFailCount with sum as FailedCount,ResultCount with sum as TotalResults,ResultPassCount with sum as PassedCount,ResultFlakyCount with sum as FlakyCount))' +
+        '/filter(FailedCount gt 0)',
+      work_item_cycle_time:
+        "filter(StateCategory eq 'Completed')/" +
+        'groupby((WorkItemType),' +
+        'aggregate($count as CompletedCount,CycleTimeDays with average as AvgCycleTimeDays,LeadTimeDays with average as AvgLeadTimeDays,CycleTimeDays with min as MinCycleTimeDays,CycleTimeDays with max as MaxCycleTimeDays))',
+      work_item_counts:
+        'groupby((WorkItemType,State,StateCategory),' +
+        'aggregate($count as Count,StoryPoints with sum as TotalStoryPoints))',
+    } as const;
+
+    for (const metric of presets) {
+      const compiled = compileAnalyticsMetricPreset(
+        {
+          metric,
+          scope: 'project',
+          version: 'v3.0-preview',
+          startDate: '',
+          endDate: '',
+          pipelineName: '',
+          branchName: '',
+          workItemType: '',
+          areaPath: '',
+          iterationPath: '',
+        },
+        fixedNow,
+      );
+      assert.equal(compiled.apply, emptyExpected[metric]);
+    }
+
+    // days: 0 must still emit the lookback clause (checked via !== undefined, not truthiness)
+    const zeroDaysPipeline = compileAnalyticsMetricPreset(
+      {
+        metric: 'pipeline_pass_rate',
+        scope: 'project',
+        version: 'v3.0-preview',
+        days: 0,
+      },
+      fixedNow,
+    );
+    assert.ok(
+      zeroDaysPipeline.apply.startsWith('filter(CompletedDateSK ge 20261125)/'),
+    );
+
+    const zeroDaysCounts = compileAnalyticsMetricPreset(
+      {
+        metric: 'work_item_counts',
+        scope: 'project',
+        version: 'v3.0-preview',
+        days: 0,
+      },
+      fixedNow,
+    );
+    assert.ok(
+      zeroDaysCounts.apply.startsWith(
+        'filter(ChangedDate ge 2026-11-25T12:00:00Z)/',
+      ),
     );
   });
 

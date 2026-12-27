@@ -141,6 +141,16 @@ void describe('pipelines helpers properties', () => {
           assert.strictEqual(candidateSet.size, candidates.length);
           assert.ok(candidateSet.has(parsed.relativePath));
           assert.ok(candidateSet.has(`${artifact}/${parsed.relativePath}`));
+          assert.strictEqual(
+            candidates[0],
+            rootPath
+              ? `${rootPath}/${parsed.relativePath}`
+              : `${artifact}/${parsed.relativePath}`,
+          );
+          assert.strictEqual(
+            candidates[candidates.length - 1],
+            parsed.relativePath,
+          );
         },
       ),
       { numRuns: 100 },

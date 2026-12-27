@@ -18,13 +18,18 @@ export interface GitFileDiff {
 
 type BlobContentReader = Pick<IGitApi, 'getBlobContent'>;
 
+interface DiffBlobResult {
+  text: string;
+  skippedReason?: string;
+}
+
 async function readDiffBlob(
   gitApi: BlobContentReader,
   repositoryId: string,
   projectId: string,
   objectId?: string,
   maxBytes: number = MAX_DIFF_BLOB_BYTES,
-): Promise<{ text: string; skippedReason?: string }> {
+): Promise<DiffBlobResult> {
   if (!objectId) {
     return { text: '' };
   }
@@ -51,6 +56,29 @@ async function readDiffBlob(
   }
 }
 
+async function computeEntryDiff(
+  entry: GitChange,
+  readBlob: (objectId?: string) => Promise<DiffBlobResult>,
+): Promise<GitFileDiff> {
+  const filePath = entry.item?.path || entry.originalPath || '';
+  const [oldBlob, newBlob] = await Promise.all([
+    readBlob(entry.item?.originalObjectId),
+    readBlob(entry.item?.objectId),
+  ]);
+
+  const skipReason = oldBlob.skippedReason ?? newBlob.skippedReason;
+  const patch = skipReason
+    ? `[Diff omitted: ${skipReason}]`
+    : createTwoFilesPatch(
+        entry.originalPath || filePath,
+        filePath,
+        oldBlob.text,
+        newBlob.text,
+      );
+
+  return { path: filePath, patch };
+}
+
 /**
  * Compute unified diffs for a set of Azure DevOps Git change entries using
  * bounded concurrency, per-blob size caps, and binary file guards.
@@ -73,36 +101,120 @@ export async function buildGitChangesDiffs(
   return await mapWithConcurrency(
     changeEntries,
     concurrency,
-    async (entry: GitChange): Promise<GitFileDiff> => {
-      const filePath = entry.item?.path || entry.originalPath || '';
-      const [oldBlob, newBlob] = await Promise.all([
-        readDiffBlob(
-          gitApi,
-          repositoryId,
-          projectId,
-          entry.item?.originalObjectId,
-          maxBytes,
-        ),
-        readDiffBlob(
-          gitApi,
-          repositoryId,
-          projectId,
-          entry.item?.objectId,
-          maxBytes,
-        ),
-      ]);
+    (entry: GitChange): Promise<GitFileDiff> =>
+      computeEntryDiff(entry, (objectId) =>
+        readDiffBlob(gitApi, repositoryId, projectId, objectId, maxBytes),
+      ),
+  );
+}
 
-      const skipReason = oldBlob.skippedReason ?? newBlob.skippedReason;
-      const patch = skipReason
-        ? `[Diff omitted: ${skipReason}]`
-        : createTwoFilesPatch(
-            entry.originalPath || filePath,
-            filePath,
-            oldBlob.text,
-            newBlob.text,
-          );
+/**
+ * Compute unified diffs across multiple commits' change groups in a single
+ * bounded worker pool, deduplicating repeated blob reads with reference-counted
+ * eviction so single-use blobs are never cached and shared blobs are released
+ * immediately after their final consumer.
+ */
+export async function buildBatchGitChangesDiffs(
+  gitApi: BlobContentReader,
+  repositoryId: string,
+  projectId: string,
+  changeGroups: readonly (readonly GitChange[])[],
+  options?: {
+    maxBlobBytes?: number;
+    concurrency?: number;
+  },
+): Promise<GitFileDiff[][]> {
+  const maxBytes = options?.maxBlobBytes ?? MAX_DIFF_BLOB_BYTES;
+  const concurrency = options?.concurrency ?? BLOB_FETCH_CONCURRENCY;
 
-      return { path: filePath, patch };
+  const groupedResults: GitFileDiff[][] = changeGroups.map(
+    (group) => new Array<GitFileDiff>(group.length),
+  );
+  const flattened: Array<{
+    groupIndex: number;
+    entryIndex: number;
+    entry: GitChange;
+  }> = [];
+
+  for (let groupIndex = 0; groupIndex < changeGroups.length; groupIndex += 1) {
+    const group = changeGroups[groupIndex];
+    for (let entryIndex = 0; entryIndex < group.length; entryIndex += 1) {
+      flattened.push({
+        groupIndex,
+        entryIndex,
+        entry: group[entryIndex],
+      });
+    }
+  }
+
+  if (flattened.length === 0) {
+    return groupedResults;
+  }
+
+  const refCounts = new Map<string, number>();
+  const countRef = (objectId?: string): void => {
+    if (!objectId) {
+      return;
+    }
+    refCounts.set(objectId, (refCounts.get(objectId) ?? 0) + 1);
+  };
+
+  for (const { entry } of flattened) {
+    countRef(entry.item?.originalObjectId);
+    countRef(entry.item?.objectId);
+  }
+
+  const remainingRefs = new Map<string, number>();
+  for (const [objectId, count] of refCounts) {
+    if (count > 1) {
+      remainingRefs.set(objectId, count);
+    }
+  }
+
+  const sharedBlobCache = new Map<string, Promise<DiffBlobResult>>();
+
+  const readCachedDiffBlob = (objectId?: string): Promise<DiffBlobResult> => {
+    if (!objectId) {
+      return Promise.resolve({ text: '' });
+    }
+
+    const remaining = remainingRefs.get(objectId);
+    if (remaining === undefined) {
+      return readDiffBlob(gitApi, repositoryId, projectId, objectId, maxBytes);
+    }
+
+    let blobPromise = sharedBlobCache.get(objectId);
+    if (!blobPromise) {
+      blobPromise = readDiffBlob(
+        gitApi,
+        repositoryId,
+        projectId,
+        objectId,
+        maxBytes,
+      );
+      sharedBlobCache.set(objectId, blobPromise);
+    }
+
+    if (remaining <= 1) {
+      remainingRefs.delete(objectId);
+      sharedBlobCache.delete(objectId);
+    } else {
+      remainingRefs.set(objectId, remaining - 1);
+    }
+
+    return blobPromise;
+  };
+
+  await mapWithConcurrency(
+    flattened,
+    concurrency,
+    async ({ groupIndex, entryIndex, entry }): Promise<void> => {
+      groupedResults[groupIndex][entryIndex] = await computeEntryDiff(
+        entry,
+        readCachedDiffBlob,
+      );
     },
   );
+
+  return groupedResults;
 }
