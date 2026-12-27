@@ -42,6 +42,10 @@ export interface RequiredHeadFetch {
   readonly allowMissing: boolean;
 }
 
+export interface PlannedHeadFetch extends RequiredHeadFetch {
+  readonly key: string;
+}
+
 export type PlannedCommitChange =
   | { readonly kind: 'delete'; readonly path: string }
   | {
@@ -261,6 +265,46 @@ export function getRequiredHeadFetch(
     path: parsedChange.parsed.oldPath ?? parsedChange.parsed.targetPath,
     allowMissing: false,
   };
+}
+
+/**
+ * Plan the unique branch-head file fetches required before sequential staging.
+ * Scans parsed changes in order, records each normalized key on first sight,
+ * and emits at most one fetch per file (skipping pure `add` patches).
+ */
+export function collectRequiredHeadFetches(
+  parsedChanges: readonly ParsedCommitChange[],
+): PlannedHeadFetch[] {
+  const seenKeys = new Set<string>();
+  const fetches: PlannedHeadFetch[] = [];
+
+  for (const parsedChange of parsedChanges) {
+    if (seenKeys.has(parsedChange.key)) {
+      continue;
+    }
+    seenKeys.add(parsedChange.key);
+
+    if (parsedChange.mode === 'search-replace') {
+      fetches.push({
+        key: parsedChange.key,
+        path: parsedChange.path,
+        allowMissing: true,
+      });
+      continue;
+    }
+
+    if (parsedChange.parsed.kind === 'add') {
+      continue;
+    }
+
+    fetches.push({
+      key: parsedChange.key,
+      path: parsedChange.parsed.oldPath ?? parsedChange.parsed.targetPath,
+      allowMissing: false,
+    });
+  }
+
+  return fetches;
 }
 
 /**

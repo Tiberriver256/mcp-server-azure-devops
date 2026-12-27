@@ -10,13 +10,14 @@ import {
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import { streamToString } from '../../../shared/utils/stream.ts';
 import type { CreateCommitOptions } from '../types.ts';
 import {
   applyLiteralSearchReplace,
   applyStagedChange,
+  collectRequiredHeadFetches,
   finalizeStagedChanges,
-  getRequiredHeadFetch,
   normalizeGitDiffPath,
   normalizeRepoPathKey,
   parseCommitChange,
@@ -27,6 +28,8 @@ import type {
   ParsedSingleFilePatch,
   StagedFileState,
 } from './commit-staging.ts';
+
+export const HEAD_FILE_FETCH_CONCURRENCY = 6;
 
 export {
   applyLiteralSearchReplace,
@@ -44,6 +47,11 @@ export async function createCommit(
   options: CreateCommitOptions,
 ): Promise<void> {
   try {
+    const parsedChanges = options.changes.map((file) =>
+      parseCommitChange(file),
+    );
+    const requiredHeadFetches = collectRequiredHeadFetches(parsedChanges);
+
     const gitApi = await connection.getGitApi();
     const branchName = normalizeGitBranchName(options.branchName);
     const branch = await gitApi.getBranch(
@@ -85,14 +93,24 @@ export async function createCommit(
       }
     };
 
+    const prefetchedEntries = await mapWithConcurrency(
+      requiredHeadFetches,
+      HEAD_FILE_FETCH_CONCURRENCY,
+      async (fetchReq) => ({
+        key: fetchReq.key,
+        snapshot: await readHeadFile(fetchReq.path, fetchReq.allowMissing),
+      }),
+    );
+    const prefetchedHeadFiles = new Map<string, HeadFileSnapshot>(
+      prefetchedEntries.map(({ key, snapshot }) => [key, snapshot]),
+    );
+
     let stagedFiles: ReadonlyMap<string, StagedFileState> = new Map();
 
-    for (const file of options.changes) {
-      const parsedChange = parseCommitChange(file);
-      const fetchReq = getRequiredHeadFetch(stagedFiles, parsedChange);
-      const headFile = fetchReq
-        ? await readHeadFile(fetchReq.path, fetchReq.allowMissing)
-        : undefined;
+    for (const parsedChange of parsedChanges) {
+      const headFile = stagedFiles.has(parsedChange.key)
+        ? undefined
+        : prefetchedHeadFiles.get(parsedChange.key);
       stagedFiles = applyStagedChange(stagedFiles, parsedChange, headFile);
     }
 
