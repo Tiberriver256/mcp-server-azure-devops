@@ -1,4 +1,7 @@
-import type { ToolContext } from './azure-devops-session.ts';
+import type {
+  SharedMetadataCacheHandle,
+  ToolContext,
+} from './azure-devops-session.ts';
 import type { AzureDevOpsBaseUrls } from '../azure-devops-url.ts';
 import {
   AzureDevOpsResourceNotFoundError,
@@ -34,12 +37,12 @@ function isIdentityCacheStore(value: unknown): value is IdentityCacheStore {
 }
 
 function getIdentityCacheStore(
-  sessionCache: Map<string, unknown> | undefined,
+  backingCache: SharedMetadataCacheHandle | undefined,
 ): IdentityCacheStore | undefined {
-  if (!sessionCache) {
+  if (!backingCache) {
     return undefined;
   }
-  const existing = sessionCache.get(IDENTITY_CACHE_KEY);
+  const existing = backingCache.get(IDENTITY_CACHE_KEY);
   if (isIdentityCacheStore(existing)) {
     return existing;
   }
@@ -48,7 +51,7 @@ function getIdentityCacheStore(
     inFlight: new Map(),
   };
   identityCacheStores.add(store);
-  sessionCache.set(IDENTITY_CACHE_KEY, store);
+  backingCache.set(IDENTITY_CACHE_KEY, store);
   return store;
 }
 
@@ -79,8 +82,9 @@ async function withIdentityCache(
   key: string,
   loader: () => Promise<ResolvedIdentity>,
 ): Promise<ResolvedIdentity> {
-  const store = getIdentityCacheStore(ctx.sessionCache);
-  if (!store) {
+  const backingCache = ctx.sharedMetadataCache ?? ctx.sessionCache;
+  const store = getIdentityCacheStore(backingCache);
+  if (!backingCache || !store) {
     return await loader();
   }
 
@@ -100,7 +104,7 @@ async function withIdentityCache(
 
   const pending = loader()
     .then((resolved) => {
-      if (ctx.sessionCache?.get(IDENTITY_CACHE_KEY) === store) {
+      if (backingCache.get(IDENTITY_CACHE_KEY) === store) {
         setCachedIdentity(store, key, resolved, Date.now());
       }
       return resolved;
