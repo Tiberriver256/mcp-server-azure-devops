@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.12](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.11...mcp-server-azure-devops-v0.2.12) (2026-12-27)
+
+
+### Performance Improvements
+
+* defer tool handler imports and EventEngine until first invocation ([#591](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/591)) ([1b7835b](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/1b7835b8d066e3fb2dcba1266fee7d30f9677116))
+* roll up 13 vetted Stitch performance and caching PRs ([#589](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/589)) ([37c9b81](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/37c9b81eb3278f095c6195acc11f08766928b62a))
+
 ## [0.2.11](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.10...mcp-server-azure-devops-v0.2.11) (2026-12-26)
 
 
