@@ -300,6 +300,18 @@ export function buildFormLayoutCacheKey(
 }
 
 /**
+ * Build a normalized session-cache key for work item type metadata keyed by
+ * `(organization, project, workItemType)`.
+ */
+export function buildWorkItemTypeMetadataCacheKey(
+  organizationKey: string,
+  projectName: string,
+  workItemType: string,
+): string {
+  return `workItemTypeMetadata:${organizationKey.trim().toLowerCase()}\0${projectName.trim().toLowerCase()}\0${workItemType.trim().toLowerCase()}`;
+}
+
+/**
  * Parse an Azure DevOps `WorkItemType.xmlForm` document into ordered visible
  * `<Control FieldName="...">` reference names while skipping `Visible="false"`
  * controls and containers.
@@ -349,8 +361,9 @@ export function parseXmlFormLayout(xmlForm?: string): ParsedWorkItemFormLayout {
 export function extractWorkItemTypeMetadata(
   workItemType: WorkItemTypeInput,
   fallbackTypeName = '',
+  preParsedLayout?: ParsedWorkItemFormLayout,
 ): WorkItemTypeMetadata {
-  const layout = parseXmlFormLayout(workItemType.xmlForm);
+  const layout = preParsedLayout ?? parseXmlFormLayout(workItemType.xmlForm);
   const rawInstances = workItemType.fieldInstances ?? workItemType.fields ?? [];
 
   const instanceByLower = new Map<string, WorkItemTypeFieldInput>();

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 import type { Mock } from 'node:test';
 import type { WebApi } from 'azure-devops-node-api';
+import { WorkItemExpand } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import { updateWorkItem } from './feature.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 
@@ -476,107 +477,40 @@ void describe('updateWorkItem unit', () => {
     ]);
   });
 
-  void test('should skip getWorkItem when prefetched populated tags are provided', async () => {
-    const mockGetWorkItem = mock.fn<AsyncMockFn>(() =>
-      Promise.resolve({ id: 123, fields: { 'System.Tags': 'unexpected' } }),
-    );
+  void test('should pass WorkItemExpand.All by default when execution options are omitted', async () => {
     const mockUpdateWorkItem = mock.fn<AsyncMockFn>(() =>
       Promise.resolve({ id: 123 }),
     );
     const mockConnection = {
       getWorkItemTrackingApi: mock.fn(() =>
         Promise.resolve({
-          getWorkItem: mockGetWorkItem,
           updateWorkItem: mockUpdateWorkItem,
         }),
       ),
     } as unknown as WebApi;
 
-    await updateWorkItem(
-      mockConnection,
-      123,
-      {
-        tagsToAdd: ['Gamma', 'ALPHA'],
-        tagsToRemove: ['beta'],
-      },
-      { hasCurrentTags: true, currentTags: 'alpha; beta' },
-    );
+    await updateWorkItem(mockConnection, 123, { title: 'Default Expand' });
 
-    assert.strictEqual(mockGetWorkItem.mock.callCount(), 0);
-    assertUpdateWorkItemCall(mockUpdateWorkItem, [
-      {
-        op: 'replace',
-        path: '/fields/System.Tags',
-        value: 'alpha; Gamma',
-      },
-    ]);
-  });
-
-  void test('should skip getWorkItem and use add op when prefetched tags are empty or undefined', async () => {
-    const mockGetWorkItem = mock.fn<AsyncMockFn>(() =>
-      Promise.resolve({ id: 123, fields: { 'System.Tags': 'unexpected' } }),
-    );
-    const mockUpdateWorkItem = mock.fn<AsyncMockFn>(() =>
-      Promise.resolve({ id: 123 }),
-    );
-    const mockConnection = {
-      getWorkItemTrackingApi: mock.fn(() =>
-        Promise.resolve({
-          getWorkItem: mockGetWorkItem,
-          updateWorkItem: mockUpdateWorkItem,
-        }),
-      ),
-    } as unknown as WebApi;
-
-    await updateWorkItem(
-      mockConnection,
-      123,
-      { tagsToAdd: ['first'] },
-      { hasCurrentTags: true, currentTags: undefined },
-    );
-
-    assert.strictEqual(mockGetWorkItem.mock.callCount(), 0);
     assertUpdateWorkItemCall(mockUpdateWorkItem, [
       {
         op: 'add',
-        path: '/fields/System.Tags',
-        value: 'first',
+        path: '/fields/System.Title',
+        value: 'Default Expand',
       },
     ]);
-
-    mockUpdateWorkItem.mock.resetCalls();
-
-    await updateWorkItem(
-      mockConnection,
-      123,
-      { tags: ['only'] },
-      { hasCurrentTags: true, currentTags: '' },
+    assert.strictEqual(
+      mockUpdateWorkItem.mock.calls[0]?.arguments[7],
+      WorkItemExpand.All,
     );
-
-    assert.strictEqual(mockGetWorkItem.mock.callCount(), 0);
-    assertUpdateWorkItemCall(mockUpdateWorkItem, [
-      {
-        op: 'add',
-        path: '/fields/System.Tags',
-        value: 'only',
-      },
-    ]);
   });
 
-  void test('should fall back to getWorkItem when prefetched.hasCurrentTags is false', async () => {
-    const mockGetWorkItem = mock.fn<AsyncMockFn>(() =>
-      Promise.resolve({
-        id: 123,
-        fields: { 'System.Tags': 'live-tag' },
-      }),
-    );
+  void test('should forward explicit WorkItemExpand.None override when supplied', async () => {
     const mockUpdateWorkItem = mock.fn<AsyncMockFn>(() =>
       Promise.resolve({ id: 123 }),
     );
     const mockConnection = {
       getWorkItemTrackingApi: mock.fn(() =>
         Promise.resolve({
-          getWorkItem: mockGetWorkItem,
           updateWorkItem: mockUpdateWorkItem,
         }),
       ),
@@ -585,17 +519,20 @@ void describe('updateWorkItem unit', () => {
     await updateWorkItem(
       mockConnection,
       123,
-      { tagsToAdd: ['added'] },
-      { hasCurrentTags: false },
+      { title: 'Unexpanded Update' },
+      { expand: WorkItemExpand.None },
     );
 
-    assert.strictEqual(mockGetWorkItem.mock.callCount(), 1);
     assertUpdateWorkItemCall(mockUpdateWorkItem, [
       {
-        op: 'replace',
-        path: '/fields/System.Tags',
-        value: 'live-tag; added',
+        op: 'add',
+        path: '/fields/System.Title',
+        value: 'Unexpanded Update',
       },
     ]);
+    assert.strictEqual(
+      mockUpdateWorkItem.mock.calls[0]?.arguments[7],
+      WorkItemExpand.None,
+    );
   });
 });

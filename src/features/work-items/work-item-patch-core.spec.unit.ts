@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  buildCreatePatchDocument,
   buildUpdatePatchDocument,
   mergeTags,
   parseTags,
@@ -232,6 +233,152 @@ void describe('buildUpdatePatchDocument', () => {
         additionalFields: {},
       }),
       [],
+    );
+  });
+});
+
+void describe('buildCreatePatchDocument', () => {
+  void it('throws when title is empty', () => {
+    assert.throws(() => buildCreatePatchDocument({ title: '' }), {
+      message: 'Title is required',
+    });
+  });
+
+  void it('emits only System.Title for minimal options', () => {
+    assert.deepEqual(buildCreatePatchDocument({ title: 'New task' }), [
+      { op: 'add', path: '/fields/System.Title', value: 'New task' },
+    ]);
+  });
+
+  void it('emits every field, parent relation, tags, and additional fields in a stable order', () => {
+    assert.deepEqual(
+      buildCreatePatchDocument(
+        {
+          title: 'T',
+          description: 'D',
+          descriptionFormat: 'markdown',
+          assignedTo: 'me@example.com',
+          areaPath: 'P\\A',
+          iterationPath: 'P\\I',
+          priority: 2,
+          parentId: 42,
+          tags: ['bug', 'frontend'],
+          additionalFields: { 'Custom.Flag': true, 'Custom.Nil': null },
+        },
+        'https://dev.azure.com/org',
+      ),
+      [
+        { op: 'add', path: '/fields/System.Title', value: 'T' },
+        { op: 'add', path: '/fields/System.Description', value: 'D' },
+        {
+          op: 'add',
+          path: '/multilineFieldsFormat/System.Description',
+          value: 'Markdown',
+        },
+        {
+          op: 'add',
+          path: '/fields/System.AssignedTo',
+          value: 'me@example.com',
+        },
+        { op: 'add', path: '/fields/System.AreaPath', value: 'P\\A' },
+        { op: 'add', path: '/fields/System.IterationPath', value: 'P\\I' },
+        {
+          op: 'add',
+          path: '/fields/Microsoft.VSTS.Common.Priority',
+          value: 2,
+        },
+        {
+          op: 'add',
+          path: '/relations/-',
+          value: {
+            rel: 'System.LinkTypes.Hierarchy-Reverse',
+            url: 'https://dev.azure.com/org/_apis/wit/workItems/42',
+          },
+        },
+        { op: 'add', path: '/fields/System.Tags', value: 'bug; frontend' },
+        { op: 'add', path: '/fields/Custom.Flag', value: true },
+        { op: 'add', path: '/fields/Custom.Nil', value: null },
+      ],
+    );
+  });
+
+  void it('emits priority when set to 0 and omits it when undefined', () => {
+    assert.deepEqual(
+      buildCreatePatchDocument({ title: 'Zero priority', priority: 0 }),
+      [
+        { op: 'add', path: '/fields/System.Title', value: 'Zero priority' },
+        {
+          op: 'add',
+          path: '/fields/Microsoft.VSTS.Common.Priority',
+          value: 0,
+        },
+      ],
+    );
+    assert.deepEqual(
+      buildCreatePatchDocument({ title: 'No priority', priority: undefined }),
+      [{ op: 'add', path: '/fields/System.Title', value: 'No priority' }],
+    );
+  });
+
+  void it('omits System.Tags when tags is empty or undefined', () => {
+    assert.deepEqual(buildCreatePatchDocument({ title: 'T', tags: [] }), [
+      { op: 'add', path: '/fields/System.Title', value: 'T' },
+    ]);
+    assert.deepEqual(
+      buildCreatePatchDocument({ title: 'T', tags: undefined }),
+      [{ op: 'add', path: '/fields/System.Title', value: 'T' }],
+    );
+  });
+
+  void it('places /relations/- between priority and tags when parentId is truthy', () => {
+    const paths = buildCreatePatchDocument(
+      {
+        title: 'Child',
+        priority: 1,
+        parentId: 99,
+        tags: ['t1'],
+        additionalFields: { 'Custom.X': 1 },
+      },
+      'https://dev.azure.com/org',
+    ).map((op) => op.path);
+    assert.deepEqual(paths, [
+      '/fields/System.Title',
+      '/fields/Microsoft.VSTS.Common.Priority',
+      '/relations/-',
+      '/fields/System.Tags',
+      '/fields/Custom.X',
+    ]);
+  });
+
+  void it('omits /relations/- when parentId is 0 or undefined', () => {
+    assert.deepEqual(
+      buildCreatePatchDocument(
+        { title: 'T', parentId: 0 },
+        'https://dev.azure.com/org',
+      ),
+      [{ op: 'add', path: '/fields/System.Title', value: 'T' }],
+    );
+    assert.deepEqual(
+      buildCreatePatchDocument(
+        { title: 'T', parentId: undefined },
+        'https://dev.azure.com/org',
+      ),
+      [{ op: 'add', path: '/fields/System.Title', value: 'T' }],
+    );
+  });
+
+  void it('ignores falsy optional scalar fields, html descriptionFormat, and empty additionalFields', () => {
+    assert.deepEqual(
+      buildCreatePatchDocument({
+        title: 'T',
+        description: '',
+        descriptionFormat: 'html',
+        assignedTo: '',
+        areaPath: '',
+        iterationPath: '',
+        additionalFields: {},
+      }),
+      [{ op: 'add', path: '/fields/System.Title', value: 'T' }],
     );
   });
 });

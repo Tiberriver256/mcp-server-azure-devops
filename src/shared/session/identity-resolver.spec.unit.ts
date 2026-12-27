@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
+import { HttpCredentialCacheStore } from '../../transport/http-credential-cache.ts';
+import { AuthenticationMethod } from '../auth/index.ts';
+import type { AuthProvider } from '../auth/index.ts';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../errors/index.ts';
-import type { ToolContext } from './azure-devops-session.ts';
+import type {
+  SharedMetadataCacheHandle,
+  ToolContext,
+} from './azure-devops-session.ts';
 import {
   IDENTITY_CACHE_MAX_ENTRIES,
   IDENTITY_CACHE_TTL_MS,
@@ -22,6 +28,7 @@ function makeMockCtx(overrides: {
   connectResult?: unknown;
   identities?: unknown[];
   sessionCache?: Map<string, unknown>;
+  sharedMetadataCache?: SharedMetadataCacheHandle;
   connectImpl?: () => Promise<unknown>;
   requestImpl?: (options: unknown) => Promise<{
     status: number;
@@ -65,6 +72,9 @@ function makeMockCtx(overrides: {
       identityBaseUrl: defaultIdentityBaseUrl,
     },
     ...(overrides.sessionCache ? { sessionCache: overrides.sessionCache } : {}),
+    ...(overrides.sharedMetadataCache
+      ? { sharedMetadataCache: overrides.sharedMetadataCache }
+      : {}),
     resolveBaseUrls: ({ organizationId }: { organizationId?: string } = {}) => {
       if (!organizationId) {
         return {
@@ -599,5 +609,361 @@ void describe('identity-resolver', () => {
     await resolveIdentityId(ctx, 'bob@contoso.com');
     assert.strictEqual(connectMock.mock.callCount(), 2);
     assert.strictEqual(requestMock.mock.callCount(), 2);
+  });
+
+  void it('reuses cached identities across distinct ToolContexts sharing sharedMetadataCache even when sessionCache is cleared', async () => {
+    const cacheStore = new HttpCredentialCacheStore();
+    const sharedMetadataCache = cacheStore.createScopedHandles({
+      personalAccessToken: 'pat-caller-1',
+    }).sharedMetadataCache;
+
+    const connectMock = mock.fn(async () => ({
+      authenticatedUser: {
+        id: '11111111-1111-4111-8111-111111111111',
+        providerDisplayName: 'Alice',
+        properties: { Account: { $value: 'alice@contoso.com' } },
+      },
+    }));
+    const requestMock = mock.fn(async () => ({
+      status: 200,
+      headers: {},
+      data: {
+        value: [
+          {
+            id: '22222222-2222-4222-8222-222222222222',
+            providerDisplayName: 'Bob',
+            properties: { Mail: { $value: 'bob@contoso.com' } },
+          },
+        ],
+      },
+    }));
+
+    const sessionCache1 = new Map<string, unknown>();
+    const { ctx: ctx1 } = makeMockCtx({
+      sessionCache: sessionCache1,
+      sharedMetadataCache,
+      connectImpl: connectMock,
+      requestImpl: requestMock,
+    });
+
+    const firstUser = await resolveCurrentUserId(ctx1);
+    const firstIdentity = await resolveIdentityId(ctx1, 'bob@contoso.com');
+    // Simulate stateless HTTP request teardown clearing per-request sessionCache
+    sessionCache1.clear();
+
+    const sessionCache2 = new Map<string, unknown>();
+    const { ctx: ctx2 } = makeMockCtx({
+      sessionCache: sessionCache2,
+      sharedMetadataCache,
+      connectImpl: connectMock,
+      requestImpl: requestMock,
+    });
+
+    const secondUser = await resolveCurrentUserId(ctx2);
+    const secondIdentity = await resolveIdentityId(ctx2, 'bob@contoso.com');
+    sessionCache2.clear();
+
+    assert.deepStrictEqual(secondUser, firstUser);
+    assert.deepStrictEqual(secondIdentity, firstIdentity);
+    assert.strictEqual(connectMock.mock.callCount(), 1);
+    assert.strictEqual(requestMock.mock.callCount(), 1);
+  });
+
+  void it('coalesces concurrent in-flight identity lookups across distinct ToolContexts sharing sharedMetadataCache', async () => {
+    const cacheStore = new HttpCredentialCacheStore();
+    const sharedMetadataCache = cacheStore.createScopedHandles({
+      personalAccessToken: 'pat-concurrent-caller',
+    }).sharedMetadataCache;
+
+    let resolveConnect!: (value: unknown) => void;
+    const connectDeferred = new Promise((resolve) => {
+      resolveConnect = resolve;
+    });
+    let resolveRequest!: (value: {
+      status: number;
+      headers: Record<string, string>;
+      data: { value: unknown[] };
+    }) => void;
+    const requestDeferred = new Promise<{
+      status: number;
+      headers: Record<string, string>;
+      data: { value: unknown[] };
+    }>((resolve) => {
+      resolveRequest = resolve;
+    });
+
+    const connectMock = mock.fn(() => connectDeferred);
+    const requestMock = mock.fn(() => requestDeferred);
+
+    const sessionCache1 = new Map<string, unknown>();
+    const sessionCache2 = new Map<string, unknown>();
+    const { ctx: ctx1 } = makeMockCtx({
+      sessionCache: sessionCache1,
+      sharedMetadataCache,
+      connectImpl: connectMock,
+      requestImpl: requestMock,
+    });
+    const { ctx: ctx2 } = makeMockCtx({
+      sessionCache: sessionCache2,
+      sharedMetadataCache,
+      connectImpl: connectMock,
+      requestImpl: requestMock,
+    });
+
+    const userPromises = Promise.all([
+      resolveCurrentUserId(ctx1),
+      resolveCurrentUserId(ctx2),
+    ]);
+    const idPromises = Promise.all([
+      resolveIdentityId(ctx1, 'Bob@Contoso.com'),
+      resolveIdentityId(ctx2, '  bob@contoso.com  '),
+    ]);
+
+    resolveConnect({
+      authenticatedUser: {
+        id: '11111111-1111-4111-8111-111111111111',
+        providerDisplayName: 'Alice',
+      },
+    });
+    resolveRequest({
+      status: 200,
+      headers: {},
+      data: {
+        value: [
+          {
+            id: '22222222-2222-4222-8222-222222222222',
+            providerDisplayName: 'Bob',
+            properties: { Mail: { $value: 'bob@contoso.com' } },
+          },
+        ],
+      },
+    });
+
+    const [user1, user2] = await userPromises;
+    const [id1, id2] = await idPromises;
+    sessionCache1.clear();
+    sessionCache2.clear();
+
+    assert.strictEqual(connectMock.mock.callCount(), 1);
+    assert.strictEqual(requestMock.mock.callCount(), 1);
+    assert.deepStrictEqual(user2, user1);
+    assert.deepStrictEqual(id2, id1);
+  });
+
+  void it('isolates cached identities across distinct HttpCredentialCacheStore PAT and entra-obo partitions', async () => {
+    const cacheStore = new HttpCredentialCacheStore();
+
+    // Distinct PAT partitions
+    const patA = cacheStore.createScopedHandles({
+      personalAccessToken: 'pat-secret-a',
+    }).sharedMetadataCache;
+    const patB = cacheStore.createScopedHandles({
+      personalAccessToken: 'pat-secret-b',
+    }).sharedMetadataCache;
+
+    const {
+      ctx: patCtxA,
+      connectMock: patConnectA,
+      requestMock: patRequestA,
+    } = makeMockCtx({
+      sessionCache: new Map<string, unknown>(),
+      sharedMetadataCache: patA,
+      connectResult: {
+        authenticatedUser: {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          providerDisplayName: 'PAT User A',
+        },
+      },
+      identities: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          providerDisplayName: 'Reviewer A',
+          properties: { Mail: { $value: 'reviewer@contoso.com' } },
+        },
+      ],
+    });
+    const {
+      ctx: patCtxB,
+      connectMock: patConnectB,
+      requestMock: patRequestB,
+    } = makeMockCtx({
+      sessionCache: new Map<string, unknown>(),
+      sharedMetadataCache: patB,
+      connectResult: {
+        authenticatedUser: {
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          providerDisplayName: 'PAT User B',
+        },
+      },
+      identities: [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          providerDisplayName: 'Reviewer B',
+          properties: { Mail: { $value: 'reviewer@contoso.com' } },
+        },
+      ],
+    });
+
+    const patUserA = await resolveCurrentUserId(patCtxA);
+    const patUserB = await resolveCurrentUserId(patCtxB);
+    const patReviewerA = await resolveIdentityId(
+      patCtxA,
+      'reviewer@contoso.com',
+    );
+    const patReviewerB = await resolveIdentityId(
+      patCtxB,
+      'reviewer@contoso.com',
+    );
+
+    assert.strictEqual(patUserA.id, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    assert.strictEqual(patUserB.id, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    assert.strictEqual(patReviewerA.id, '11111111-1111-4111-8111-111111111111');
+    assert.strictEqual(patReviewerB.id, '22222222-2222-4222-8222-222222222222');
+    assert.strictEqual(patConnectA.mock.callCount(), 1);
+    assert.strictEqual(patConnectB.mock.callCount(), 1);
+    assert.strictEqual(patRequestA.mock.callCount(), 1);
+    assert.strictEqual(patRequestB.mock.callCount(), 1);
+
+    // Distinct entra-obo partitions
+    const makeFakeProvider = (label: string): AuthProvider => ({
+      method: AuthenticationMethod.EntraObo,
+      getAuthorizationHeader: () => Promise.resolve(`Bearer ${label}`),
+      getBearerToken: () => Promise.resolve(label),
+      createRequestHandler: () => Promise.reject(new Error('unused')),
+    });
+    const entraProviderA = makeFakeProvider('token-a');
+    const entraProviderB = makeFakeProvider('token-b');
+
+    const entraA = cacheStore.createScopedHandles({
+      authProvider: entraProviderA,
+      user: { tid: 'tenant-1', oid: 'user-1' },
+    }).sharedMetadataCache;
+    const entraB = cacheStore.createScopedHandles({
+      authProvider: entraProviderB,
+      user: { tid: 'tenant-1', oid: 'user-2' },
+    }).sharedMetadataCache;
+
+    const {
+      ctx: entraCtxA,
+      connectMock: entraConnectA,
+      requestMock: entraRequestA,
+    } = makeMockCtx({
+      sessionCache: new Map<string, unknown>(),
+      sharedMetadataCache: entraA,
+      connectResult: {
+        authenticatedUser: {
+          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          providerDisplayName: 'Entra User 1',
+        },
+      },
+      identities: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          providerDisplayName: 'Entra Reviewer 1',
+          properties: { Mail: { $value: 'reviewer@contoso.com' } },
+        },
+      ],
+    });
+    const {
+      ctx: entraCtxB,
+      connectMock: entraConnectB,
+      requestMock: entraRequestB,
+    } = makeMockCtx({
+      sessionCache: new Map<string, unknown>(),
+      sharedMetadataCache: entraB,
+      connectResult: {
+        authenticatedUser: {
+          id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+          providerDisplayName: 'Entra User 2',
+        },
+      },
+      identities: [
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          providerDisplayName: 'Entra Reviewer 2',
+          properties: { Mail: { $value: 'reviewer@contoso.com' } },
+        },
+      ],
+    });
+
+    const entraUserA = await resolveCurrentUserId(entraCtxA);
+    const entraUserB = await resolveCurrentUserId(entraCtxB);
+    const entraReviewerA = await resolveIdentityId(
+      entraCtxA,
+      'reviewer@contoso.com',
+    );
+    const entraReviewerB = await resolveIdentityId(
+      entraCtxB,
+      'reviewer@contoso.com',
+    );
+
+    assert.strictEqual(entraUserA.id, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+    assert.strictEqual(entraUserB.id, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
+    assert.strictEqual(
+      entraReviewerA.id,
+      '33333333-3333-4333-8333-333333333333',
+    );
+    assert.strictEqual(
+      entraReviewerB.id,
+      '44444444-4444-4444-8444-444444444444',
+    );
+    assert.strictEqual(entraConnectA.mock.callCount(), 1);
+    assert.strictEqual(entraConnectB.mock.callCount(), 1);
+    assert.strictEqual(entraRequestA.mock.callCount(), 1);
+    assert.strictEqual(entraRequestB.mock.callCount(), 1);
+  });
+
+  void it('does not repopulate an evicted sharedMetadataCache store from an in-flight lookup', async () => {
+    const cacheStore = new HttpCredentialCacheStore();
+    const sharedMetadataCache = cacheStore.createScopedHandles({
+      personalAccessToken: 'pat-eviction-test',
+    }).sharedMetadataCache;
+
+    let resolveConnect!: (value: unknown) => void;
+    const connectDeferred = new Promise((resolve) => {
+      resolveConnect = resolve;
+    });
+    let connectAttempt = 0;
+    const connectMock = mock.fn(async () => {
+      connectAttempt += 1;
+      if (connectAttempt === 1) {
+        return await connectDeferred;
+      }
+      return {
+        authenticatedUser: {
+          id: '22222222-2222-4222-8222-222222222222',
+          providerDisplayName: 'Alice Fresh',
+        },
+      };
+    });
+
+    const { ctx: ctx1 } = makeMockCtx({
+      sessionCache: new Map<string, unknown>(),
+      sharedMetadataCache,
+      connectImpl: connectMock,
+    });
+
+    const inFlight = resolveCurrentUserId(ctx1);
+    // Clear the shared store while the first lookup is still in flight
+    cacheStore.clear();
+
+    resolveConnect({
+      authenticatedUser: {
+        id: '11111111-1111-4111-8111-111111111111',
+        providerDisplayName: 'Alice Stale',
+      },
+    });
+    const staleResult = await inFlight;
+    assert.strictEqual(staleResult.id, '11111111-1111-4111-8111-111111111111');
+
+    // Subsequent call must not see the stale entry and must re-fetch
+    const { ctx: ctx2 } = makeMockCtx({
+      sessionCache: new Map<string, unknown>(),
+      sharedMetadataCache,
+      connectImpl: connectMock,
+    });
+    const freshResult = await resolveCurrentUserId(ctx2);
+    assert.strictEqual(freshResult.id, '22222222-2222-4222-8222-222222222222');
+    assert.strictEqual(connectMock.mock.callCount(), 2);
   });
 });

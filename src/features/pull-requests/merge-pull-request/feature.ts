@@ -21,6 +21,7 @@ import {
 } from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveCurrentUserId } from '../../../shared/session/identity-resolver.ts';
+import { resolvePullRequestRepository } from '../resolve-pull-request-repository.ts';
 import type { MergePullRequestOptions, PullRequest } from '../types.ts';
 
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
@@ -123,27 +124,17 @@ export async function mergePullRequest(
     const gitApi = await connection.getGitApi();
     const project = options.projectId || undefined;
 
-    const pr = options.repositoryId
-      ? await gitApi.getPullRequest(
-          options.repositoryId,
-          options.pullRequestId,
-          project,
-        )
-      : await gitApi.getPullRequestById(options.pullRequestId, project);
-
-    if (!pr) {
-      throw new AzureDevOpsResourceNotFoundError(
-        `Pull request ${options.pullRequestId} not found`,
-      );
-    }
-
-    const resolvedRepositoryId = options.repositoryId || pr.repository?.id;
-    const resolvedProject = project || pr.repository?.project?.id;
-    if (!resolvedRepositoryId) {
-      throw new AzureDevOpsValidationError(
-        `Unable to determine repositoryId for pull request ${options.pullRequestId}`,
-      );
-    }
+    const {
+      repositoryId: resolvedRepositoryId,
+      projectId: resolvedProject,
+      pullRequest: pr,
+    } = await resolvePullRequestRepository(gitApi, {
+      pullRequestId: options.pullRequestId,
+      repositoryId: options.repositoryId,
+      projectId: project,
+      alwaysFetch: true,
+      throwIfNotFound: true,
+    });
 
     if (pr.status !== PullRequestStatus.Active) {
       const currentStatus =
