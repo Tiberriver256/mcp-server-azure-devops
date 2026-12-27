@@ -475,4 +475,127 @@ void describe('updateWorkItem unit', () => {
       },
     ]);
   });
+
+  void test('should skip getWorkItem when prefetched populated tags are provided', async () => {
+    const mockGetWorkItem = mock.fn<AsyncMockFn>(() =>
+      Promise.resolve({ id: 123, fields: { 'System.Tags': 'unexpected' } }),
+    );
+    const mockUpdateWorkItem = mock.fn<AsyncMockFn>(() =>
+      Promise.resolve({ id: 123 }),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          getWorkItem: mockGetWorkItem,
+          updateWorkItem: mockUpdateWorkItem,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await updateWorkItem(
+      mockConnection,
+      123,
+      {
+        tagsToAdd: ['Gamma', 'ALPHA'],
+        tagsToRemove: ['beta'],
+      },
+      { hasCurrentTags: true, currentTags: 'alpha; beta' },
+    );
+
+    assert.strictEqual(mockGetWorkItem.mock.callCount(), 0);
+    assertUpdateWorkItemCall(mockUpdateWorkItem, [
+      {
+        op: 'replace',
+        path: '/fields/System.Tags',
+        value: 'alpha; Gamma',
+      },
+    ]);
+  });
+
+  void test('should skip getWorkItem and use add op when prefetched tags are empty or undefined', async () => {
+    const mockGetWorkItem = mock.fn<AsyncMockFn>(() =>
+      Promise.resolve({ id: 123, fields: { 'System.Tags': 'unexpected' } }),
+    );
+    const mockUpdateWorkItem = mock.fn<AsyncMockFn>(() =>
+      Promise.resolve({ id: 123 }),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          getWorkItem: mockGetWorkItem,
+          updateWorkItem: mockUpdateWorkItem,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await updateWorkItem(
+      mockConnection,
+      123,
+      { tagsToAdd: ['first'] },
+      { hasCurrentTags: true, currentTags: undefined },
+    );
+
+    assert.strictEqual(mockGetWorkItem.mock.callCount(), 0);
+    assertUpdateWorkItemCall(mockUpdateWorkItem, [
+      {
+        op: 'add',
+        path: '/fields/System.Tags',
+        value: 'first',
+      },
+    ]);
+
+    mockUpdateWorkItem.mock.resetCalls();
+
+    await updateWorkItem(
+      mockConnection,
+      123,
+      { tags: ['only'] },
+      { hasCurrentTags: true, currentTags: '' },
+    );
+
+    assert.strictEqual(mockGetWorkItem.mock.callCount(), 0);
+    assertUpdateWorkItemCall(mockUpdateWorkItem, [
+      {
+        op: 'add',
+        path: '/fields/System.Tags',
+        value: 'only',
+      },
+    ]);
+  });
+
+  void test('should fall back to getWorkItem when prefetched.hasCurrentTags is false', async () => {
+    const mockGetWorkItem = mock.fn<AsyncMockFn>(() =>
+      Promise.resolve({
+        id: 123,
+        fields: { 'System.Tags': 'live-tag' },
+      }),
+    );
+    const mockUpdateWorkItem = mock.fn<AsyncMockFn>(() =>
+      Promise.resolve({ id: 123 }),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          getWorkItem: mockGetWorkItem,
+          updateWorkItem: mockUpdateWorkItem,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await updateWorkItem(
+      mockConnection,
+      123,
+      { tagsToAdd: ['added'] },
+      { hasCurrentTags: false },
+    );
+
+    assert.strictEqual(mockGetWorkItem.mock.callCount(), 1);
+    assertUpdateWorkItemCall(mockUpdateWorkItem, [
+      {
+        op: 'replace',
+        path: '/fields/System.Tags',
+        value: 'live-tag; added',
+      },
+    ]);
+  });
 });

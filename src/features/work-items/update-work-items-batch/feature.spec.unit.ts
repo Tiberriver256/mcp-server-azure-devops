@@ -10,6 +10,14 @@ import { updateWorkItemsBatch } from './feature.ts';
 interface Options {
   failIds?: readonly number[];
   currentTags?: string;
+  tagsById?: ReadonlyMap<number, string | undefined>;
+  missingIds?: readonly number[];
+  includeGetWorkItemsBatch?: boolean;
+  onGetWorkItemsBatch?: (request: {
+    ids?: number[];
+    fields?: string[];
+    errorPolicy?: number;
+  }) => unknown;
   onUpdate?: (id: number) => Promise<void>;
 }
 
@@ -28,17 +36,55 @@ function setup(options: Options = {}) {
       relations: [{ rel: 'x', url: 'y' }],
     };
   });
-  const getWorkItem = mock.fn((..._args: unknown[]) =>
-    Promise.resolve({ id: 1, fields: { 'System.Tags': options.currentTags } }),
+  const getWorkItem = mock.fn((...args: unknown[]) => {
+    const id = args[0] as number;
+    if (options.missingIds?.includes(id)) {
+      return Promise.resolve(undefined);
+    }
+    const tags = options.tagsById?.has(id)
+      ? options.tagsById.get(id)
+      : options.currentTags;
+    return Promise.resolve({ id, fields: { 'System.Tags': tags } });
+  });
+  const getWorkItemsBatch = mock.fn(
+    async (request: {
+      ids?: number[];
+      fields?: string[];
+      errorPolicy?: number;
+    }) => {
+      const override = await options.onGetWorkItemsBatch?.(request);
+      if (override !== undefined) {
+        return override;
+      }
+      return (request.ids ?? [])
+        .filter((id) => !options.missingIds?.includes(id))
+        .map((id) => {
+          const tags = options.tagsById?.has(id)
+            ? options.tagsById.get(id)
+            : options.currentTags;
+          return {
+            id,
+            fields: tags === undefined ? {} : { 'System.Tags': tags },
+          };
+        });
+    },
   );
-  const getWorkItemTrackingApi = mock.fn(() =>
-    Promise.resolve({ updateWorkItem, getWorkItem }),
-  );
+  const witApi =
+    options.includeGetWorkItemsBatch === false
+      ? { updateWorkItem, getWorkItem }
+      : { updateWorkItem, getWorkItem, getWorkItemsBatch };
+  const getWorkItemTrackingApi = mock.fn(() => Promise.resolve(witApi));
   const connection = {
     serverUrl: 'https://dev.azure.com/org',
     getWorkItemTrackingApi,
   } as unknown as WebApi;
-  return { connection, updateWorkItem, getWorkItem, getWorkItemTrackingApi };
+  return {
+    connection,
+    updateWorkItem,
+    getWorkItem,
+    getWorkItemsBatch,
+    getWorkItemTrackingApi,
+  };
 }
 
 void describe('updateWorkItemsBatch unit', () => {
@@ -300,5 +346,236 @@ void describe('updateWorkItemsBatch unit', () => {
     );
     await assert.rejects(() => tool.execute(ctx, { items: [] }));
     assert.strictEqual(m.updateWorkItem.mock.callCount(), 0);
+  });
+
+  void test('pre-fetches System.Tags in one getWorkItemsBatch call for multi-item tag batches', async () => {
+    const m = setup({
+      tagsById: new Map<number, string | undefined>([
+        [1, 'alpha; beta'],
+        [2, undefined],
+        [4, 'existing'],
+      ]),
+    });
+
+    const result = await updateWorkItemsBatch(m.connection, {
+      items: [
+        { workItemId: 1, tagsToAdd: ['Gamma'], tagsToRemove: ['beta'] },
+        { workItemId: 2, tagsToAdd: ['fresh'] },
+        { workItemId: 3, title: 'No tags touched' },
+        { workItemId: 4, tags: ['replaced'] },
+      ],
+    });
+
+    assert.strictEqual(result.succeededCount, 4);
+    assert.strictEqual(result.failedCount, 0);
+    assert.strictEqual(m.getWorkItemsBatch.mock.callCount(), 1);
+    assert.deepStrictEqual(m.getWorkItemsBatch.mock.calls[0]?.arguments, [
+      {
+        ids: [1, 2, 4],
+        fields: ['System.Tags'],
+        errorPolicy: 2,
+      },
+    ]);
+    assert.strictEqual(m.getWorkItem.mock.callCount(), 0);
+    assert.strictEqual(m.updateWorkItem.mock.callCount(), 4);
+
+    const patchesById = new Map(
+      m.updateWorkItem.mock.calls.map((call) => [
+        call.arguments[2] as number,
+        call.arguments[1],
+      ]),
+    );
+    assert.deepStrictEqual(patchesById.get(1), [
+      { op: 'replace', path: '/fields/System.Tags', value: 'alpha; Gamma' },
+    ]);
+    assert.deepStrictEqual(patchesById.get(2), [
+      { op: 'add', path: '/fields/System.Tags', value: 'fresh' },
+    ]);
+    assert.deepStrictEqual(patchesById.get(3), [
+      { op: 'add', path: '/fields/System.Title', value: 'No tags touched' },
+    ]);
+    assert.deepStrictEqual(patchesById.get(4), [
+      { op: 'replace', path: '/fields/System.Tags', value: 'replaced' },
+    ]);
+  });
+
+  void test('reduces a 50-item tag batch from 100 upstream calls to 51 (1 batch read + 50 updates)', async () => {
+    const tagsById = new Map<number, string | undefined>();
+    const items = Array.from({ length: 50 }, (_, index) => {
+      const workItemId = index + 1;
+      tagsById.set(workItemId, workItemId % 2 === 0 ? 'even' : undefined);
+      return { workItemId, tagsToAdd: [`t${workItemId}`] };
+    });
+    const m = setup({ tagsById });
+
+    const result = await updateWorkItemsBatch(m.connection, { items });
+
+    assert.strictEqual(result.total, 50);
+    assert.strictEqual(result.succeededCount, 50);
+    assert.strictEqual(result.failedCount, 0);
+    assert.strictEqual(m.getWorkItemsBatch.mock.callCount(), 1);
+    assert.strictEqual(m.getWorkItem.mock.callCount(), 0);
+    assert.strictEqual(m.updateWorkItem.mock.callCount(), 50);
+    assert.strictEqual(
+      m.getWorkItemsBatch.mock.callCount() +
+        m.getWorkItem.mock.callCount() +
+        m.updateWorkItem.mock.callCount(),
+      51,
+    );
+  });
+
+  void test('skips getWorkItemsBatch for single-item tag batches and non-tag batches', async () => {
+    const singleTag = setup({ currentTags: 'a' });
+    await updateWorkItemsBatch(singleTag.connection, {
+      items: [
+        { workItemId: 1, tagsToAdd: ['b'] },
+        { workItemId: 2, title: 'No tags' },
+      ],
+    });
+    assert.strictEqual(singleTag.getWorkItemsBatch.mock.callCount(), 0);
+    assert.strictEqual(singleTag.getWorkItem.mock.callCount(), 1);
+
+    const noTags = setup();
+    await updateWorkItemsBatch(noTags.connection, {
+      items: [
+        { workItemId: 1, title: 'One' },
+        { workItemId: 2, title: 'Two' },
+      ],
+    });
+    assert.strictEqual(noTags.getWorkItemsBatch.mock.callCount(), 0);
+    assert.strictEqual(noTags.getWorkItem.mock.callCount(), 0);
+  });
+
+  void test('falls back to per-item getWorkItem when getWorkItemsBatch omits a missing ID', async () => {
+    const m = setup({
+      tagsById: new Map<number, string | undefined>([
+        [1, 'keep'],
+        [3, 'also-keep'],
+      ]),
+      missingIds: [2],
+    });
+
+    const result = await updateWorkItemsBatch(m.connection, {
+      items: [
+        { workItemId: 1, tagsToAdd: ['a'] },
+        { workItemId: 2, tagsToAdd: ['b'] },
+        { workItemId: 3, tagsToAdd: ['c'] },
+      ],
+    });
+
+    assert.strictEqual(m.getWorkItemsBatch.mock.callCount(), 1);
+    assert.strictEqual(m.getWorkItem.mock.callCount(), 1);
+    assert.deepStrictEqual(m.getWorkItem.mock.calls[0]?.arguments, [
+      2,
+      ['System.Tags'],
+    ]);
+    assert.strictEqual(result.succeededCount, 2);
+    assert.strictEqual(result.failedCount, 1);
+    assert.deepStrictEqual(
+      result.results.map((r) => [r.workItemId, r.status]),
+      [
+        [1, 'succeeded'],
+        [2, 'failed'],
+        [3, 'succeeded'],
+      ],
+    );
+    const failed = result.results[1];
+    assert.ok(failed?.status === 'failed');
+    assert.match(failed.error, /Work item '2' not found/);
+  });
+
+  void test('falls back to per-item getWorkItem when getWorkItemsBatch throws a non-abort error', async () => {
+    const m = setup({
+      currentTags: 'base',
+      failIds: [2],
+      onGetWorkItemsBatch: () => {
+        throw new Error('batch endpoint unavailable');
+      },
+    });
+
+    const result = await updateWorkItemsBatch(m.connection, {
+      items: [
+        { workItemId: 1, tagsToAdd: ['one'] },
+        { workItemId: 2, tagsToAdd: ['two'] },
+        { workItemId: 3, tagsToAdd: ['three'] },
+      ],
+    });
+
+    assert.strictEqual(m.getWorkItemsBatch.mock.callCount(), 1);
+    assert.strictEqual(m.getWorkItem.mock.callCount(), 3);
+    assert.strictEqual(result.succeededCount, 2);
+    assert.strictEqual(result.failedCount, 1);
+    assert.deepStrictEqual(
+      result.results.map((r) => [r.workItemId, r.status]),
+      [
+        [1, 'succeeded'],
+        [2, 'failed'],
+        [3, 'succeeded'],
+      ],
+    );
+  });
+
+  void test('falls back to per-item getWorkItem when witApi.getWorkItemsBatch is absent', async () => {
+    const m = setup({
+      currentTags: 'legacy',
+      includeGetWorkItemsBatch: false,
+    });
+
+    const result = await updateWorkItemsBatch(m.connection, {
+      items: [
+        { workItemId: 1, tagsToAdd: ['one'] },
+        { workItemId: 2, tagsToAdd: ['two'] },
+      ],
+    });
+
+    assert.strictEqual(result.succeededCount, 2);
+    assert.strictEqual(m.getWorkItem.mock.callCount(), 2);
+    assert.strictEqual(m.updateWorkItem.mock.callCount(), 2);
+  });
+
+  void test('aborts before pre-fetch and rethrows when aborted during getWorkItemsBatch', async () => {
+    const preAborted = setup();
+    const preController = new AbortController();
+    preController.abort();
+
+    await assert.rejects(() =>
+      updateWorkItemsBatch(
+        preAborted.connection,
+        {
+          items: [
+            { workItemId: 1, tagsToAdd: ['a'] },
+            { workItemId: 2, tagsToAdd: ['b'] },
+          ],
+        },
+        { signal: preController.signal },
+      ),
+    );
+    assert.strictEqual(preAborted.getWorkItemsBatch.mock.callCount(), 0);
+    assert.strictEqual(preAborted.getWorkItem.mock.callCount(), 0);
+    assert.strictEqual(preAborted.updateWorkItem.mock.callCount(), 0);
+
+    const midController = new AbortController();
+    const midAborted = setup({
+      onGetWorkItemsBatch: () => {
+        midController.abort();
+        return [{ id: 1, fields: { 'System.Tags': 'a' } }];
+      },
+    });
+
+    await assert.rejects(() =>
+      updateWorkItemsBatch(
+        midAborted.connection,
+        {
+          items: [
+            { workItemId: 1, tagsToAdd: ['a'] },
+            { workItemId: 2, tagsToAdd: ['b'] },
+          ],
+        },
+        { signal: midController.signal },
+      ),
+    );
+    assert.strictEqual(midAborted.getWorkItemsBatch.mock.callCount(), 1);
+    assert.strictEqual(midAborted.getWorkItem.mock.callCount(), 0);
+    assert.strictEqual(midAborted.updateWorkItem.mock.callCount(), 0);
   });
 });

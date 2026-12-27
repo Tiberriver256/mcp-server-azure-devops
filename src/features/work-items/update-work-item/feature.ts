@@ -10,12 +10,18 @@ import {
   requiresCurrentTags,
 } from '../work-item-patch-core.ts';
 
+export interface UpdateWorkItemPrefetch {
+  readonly currentTags?: unknown;
+  readonly hasCurrentTags?: boolean;
+}
+
 /**
  * Update a work item
  *
  * @param connection The Azure DevOps WebApi connection
  * @param workItemId The ID of the work item to update
  * @param options Options for updating the work item
+ * @param prefetched Optional pre-fetched work item fields (e.g. from batch updates)
  * @returns The updated work item
  * @throws {AzureDevOpsResourceNotFoundError} If the work item is not found
  */
@@ -23,21 +29,26 @@ export async function updateWorkItem(
   connection: WebApi,
   workItemId: number,
   options: UpdateWorkItemOptions,
+  prefetched?: UpdateWorkItemPrefetch,
 ): Promise<WorkItem> {
   try {
     const witApi = await connection.getWorkItemTrackingApi();
 
     let currentTags: unknown;
     if (requiresCurrentTags(options)) {
-      const currentWorkItem = await witApi.getWorkItem(workItemId, [
-        'System.Tags',
-      ]);
-      if (!currentWorkItem) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Work item '${workItemId}' not found`,
-        );
+      if (prefetched?.hasCurrentTags) {
+        currentTags = prefetched.currentTags;
+      } else {
+        const currentWorkItem = await witApi.getWorkItem(workItemId, [
+          'System.Tags',
+        ]);
+        if (!currentWorkItem) {
+          throw new AzureDevOpsResourceNotFoundError(
+            `Work item '${workItemId}' not found`,
+          );
+        }
+        currentTags = currentWorkItem.fields?.['System.Tags'];
       }
-      currentTags = currentWorkItem.fields?.['System.Tags'];
     }
 
     const document = buildUpdatePatchDocument(options, currentTags);
