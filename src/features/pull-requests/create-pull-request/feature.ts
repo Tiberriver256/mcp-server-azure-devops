@@ -1,35 +1,10 @@
 import type { WebApi } from 'azure-devops-node-api';
 import { normalizeGitFullRef } from '../../../shared/domain/ado-identifiers.ts';
+import { normalizeUniqueStrings } from '../../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
 import type { CreatePullRequestOptions, PullRequest } from '../types.ts';
-
-function normalizeTags(tags?: string[]): string[] {
-  if (!tags) {
-    return [];
-  }
-
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-
-  for (const rawTag of tags) {
-    const trimmed = rawTag.trim();
-    if (!trimmed) {
-      continue;
-    }
-
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) {
-      continue;
-    }
-
-    seen.add(key);
-    normalized.push(trimmed);
-  }
-
-  return normalized;
-}
 
 /**
  * Create a pull request
@@ -62,7 +37,7 @@ export async function createPullRequest(
 
     const gitApi = await connection.getGitApi();
 
-    const normalizedTags = normalizeTags(options.tags);
+    const normalizedTags = normalizeUniqueStrings(options.tags);
 
     const resolvedReviewerIds = options.reviewers
       ? await Promise.all(

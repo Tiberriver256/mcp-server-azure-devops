@@ -17,6 +17,7 @@ import {
   resolveCurrentUserId,
   resolveIdentityId,
 } from '../../../shared/session/identity-resolver.ts';
+import { resolvePullRequestRepository } from '../resolve-pull-request-repository.ts';
 import type {
   PullRequestNumericVote,
   PullRequestVoteInput,
@@ -102,28 +103,15 @@ export async function votePullRequest(
     const gitApi = await connection.getGitApi();
     const projectId = ctx.resolveOptionalProjectId(options.projectId);
 
-    let resolvedRepositoryId = options.repositoryId;
-    let resolvedProjectId = projectId;
-
-    if (!resolvedRepositoryId) {
-      const pr = await gitApi.getPullRequestById(
-        options.pullRequestId,
+    const { repositoryId: resolvedRepositoryId, projectId: resolvedProjectId } =
+      await resolvePullRequestRepository(gitApi, {
+        pullRequestId: options.pullRequestId,
+        repositoryId: options.repositoryId,
         projectId,
-      );
-      if (!pr) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Pull request ${options.pullRequestId} not found`,
-        );
-      }
-      assertPullRequestActive(pr, options.pullRequestId);
-      resolvedRepositoryId = pr.repository?.id;
-      resolvedProjectId = projectId ?? pr.repository?.project?.id;
-      if (!resolvedRepositoryId) {
-        throw new AzureDevOpsValidationError(
-          `Unable to determine repositoryId for pull request ${options.pullRequestId}`,
-        );
-      }
-    }
+        throwIfNotFound: true,
+        validatePullRequest: (pr) =>
+          assertPullRequestActive(pr, options.pullRequestId),
+      });
 
     const resolvedIdentity = options.reviewerId
       ? await resolveIdentityId(ctx, options.reviewerId, options.organizationId)

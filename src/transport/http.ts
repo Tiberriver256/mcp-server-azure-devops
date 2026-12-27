@@ -243,6 +243,15 @@ function sendJsonRpcErrorSpec(
   sendJsonRpcError(res, spec.status, spec.code, spec.message, spec.headers);
 }
 
+async function teardownCreatedServer(
+  created: HttpServerFactoryResult,
+): Promise<void> {
+  await Promise.allSettled([
+    Promise.resolve().then(() => created.server.close()),
+    Promise.resolve().then(() => created.cleanup?.()),
+  ]);
+}
+
 /**
  * Starts the zero-Express Streamable HTTP MCP transport over Node's built-in
  * `node:http` server + `@modelcontextprotocol/sdk`'s `StreamableHTTPServerTransport`.
@@ -478,6 +487,58 @@ export async function startStreamableHttpServer(
     sendJson(res, result.status, result.body);
   }
 
+  function rejectIfDraining(res: ServerResponse): boolean {
+    if (!draining) {
+      return false;
+    }
+    sendJsonRpcError(
+      res,
+      503,
+      -32000,
+      'Service Unavailable: server is shutting down',
+    );
+    return true;
+  }
+
+  async function readAndParseMcpBody(
+    req: IncomingMessage,
+    res: ServerResponse,
+    opts: {
+      requireInitialize?: boolean;
+      postBodyGuard?: () => HttpJsonRpcErrorSpec | undefined;
+    } = {},
+  ): Promise<{ ok: true; body: unknown } | { ok: false }> {
+    const bodyResult = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
+    if (!bodyResult.ok) {
+      sendJsonRpcError(res, bodyResult.status, -32000, bodyResult.reason, {
+        Connection: 'close',
+      });
+      return { ok: false };
+    }
+
+    if (opts.postBodyGuard) {
+      const guardError = opts.postBodyGuard();
+      if (guardError) {
+        sendJsonRpcErrorSpec(res, guardError);
+        return { ok: false };
+      }
+    } else if (rejectIfDraining(res)) {
+      return { ok: false };
+    }
+
+    const parsed = parseJsonRpcRequestBody(
+      req.headers['content-type'],
+      bodyResult.text,
+      opts.requireInitialize ? { requireInitialize: true } : undefined,
+    );
+    if (!parsed.ok) {
+      sendJsonRpcErrorSpec(res, parsed.error);
+      return { ok: false };
+    }
+
+    return { ok: true, body: parsed.body };
+  }
+
   async function handleStatelessMcp(
     req: IncomingMessage,
     res: ServerResponse,
@@ -508,30 +569,8 @@ export async function startStreamableHttpServer(
     activeStatelessRequests += 1;
 
     try {
-      const bodyResult = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
-      if (!bodyResult.ok) {
-        sendJsonRpcError(res, bodyResult.status, -32000, bodyResult.reason, {
-          Connection: 'close',
-        });
-        return;
-      }
-
-      if (draining) {
-        sendJsonRpcError(
-          res,
-          503,
-          -32000,
-          'Service Unavailable: server is shutting down',
-        );
-        return;
-      }
-
-      const parsed = parseJsonRpcRequestBody(
-        req.headers['content-type'],
-        bodyResult.text,
-      );
+      const parsed = await readAndParseMcpBody(req, res);
       if (!parsed.ok) {
-        sendJsonRpcErrorSpec(res, parsed.error);
         return;
       }
 
@@ -551,16 +590,8 @@ export async function startStreamableHttpServer(
       });
 
       if (draining) {
-        await Promise.allSettled([
-          Promise.resolve().then(() => created.server.close()),
-          Promise.resolve().then(() => created.cleanup?.()),
-        ]);
-        sendJsonRpcError(
-          res,
-          503,
-          -32000,
-          'Service Unavailable: server is shutting down',
-        );
+        await teardownCreatedServer(created);
+        rejectIfDraining(res);
         return;
       }
 
@@ -604,12 +635,7 @@ export async function startStreamableHttpServer(
         await created.server.connect(transport);
         if (draining) {
           await cleanupRequest();
-          sendJsonRpcError(
-            res,
-            503,
-            -32000,
-            'Service Unavailable: server is shutting down',
-          );
+          rejectIfDraining(res);
           return;
         }
         await transport.handleRequest(req, res, parsed.body);
@@ -642,13 +668,7 @@ export async function startStreamableHttpServer(
       if (sessions.size + pendingSessions >= config.maxSessions) {
         await reapIdleSessions();
       }
-      if (draining) {
-        sendJsonRpcError(
-          res,
-          503,
-          -32000,
-          'Service Unavailable: server is shutting down',
-        );
+      if (rejectIfDraining(res)) {
         return;
       }
       if (sessions.size + pendingSessions >= config.maxSessions) {
@@ -668,31 +688,10 @@ export async function startStreamableHttpServer(
       let entry: StatefulSessionEntry | undefined;
 
       try {
-        const bodyResult = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
-        if (!bodyResult.ok) {
-          sendJsonRpcError(res, bodyResult.status, -32000, bodyResult.reason, {
-            Connection: 'close',
-          });
-          return;
-        }
-
-        if (draining) {
-          sendJsonRpcError(
-            res,
-            503,
-            -32000,
-            'Service Unavailable: server is shutting down',
-          );
-          return;
-        }
-
-        const parsed = parseJsonRpcRequestBody(
-          req.headers['content-type'],
-          bodyResult.text,
-          { requireInitialize: true },
-        );
+        const parsed = await readAndParseMcpBody(req, res, {
+          requireInitialize: true,
+        });
         if (!parsed.ok) {
-          sendJsonRpcErrorSpec(res, parsed.error);
           return;
         }
 
@@ -704,17 +703,9 @@ export async function startStreamableHttpServer(
         });
 
         if (draining) {
-          await Promise.allSettled([
-            Promise.resolve().then(() => created.server.close()),
-            Promise.resolve().then(() => created.cleanup?.()),
-          ]);
+          await teardownCreatedServer(created);
           eventStore.clear();
-          sendJsonRpcError(
-            res,
-            503,
-            -32000,
-            'Service Unavailable: server is shutting down',
-          );
+          rejectIfDraining(res);
           return;
         }
 
@@ -747,12 +738,7 @@ export async function startStreamableHttpServer(
         await created.server.connect(transport);
         if (draining) {
           await finalizeSession(entry);
-          sendJsonRpcError(
-            res,
-            503,
-            -32000,
-            'Service Unavailable: server is shutting down',
-          );
+          rejectIfDraining(res);
           return;
         }
         trackSessionResponse(entry, res);
@@ -813,30 +799,15 @@ export async function startStreamableHttpServer(
     // cannot reap this session mid-upload.
     trackSessionResponse(entry, res);
 
-    const bodyResult = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
-    if (!bodyResult.ok) {
-      sendJsonRpcError(res, bodyResult.status, -32000, bodyResult.reason, {
-        Connection: 'close',
-      });
-      return;
-    }
-
-    const guardError = evaluatePostBodySessionGuard({
-      draining,
-      entryCleanedUp: entry.cleanedUp,
-      sessionStillExists: sessions.has(incomingSessionId),
+    const parsed = await readAndParseMcpBody(req, res, {
+      postBodyGuard: () =>
+        evaluatePostBodySessionGuard({
+          draining,
+          entryCleanedUp: entry.cleanedUp,
+          sessionStillExists: sessions.has(incomingSessionId),
+        }),
     });
-    if (guardError) {
-      sendJsonRpcErrorSpec(res, guardError);
-      return;
-    }
-
-    const parsed = parseJsonRpcRequestBody(
-      req.headers['content-type'],
-      bodyResult.text,
-    );
     if (!parsed.ok) {
-      sendJsonRpcErrorSpec(res, parsed.error);
       return;
     }
 

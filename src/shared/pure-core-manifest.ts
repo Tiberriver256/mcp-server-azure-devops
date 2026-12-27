@@ -219,6 +219,7 @@ export const PURE_CORE_FORBIDDEN_PROPERTIES: readonly PureCoreForbiddenProperty[
 export const PURE_CORE_FORBIDDEN_LOCAL_MODULES: readonly string[] = [
   'src/shared/http/http-client.ts',
   'src/shared/http/api-version-client.ts',
+  'src/shared/http/vso-rest-client.ts',
   'src/shared/session/azure-devops-session.ts',
   'src/shared/auth/auth-factory.ts',
   'src/shared/logging.ts',
