@@ -38,6 +38,16 @@ const projectIdField = z
     'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)',
   );
 
+const eTagField = z
+  .string()
+  .trim()
+  .min(1)
+  .optional()
+  .nullable()
+  .describe(
+    'Optional ETag or version from a previous get_wiki_page or write response for optimistic concurrency (skips pre-flight metadata lookup)',
+  );
+
 export const GetWikisSchema = z.object({
   organizationId: orgIdField,
   projectId: projectIdField,
@@ -95,6 +105,7 @@ export const UpdateWikiPageSchema = z.object({
     .optional()
     .nullable()
     .describe('Optional comment for the update'),
+  eTag: eTagField,
 });
 
 export const ListWikiPagesSchema = z.object({
@@ -141,4 +152,5 @@ export const CreateWikiPageSchema = z.object({
     .string()
     .optional()
     .describe('Optional comment for the creation or update'),
+  eTag: eTagField,
 });

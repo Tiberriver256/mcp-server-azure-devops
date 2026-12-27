@@ -157,6 +157,28 @@ export function buildGetWikiPageRequest(params: {
   };
 }
 
+export function buildGetWikiPageMetadataRequest(params: {
+  readonly baseUrl: string;
+  readonly project: string;
+  readonly wikiId: string;
+  readonly pagePath: string;
+  readonly apiVersion: string;
+}) {
+  const normalizedPath = normalizeWikiPagePath(params.pagePath);
+  return {
+    method: 'GET' as const,
+    url: `${params.baseUrl}/${encodeURIComponent(params.project)}/_apis/wiki/wikis/${encodeURIComponent(params.wikiId)}/pages`,
+    query: {
+      'api-version': params.apiVersion,
+      path: normalizedPath,
+      includeContent: false,
+    },
+    headers: {
+      Accept: 'application/json',
+    },
+  };
+}
+
 export function buildUpdateWikiPageRequest(params: {
   readonly baseUrl: string;
   readonly project: string;
@@ -171,16 +193,17 @@ export function buildUpdateWikiPageRequest(params: {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  const effectiveETag = params.options?.eTag ?? params.currentETag;
-  if (effectiveETag) {
-    const trimmedETag = effectiveETag.trim();
-    if (trimmedETag.length > 0) {
-      headers['If-Match'] =
-        trimmedETag.startsWith('W/"') ||
-        (trimmedETag.startsWith('"') && trimmedETag.endsWith('"'))
-          ? trimmedETag
-          : `"${trimmedETag}"`;
-    }
+  const rawOptionETag = params.options?.eTag?.trim();
+  const effectiveETag =
+    rawOptionETag && rawOptionETag.length > 0
+      ? rawOptionETag
+      : params.currentETag?.trim();
+  if (effectiveETag && effectiveETag.length > 0) {
+    headers['If-Match'] =
+      effectiveETag.startsWith('W/"') ||
+      (effectiveETag.startsWith('"') && effectiveETag.endsWith('"'))
+        ? effectiveETag
+        : `"${effectiveETag}"`;
   }
   return {
     method: 'PUT' as const,
@@ -337,6 +360,43 @@ export class WikiClient {
     };
   }
 
+  private async getPageETag(
+    projectId: string,
+    wikiId: string,
+    pagePath: string,
+  ): Promise<{ eTag?: string; rawETag?: string }> {
+    const project = this.session.resolveProjectId(projectId);
+    const normalizedPath = normalizeWikiPagePath(pagePath);
+    const apiVersion = await negotiateWikiApiVersion(
+      this.session,
+      this.baseUrl,
+      {
+        area: WIKI_AREA,
+        locationId: WIKI_PAGES_LOCATION_ID,
+        resourceName: 'pages',
+      },
+    );
+    const req = buildGetWikiPageMetadataRequest({
+      baseUrl: this.baseUrl,
+      project,
+      wikiId,
+      pagePath: normalizedPath,
+      apiVersion,
+    });
+
+    const response = await this.session.requestAzureDevOps<
+      Record<string, unknown>
+    >({
+      ...req,
+      context: `getting wiki page metadata for '${normalizedPath}' in wiki '${wikiId}'`,
+    });
+
+    return {
+      eTag: extractETag(response.headers),
+      rawETag: extractRawETag(response.headers),
+    };
+  }
+
   async updatePage(
     content: WikiPageContent,
     projectId: string,
@@ -347,16 +407,28 @@ export class WikiClient {
     const project = this.session.resolveProjectId(projectId);
     const normalizedPath = normalizeWikiPagePath(pagePath);
 
-    // Fetch current ETag when page already exists unless caller supplied an expected ETag; 404 means new page
-    let currentETag: string | undefined = options?.eTag;
+    const trimmedCallerETag = options?.eTag?.trim();
+    const callerETag =
+      trimmedCallerETag && trimmedCallerETag.length > 0
+        ? trimmedCallerETag
+        : undefined;
+    const normalizedOptions = options
+      ? {
+          ...options,
+          eTag: callerETag,
+        }
+      : undefined;
+
+    // Fetch current ETag via metadata-only request when page already exists unless caller supplied an expected ETag; 404 means new page
+    let currentETag: string | undefined = callerETag;
     if (currentETag === undefined) {
       try {
-        const currentPage = await this.getPageWithRawETag(
+        const currentMetadata = await this.getPageETag(
           project,
           wikiId,
           normalizedPath,
         );
-        currentETag = currentPage.rawETag ?? currentPage.eTag;
+        currentETag = currentMetadata.rawETag ?? currentMetadata.eTag;
       } catch (error) {
         if (!(error instanceof AzureDevOpsResourceNotFoundError)) {
           throw error;
@@ -383,7 +455,7 @@ export class WikiClient {
       apiVersion,
       content,
       currentETag,
-      options,
+      options: normalizedOptions,
     });
     const response = await this.session.requestAzureDevOps<
       Record<string, unknown>
