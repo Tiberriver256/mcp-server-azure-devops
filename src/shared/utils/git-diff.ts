@@ -4,8 +4,8 @@ import { createTwoFilesPatch } from 'diff';
 import { mapWithConcurrency } from './concurrency.ts';
 import {
   isLikelyBinaryBuffer,
+  readHttpStreamToBuffer,
   StreamSizeLimitError,
-  streamToBuffer,
 } from './stream.ts';
 
 export const MAX_DIFF_BLOB_BYTES = 2 * 1024 * 1024; // 2 MiB cap per blob
@@ -40,7 +40,7 @@ async function readDiffBlob(
   }
 
   try {
-    const buf = await streamToBuffer(stream, maxBytes);
+    const buf = await readHttpStreamToBuffer(stream, maxBytes);
     if (isLikelyBinaryBuffer(buf)) {
       return { text: '', skippedReason: 'binary file' };
     }

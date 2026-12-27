@@ -122,20 +122,26 @@ function isToJsonMethod(fn: unknown): fn is ToJsonMethod {
 
 function unboxPrimitiveWrapper(
   value: object,
-): string | number | boolean | undefined {
-  const tag = Object.prototype.toString.call(value);
+): string | number | boolean | bigint | undefined {
   try {
-    if (tag === '[object String]') {
-      return String.prototype.valueOf.call(value);
-    }
-    if (tag === '[object Number]') {
-      return Number.prototype.valueOf.call(value);
-    }
-    if (tag === '[object Boolean]') {
-      return Boolean.prototype.valueOf.call(value);
-    }
+    return String.prototype.valueOf.call(value);
   } catch {
-    return undefined;
+    // Not a String wrapper.
+  }
+  try {
+    return Number.prototype.valueOf.call(value);
+  } catch {
+    // Not a Number wrapper.
+  }
+  try {
+    return Boolean.prototype.valueOf.call(value);
+  } catch {
+    // Not a Boolean wrapper.
+  }
+  try {
+    return BigInt.prototype.valueOf.call(value);
+  } catch {
+    // Not a BigInt wrapper.
   }
   return undefined;
 }

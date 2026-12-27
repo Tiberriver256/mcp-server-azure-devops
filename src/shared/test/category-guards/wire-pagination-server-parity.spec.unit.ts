@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, it, mock } from 'node:test';
@@ -51,6 +58,7 @@ import {
 import { buildUpdateWikiPageRequest } from '../../../features/wikis/wiki-client.ts';
 import { normalizeBacklogWorkItems } from '../../../features/work/backlog-core.ts';
 import { GetBacklogWorkItemsOutputSchema } from '../../../features/work/output-schemas.ts';
+import { getWorkItemAttachment } from '../../../features/work-items/get-work-item-attachment/feature.ts';
 import { listMyWorkItems } from '../../../features/work-items/list-my-work-items/feature.ts';
 import { buildRecentActivityResponse } from '../../../features/work-items/list-my-work-items/my-work-items-query.ts';
 import { listWorkItems } from '../../../features/work-items/list-work-items/feature.ts';
@@ -83,6 +91,7 @@ import {
   getVersionedVsoCollection,
 } from '../../http/vso-rest-client.ts';
 import type { ToolContext } from '../../session/azure-devops-session.ts';
+import { buildGitChangesDiffs } from '../../utils/git-diff.ts';
 import { toJsonSchema } from '../../utils/to-json-schema.ts';
 
 const REPO_ROOT = process.cwd();
@@ -1703,6 +1712,232 @@ void describe('Category 4 Guard 3: Content-Type, directory vs file, and error-st
         `Mapped HTTP ${c.status} error must preserve upstream message "${c.body.message}"`,
       );
     }
+  });
+
+  void it('buildGitChangesDiffs rejects non-2xx getBlobContent IncomingMessage streams instead of diffing error JSON', async () => {
+    for (const statusCode of [401, 403, 404, 500] as const) {
+      const gitApi = {
+        getBlobContent: mock.fn(() =>
+          Promise.resolve(
+            createHttpReadable(
+              `{"message":"Blob upstream HTTP ${statusCode}"}`,
+              statusCode,
+            ),
+          ),
+        ),
+      };
+
+      await assert.rejects(
+        () =>
+          buildGitChangesDiffs(gitApi, 'repo-1', 'Proj', [
+            {
+              item: {
+                path: '/src/app.ts',
+                originalObjectId: 'old-sha',
+                objectId: 'new-sha',
+              },
+              originalPath: '/src/app.ts',
+            },
+          ]),
+        (err: unknown) => {
+          assert.ok(err instanceof Error);
+          assert.match(
+            err.message,
+            new RegExp(`Blob upstream HTTP ${statusCode}`),
+          );
+          assert.strictEqual(
+            (err as { statusCode?: unknown }).statusCode,
+            statusCode,
+          );
+          return true;
+        },
+      );
+    }
+  });
+
+  void it('getWorkItemAttachment rejects non-2xx getAttachmentContent streams (401/403/404/500) with matching AzureDevOps*Error and writes nothing to disk', async () => {
+    const tempRoot = mkdtempSync(path.join(tmpdir(), 'ado-cat4-attach-'));
+    try {
+      const cases = [
+        [401, '{"message":"PAT expired"}', AzureDevOpsAuthenticationError],
+        [403, '{"message":"Access denied"}', AzureDevOpsPermissionError],
+        [
+          404,
+          '{"message":"Attachment missing"}',
+          AzureDevOpsResourceNotFoundError,
+        ],
+        [500, '{"message":"Internal server error"}', AzureDevOpsError],
+      ] as const;
+
+      for (const [statusCode, body, ExpectedError] of cases) {
+        const nestedDir = path.join(tempRoot, `status-${statusCode}`);
+        const outPath = path.join(nestedDir, 'payload.bin');
+        const conn = {
+          getWorkItemTrackingApi: mock.fn(() =>
+            Promise.resolve({
+              getAttachmentContent: mock.fn(() =>
+                Promise.resolve(createHttpReadable(body, statusCode)),
+              ),
+            }),
+          ),
+        } as unknown as WebApi;
+
+        await assert.rejects(
+          () =>
+            getWorkItemAttachment(conn, {
+              attachmentId: `att-${statusCode}`,
+              outputPath: outPath,
+            }),
+          (err: unknown) => {
+            assert.ok(
+              err instanceof ExpectedError,
+              `HTTP ${statusCode} attachment stream must reject with ${ExpectedError.name}`,
+            );
+            if (statusCode !== 404) {
+              assert.strictEqual(
+                err instanceof AzureDevOpsResourceNotFoundError,
+                false,
+              );
+            }
+            return true;
+          },
+        );
+        assert.strictEqual(
+          existsSync(outPath),
+          false,
+          `HTTP ${statusCode} must not write ${outPath} to disk`,
+        );
+        assert.strictEqual(
+          existsSync(nestedDir),
+          false,
+          `HTTP ${statusCode} must not create output directory ${nestedDir}`,
+        );
+      }
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  void it('audits all src/ callers of azure-devops-node-api raw-stream methods via oxc-parser to ensure HTTP status checking', () => {
+    const SDK_RAW_STREAM_METHODS = new Set<string>([
+      'getArtifactContentZip',
+      'getAttachmentContent',
+      'getAttachmentZip',
+      'getBlobContent',
+      'getBlobZip',
+      'getBlobsZip',
+      'getBuildLog',
+      'getBuildLogZip',
+      'getBuildLogsZip',
+      'getBuildReportHtmlContent',
+      'getFileContents',
+      'getHfsItemContent',
+      'getHfsItemText',
+      'getHfsItemZip',
+      'getItemContent',
+      'getItemText',
+      'getItemZip',
+      'getItemsBatchZip',
+      'getPageByIdText',
+      'getPageByIdZip',
+      'getPageText',
+      'getPageZip',
+      'getReleaseTaskAttachmentContent',
+      'getTaskAttachmentContent',
+      'getTaskLog',
+      'getTaskLog2',
+      'getTestIterationAttachmentContent',
+      'getTestIterationAttachmentZip',
+      'getTestResultAttachmentContent',
+      'getTestResultAttachmentZip',
+      'getTestRunAttachmentContent',
+      'getTestRunAttachmentZip',
+      'getTestRunLogStoreAttachmentContent',
+      'getTestRunLogStoreAttachmentZip',
+      'getTestSubResultAttachmentContent',
+      'getTestSubResultAttachmentZip',
+      'getTreeZip',
+    ]);
+
+    const HTTP_STREAM_GUARD_IMPORTS = new Set<string>([
+      'assertHttpStreamOk',
+      'readHttpStreamToString',
+      'readHttpStreamToBuffer',
+    ]);
+
+    const files = collectProductionTsFiles(SRC_ROOT);
+    const unguardedCallers: string[] = [];
+
+    for (const filePath of files) {
+      const rel = path.relative(REPO_ROOT, filePath).replaceAll('\\', '/');
+      const source = readFileSync(filePath, 'utf8');
+      const parsed = parseSync(filePath, source);
+      assert.strictEqual(
+        parsed.errors.length,
+        0,
+        `oxc-parser failed on ${rel}: ${parsed.errors.map((e) => e.message).join('; ')}`,
+      );
+
+      const calledMethods = new Set<string>();
+      let importsHttpStreamGuard = false;
+      let inspectsStatusCode = false;
+
+      walkAst(parsed.program, (node) => {
+        if (
+          node.type === 'ImportDeclaration' &&
+          Array.isArray(node.specifiers)
+        ) {
+          for (const spec of node.specifiers) {
+            if (
+              isAstNode(spec) &&
+              spec.type === 'ImportSpecifier' &&
+              isAstNode(spec.imported) &&
+              typeof spec.imported.name === 'string' &&
+              HTTP_STREAM_GUARD_IMPORTS.has(spec.imported.name)
+            ) {
+              importsHttpStreamGuard = true;
+            }
+          }
+        }
+
+        if (
+          node.type === 'CallExpression' &&
+          isAstNode(node.callee) &&
+          node.callee.type === 'MemberExpression'
+        ) {
+          const methodName = getPropertyKeyName(node.callee.property);
+          if (
+            methodName !== undefined &&
+            SDK_RAW_STREAM_METHODS.has(methodName)
+          ) {
+            calledMethods.add(methodName);
+          }
+        }
+
+        if (
+          node.type === 'MemberExpression' &&
+          getPropertyKeyName(node.property) === 'statusCode'
+        ) {
+          inspectsStatusCode = true;
+        }
+      });
+
+      if (
+        calledMethods.size > 0 &&
+        !importsHttpStreamGuard &&
+        !inspectsStatusCode
+      ) {
+        unguardedCallers.push(
+          `${rel} calls ${[...calledMethods].sort().join(', ')} without assertHttpStreamOk/readHttpStreamToString/readHttpStreamToBuffer or statusCode inspection`,
+        );
+      }
+    }
+
+    assert.deepStrictEqual(
+      unguardedCallers,
+      [],
+      `Found unguarded SDK raw-stream callers:\n${unguardedCallers.join('\n')}`,
+    );
   });
 });
 

@@ -45,6 +45,25 @@ export type { ParsedSingleFilePatch };
 
 export const HEAD_FETCH_CONCURRENCY = 6;
 
+function isDestroyableStream(value: unknown): value is { destroy: () => void } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'destroy' in value &&
+    typeof value.destroy === 'function'
+  );
+}
+
+function discardReadableStream(stream: NodeJS.ReadableStream): void {
+  if (isDestroyableStream(stream)) {
+    stream.destroy();
+    return;
+  }
+  if (typeof stream.resume === 'function') {
+    stream.resume();
+  }
+}
+
 function isMissingHeadItemError(err: unknown): boolean {
   if (err instanceof AzureDevOpsResourceNotFoundError) {
     return true;
@@ -112,7 +131,12 @@ export async function createCommit(
           { version: branchName, versionType: GitVersionType.Branch },
           true,
         );
-        throwIfAborted(execution?.signal);
+        if (execution?.signal?.aborted) {
+          if (stream) {
+            discardReadableStream(stream);
+          }
+          throwIfAborted(execution.signal);
+        }
         return {
           content: stream ? await readHttpStreamToString(stream) : '',
           exists: true,

@@ -15,6 +15,7 @@ import {
   CommentThreadStatus,
   CommentType,
   GitPullRequestMergeStrategy,
+  GitPullRequestQueryType,
   GitStatusState,
   GitVersionType,
   PullRequestAsyncStatus,
@@ -35,7 +36,10 @@ import {
 } from 'azure-devops-node-api/interfaces/WorkInterfaces.js';
 import {
   FieldType,
+  QueryExpand,
   QueryType,
+  WorkItemErrorPolicy,
+  WorkItemExpand,
   WorkItemRecentActivityType,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import { BUILD_QUERY_ORDER_QUEUE_TIME_DESCENDING } from '../../../features/pipelines/run-reference.ts';
@@ -290,11 +294,15 @@ function assertNumberToLabelMirrorMatchesSdk(
   }
 }
 
-function hasTopLevelNumericConstMap(filePath: string, source: string): boolean {
+function extractTopLevelNumericConstMapNames(
+  filePath: string,
+  source: string,
+): string[] {
   const parsed = parseSync(filePath, source, { lang: 'ts' });
   if (parsed.errors.length > 0 || !isAstNode(parsed.program)) {
-    return false;
+    return [];
   }
+  const names: string[] = [];
   const body = Array.isArray(parsed.program.body) ? parsed.program.body : [];
   for (const stmt of body) {
     if (!isAstNode(stmt)) {
@@ -312,7 +320,13 @@ function hasTopLevelNumericConstMap(filePath: string, source: string): boolean {
       continue;
     }
     for (const declarator of decl.declarations) {
-      if (!isAstNode(declarator) || declarator.type !== 'VariableDeclarator') {
+      if (
+        !isAstNode(declarator) ||
+        declarator.type !== 'VariableDeclarator' ||
+        !isAstNode(declarator.id) ||
+        declarator.id.type !== 'Identifier' ||
+        typeof declarator.id.name !== 'string'
+      ) {
         continue;
       }
       const init = unwrapTsExpression(declarator.init);
@@ -339,11 +353,11 @@ function hasTopLevelNumericConstMap(filePath: string, source: string): boolean {
         return key !== null && /^-?\d+$/.test(key) && typeof value === 'string';
       });
       if (allNumericValues || allNumericKeysToString) {
-        return true;
+        names.push(declarator.id.name);
       }
     }
   }
-  return false;
+  return names;
 }
 
 function walkTsFiles(dir: string, out: string[] = []): string[] {
@@ -535,6 +549,14 @@ void describe('Category 1 — Repo-wide SDK Enum Mirror Parity (differential)', 
       true,
     );
 
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts#BUILD_STATUS_CODE_MAP',
+      extractConstObjectMap(
+        'src/features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts',
+        'BUILD_STATUS_CODE_MAP',
+      ),
+      BuildStatus,
+    );
     assertNumberToLabelMirrorMatchesSdk(
       'src/features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts#BUILD_STATUS_LABEL_BY_CODE',
       extractConstObjectMap(
@@ -572,6 +594,14 @@ void describe('Category 1 — Repo-wide SDK Enum Mirror Parity (differential)', 
       true,
     );
 
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/pull-requests/list-my-pull-requests/my-pull-requests.ts#PR_STATUS_CODE_MAP',
+      extractConstObjectMap(
+        'src/features/pull-requests/list-my-pull-requests/my-pull-requests.ts',
+        'PR_STATUS_CODE_MAP',
+      ),
+      PullRequestStatus,
+    );
     assertNumberToLabelMirrorMatchesSdk(
       'src/features/pull-requests/list-my-pull-requests/my-pull-requests.ts#PR_STATUS_LABEL_BY_CODE',
       extractConstObjectMap(
@@ -600,6 +630,14 @@ void describe('Category 1 — Repo-wide SDK Enum Mirror Parity (differential)', 
       true,
     );
 
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/pull-requests/pr-commits-core.ts#PR_COMMIT_QUERY_TYPE_CODE',
+      extractConstObjectMap(
+        'src/features/pull-requests/pr-commits-core.ts',
+        'PR_COMMIT_QUERY_TYPE_CODE',
+      ),
+      GitPullRequestQueryType,
+    );
     assertNumberToLabelMirrorMatchesSdk(
       'src/features/pull-requests/pr-commits-core.ts#PR_STATUS_LABEL_BY_CODE',
       extractConstObjectMap(
@@ -618,6 +656,31 @@ void describe('Category 1 — Repo-wide SDK Enum Mirror Parity (differential)', 
       true,
     );
 
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/work-items/batch-work-items-core.ts#BATCH_EXPAND_VALUES',
+      extractConstObjectMap(
+        'src/features/work-items/batch-work-items-core.ts',
+        'BATCH_EXPAND_VALUES',
+      ),
+      WorkItemExpand,
+    );
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/work-items/batch-work-items-core.ts#BATCH_ERROR_POLICY_VALUES',
+      extractConstObjectMap(
+        'src/features/work-items/batch-work-items-core.ts',
+        'BATCH_ERROR_POLICY_VALUES',
+      ),
+      WorkItemErrorPolicy,
+    );
+
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/work-items/saved-query-core.ts#SAVED_QUERY_EXPAND_VALUES',
+      extractConstObjectMap(
+        'src/features/work-items/saved-query-core.ts',
+        'SAVED_QUERY_EXPAND_VALUES',
+      ),
+      QueryExpand,
+    );
     assertNumberToLabelMirrorMatchesSdk(
       'src/features/work-items/saved-query-core.ts#QUERY_TYPE_NAMES',
       extractConstObjectMap(
@@ -693,28 +756,49 @@ void describe('Category 1 — Repo-wide SDK Enum Mirror Parity (differential)', 
     );
   });
 
-  void it('ensures every non-test file in src/ with a local SDK enum mirror (by comment or numeric const map alongside azure-devops-node-api/interfaces/ import) is registered in this parity suite', () => {
-    const coveredFiles = new Set([
-      'src/shared/enums/index.ts',
-      'src/server-core.ts',
-      'src/features/pipelines/run-reference.ts',
-      'src/features/pipelines/get-build-test-results/test-results-aggregator.ts',
-      'src/features/test-plans/helpers.ts',
-      'src/features/projects/get-project-details/feature.ts',
-      'src/features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts',
-      'src/features/pipelines/pipeline-revisions-core.ts',
-      'src/features/pull-requests/get-pull-request-checks/check-mapper.ts',
-      'src/features/pull-requests/list-my-pull-requests/my-pull-requests.ts',
-      'src/features/pull-requests/pr-comment-core.ts',
-      'src/features/pull-requests/pr-commits-core.ts',
-      'src/features/work-items/list-my-work-items/my-work-items-query.ts',
-      'src/features/work-items/saved-query-core.ts',
-      'src/features/work/backlog-core.ts',
-      'src/features/work/iteration-core.ts',
+  void it('ensures every non-test numeric const enum mirror in src/ (by comment or alongside azure-devops-node-api/interfaces/ import) is registered per constant in this parity suite', () => {
+    const coveredMaps = new Set([
+      'src/shared/enums/index.ts#COMMENT_THREAD_STATUS',
+      'src/shared/enums/index.ts#COMMENT_TYPE',
+      'src/shared/enums/index.ts#PULL_REQUEST_STATUS',
+      'src/shared/enums/index.ts#GIT_PULL_REQUEST_MERGE_STRATEGY',
+      'src/shared/enums/index.ts#GIT_VERSION_TYPE',
+      'src/server-core.ts#GIT_VERSION_TYPE',
+      'src/features/pipelines/get-build-test-results/test-results-aggregator.ts#TEST_OUTCOME',
+      'src/features/pipelines/get-build-test-results/test-results-aggregator.ts#RESULT_DETAILS',
+      'src/features/test-plans/helpers.ts#SUITE_EXPAND',
+      'src/features/test-plans/helpers.ts#TEST_SUITE_TYPE',
+      'src/features/projects/get-project-details/feature.ts#FIELD_TYPE_NAMES',
+      'src/features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts#BUILD_STATUS_CODE_MAP',
+      'src/features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts#BUILD_STATUS_LABEL_BY_CODE',
+      'src/features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts#BUILD_RESULT_CODE_MAP',
+      'src/features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts#BUILD_RESULT_LABEL_BY_CODE',
+      'src/features/pipelines/pipeline-revisions-core.ts#AUDIT_ACTION_LABEL_BY_CODE',
+      'src/features/pull-requests/get-pull-request-checks/check-mapper.ts#GIT_STATUS_STATE',
+      'src/features/pull-requests/get-pull-request-checks/check-mapper.ts#POLICY_EVALUATION_STATUS',
+      'src/features/pull-requests/list-my-pull-requests/my-pull-requests.ts#PR_STATUS_CODE_MAP',
+      'src/features/pull-requests/list-my-pull-requests/my-pull-requests.ts#PR_STATUS_LABEL_BY_CODE',
+      'src/features/pull-requests/list-my-pull-requests/my-pull-requests.ts#MERGE_STATUS_LABEL_BY_CODE',
+      'src/features/pull-requests/pr-comment-core.ts#COMMENT_TYPE_LABEL_BY_CODE',
+      'src/features/pull-requests/pr-commits-core.ts#PR_COMMIT_QUERY_TYPE_CODE',
+      'src/features/pull-requests/pr-commits-core.ts#PR_STATUS_LABEL_BY_CODE',
+      'src/features/pull-requests/pr-commits-core.ts#MERGE_STATUS_LABEL_BY_CODE',
+      'src/features/work-items/batch-work-items-core.ts#BATCH_EXPAND_VALUES',
+      'src/features/work-items/batch-work-items-core.ts#BATCH_ERROR_POLICY_VALUES',
+      'src/features/work-items/list-my-work-items/my-work-items-query.ts#ACTIVITY_TYPE_BY_CODE',
+      'src/features/work-items/saved-query-core.ts#SAVED_QUERY_EXPAND_VALUES',
+      'src/features/work-items/saved-query-core.ts#QUERY_TYPE_NAMES',
+      'src/features/work/backlog-core.ts#BACKLOG_TYPE_LABELS',
+      'src/features/work/iteration-core.ts#TIME_FRAME_LABELS',
+    ]);
+
+    const nonSdkNumericMaps = new Set([
+      'src/features/pull-requests/list-my-pull-requests/my-pull-requests.ts#VOTE_LABEL_BY_NUMBER',
     ]);
 
     const mirrorCommentPattern =
-      /Mirrors `[^`]+` from `azure-devops-node-api|Local numeric enum mirrors for `azure-devops-node-api/;
+      /mirror[s]?\s+`[^`]+`\s+from\s+`azure-devops-node-api|Local numeric enum mirrors for `azure-devops-node-api/i;
+    const discoveredMaps = new Set<string>();
     const uncovered: string[] = [];
 
     for (const filePath of walkTsFiles(SRC_ROOT)) {
@@ -724,21 +808,48 @@ void describe('Category 1 — Repo-wide SDK Enum Mirror Parity (differential)', 
       }
       const source = fs.readFileSync(filePath, 'utf8');
       const hasMirrorComment = mirrorCommentPattern.test(source);
-      const hasSdkInterfaceNumericMap =
-        source.includes('azure-devops-node-api/interfaces/') &&
-        hasTopLevelNumericConstMap(filePath, source);
-      if (
-        (hasMirrorComment || hasSdkInterfaceNumericMap) &&
-        !coveredFiles.has(rel)
-      ) {
+      const hasSdkInterfaceImport = source.includes(
+        'azure-devops-node-api/interfaces/',
+      );
+      if (!hasMirrorComment && !hasSdkInterfaceImport) {
+        continue;
+      }
+      const mapNames = extractTopLevelNumericConstMapNames(filePath, source);
+      if (hasMirrorComment && mapNames.length === 0) {
         uncovered.push(rel);
+        continue;
+      }
+      for (const constName of mapNames) {
+        const id = `${rel}#${constName}`;
+        discoveredMaps.add(id);
+        if (!coveredMaps.has(id) && !nonSdkNumericMaps.has(id)) {
+          uncovered.push(id);
+        }
       }
     }
 
     assert.deepStrictEqual(
       uncovered,
       [],
-      `Found new SDK enum mirror files not covered by differential parity checks:\n${uncovered.join('\n')}`,
+      `Found new SDK enum mirror maps not covered by differential parity checks:\n${uncovered.join('\n')}`,
+    );
+
+    const staleCovered = [...coveredMaps].filter(
+      (id) => !discoveredMaps.has(id),
+    );
+    assert.deepStrictEqual(
+      staleCovered,
+      [],
+      `Found stale coveredMaps entries no longer present in src/:\n${staleCovered.join('\n')}`,
+    );
+
+    const staleAllowlist = [...nonSdkNumericMaps].filter(
+      (id) => !discoveredMaps.has(id),
+    );
+    assert.deepStrictEqual(
+      staleAllowlist,
+      [],
+      `Found stale nonSdkNumericMaps entries no longer present in src/:\n${staleAllowlist.join('\n')}`,
     );
   });
 });
@@ -1016,6 +1127,15 @@ void describe('Category 1 — Output Defensive-Isolation & Boundary Safety', () 
       inf: Object(Number.POSITIVE_INFINITY),
       yes: Object(true),
       no: Object(false),
+      taggedStr: Object.assign(Object('hi') as object, {
+        [Symbol.toStringTag]: 'Custom',
+      }),
+      taggedNum: Object.assign(Object(42) as object, {
+        [Symbol.toStringTag]: 'Custom',
+      }),
+      taggedBool: Object.assign(Object(true) as object, {
+        [Symbol.toStringTag]: 'Custom',
+      }),
       arr: [Object('a'), Object(7), Object(false)],
     };
     const serializedBoxed = JSON.stringify(boxedPayload);
@@ -1034,5 +1154,37 @@ void describe('Category 1 — Output Defensive-Isolation & Boundary Safety', () 
       JSON.parse(jsonToolResult(boxedPayload).content[0].text),
       expectedBoxed,
     );
+
+    const boxedBigIntPayloads: Array<Record<string, unknown>> = [
+      { value: Object(1n) },
+      {
+        value: Object.defineProperty(Object(1n), Symbol.toStringTag, {
+          value: 'Custom',
+          configurable: true,
+        }),
+      },
+    ];
+    for (const bigIntPayload of boxedBigIntPayloads) {
+      assert.throws(() => JSON.stringify(bigIntPayload), {
+        name: 'TypeError',
+        message: /BigInt/,
+      });
+      assert.throws(() => jsonToolResult(bigIntPayload), {
+        name: 'TypeError',
+        message: /BigInt/,
+      });
+      assert.throws(() => textToolResult(bigIntPayload, 'raw'), {
+        name: 'TypeError',
+        message: /BigInt/,
+      });
+      assert.throws(
+        () =>
+          formatToolResult(bigIntPayload, { includeStructuredContent: true }),
+        {
+          name: 'TypeError',
+          message: /BigInt/,
+        },
+      );
+    }
   });
 });

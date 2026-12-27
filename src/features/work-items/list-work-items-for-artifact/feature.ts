@@ -95,10 +95,12 @@ export async function listWorkItemsForArtifact(
     const artifactUris = combineArtifactUris(rawUris, builtUris);
 
     const witApi = await connection.getWorkItemTrackingApi();
+    throwIfAborted(execution?.signal);
     const queryResult = await witApi.queryWorkItemsForArtifactUris(
       { artifactUris },
       options.projectId,
     );
+    throwIfAborted(execution?.signal);
     const matches = mapArtifactQueryResult(artifactUris, queryResult);
     const workItemIds = collectUniqueWorkItemIds(matches);
 
@@ -121,7 +123,10 @@ export async function listWorkItemsForArtifact(
             { ids: batch, fields, errorPolicy: BATCH_ERROR_POLICY_VALUES.omit },
             options.projectId,
           ),
-        { batchSize: MAX_WORK_ITEM_BATCH_SIZE },
+        {
+          batchSize: MAX_WORK_ITEM_BATCH_SIZE,
+          signal: execution?.signal,
+        },
       );
       result.items = orderBatchResults(workItemIds, returned).items;
     }

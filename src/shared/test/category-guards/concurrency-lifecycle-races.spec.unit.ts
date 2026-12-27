@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { eventsFeature } from '../../../features/events/feature-module.ts';
 import { fetchRunArtifacts } from '../../../features/pipelines/artifacts.ts';
 import { downloadPipelineArtifact } from '../../../features/pipelines/download-pipeline-artifact/feature.ts';
+import { pipelinesFeature } from '../../../features/pipelines/feature-module.ts';
 import { projectsFeature } from '../../../features/projects/feature-module.ts';
 import { createPullRequest } from '../../../features/pull-requests/create-pull-request/feature.ts';
 import { managePullRequestReviewers } from '../../../features/pull-requests/manage-pull-request-reviewers/feature.ts';
@@ -22,6 +23,11 @@ import {
   planCommitHeadFetches,
   stageCommitChanges,
 } from '../../../features/repositories/create-commit/commit-staging.ts';
+import { createCommit } from '../../../features/repositories/create-commit/feature.ts';
+import { repositoriesFeature } from '../../../features/repositories/feature-module.ts';
+import { clearSearchApiVersionCache } from '../../../features/search/api-version.ts';
+import { searchCode } from '../../../features/search/search-code/feature.ts';
+import { workItemsFeature } from '../../../features/work-items/feature-module.ts';
 import { listWorkItemsForArtifact } from '../../../features/work-items/list-work-items-for-artifact/feature.ts';
 import { updateWorkItemsBatch } from '../../../features/work-items/update-work-items-batch/feature.ts';
 import { createAzureDevOpsServerFromModules } from '../../../server-core.ts';
@@ -1361,6 +1367,408 @@ void describe('Category 3 unit guards: concurrency bounds, abort propagation, an
         releaseFirst?.();
         await started.close();
       }
+    });
+  });
+
+  void describe('Iter-3 Category 3 regressions (Issues 1-3)', () => {
+    void it('Issue 1: list_work_items_for_artifact MCP handler forwards ctx.signal and propagates abort into fetchWorkItemBatches', async () => {
+      const tool = workItemsFeature.tools.find(
+        (t) => t.name === 'list_work_items_for_artifact',
+      );
+      assert.ok(tool, 'list_work_items_for_artifact tool must be registered');
+
+      const abortedController = new AbortController();
+      abortedController.abort(new Error('client cancelled'));
+      const getGitApi = mock.fn(() => Promise.resolve({}));
+      const getWorkItemTrackingApi = mock.fn(() => Promise.resolve({}));
+      const abortedWebApi = {
+        getGitApi,
+        getWorkItemTrackingApi,
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          tool.execute(
+            createToolContext({
+              webApi: abortedWebApi,
+              signal: abortedController.signal,
+            }),
+            {
+              artifactUris: ['vstfs:///Git/Commit/p%2Fr%2Fabc'],
+            },
+          ),
+        /cancelled/i,
+      );
+      assert.strictEqual(getGitApi.mock.callCount(), 0);
+      assert.strictEqual(getWorkItemTrackingApi.mock.callCount(), 0);
+
+      const midFlightController = new AbortController();
+      const ids = Array.from({ length: 205 }, (_, i) => i + 1);
+      let batchCalls = 0;
+      const midFlightWebApi = {
+        getWorkItemTrackingApi: () =>
+          Promise.resolve({
+            queryWorkItemsForArtifactUris: () =>
+              Promise.resolve({
+                artifactUrisQueryResult: {
+                  'vstfs:///Git/Commit/p%2Fr%2Fabc': ids.map((id) => ({ id })),
+                },
+              }),
+            getWorkItemsBatch: async (req: { ids: number[] }) => {
+              batchCalls += 1;
+              if (batchCalls === 1) {
+                midFlightController.abort(new Error('abort after batch 1'));
+              }
+              await Promise.resolve();
+              return req.ids.map((id) => ({ id, fields: {} }));
+            },
+          }),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          tool.execute(
+            createToolContext({
+              webApi: midFlightWebApi,
+              signal: midFlightController.signal,
+            }),
+            {
+              artifactUris: ['vstfs:///Git/Commit/p%2Fr%2Fabc'],
+              includeWorkItemDetails: true,
+            },
+          ),
+        /cancelled/i,
+      );
+      assert.ok(batchCalls >= 1);
+    });
+
+    void it('Issue 1: create_commit MCP handler forwards ctx.signal before any Git API call', async () => {
+      const tool = repositoriesFeature.tools.find(
+        (t) => t.name === 'create_commit',
+      );
+      assert.ok(tool, 'create_commit tool must be registered');
+
+      const controller = new AbortController();
+      controller.abort(new Error('client cancelled create_commit'));
+      const getGitApi = mock.fn(() => Promise.resolve({}));
+      const webApi = { getGitApi } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          tool.execute(
+            createToolContext({ webApi, signal: controller.signal }),
+            {
+              repositoryId: 'repo-1',
+              branchName: 'main',
+              commitMessage: 'test commit',
+              changes: [{ path: 'src/a.ts', search: 'old', replace: 'new' }],
+            },
+          ),
+        /cancelled/i,
+      );
+      assert.strictEqual(getGitApi.mock.callCount(), 0);
+    });
+
+    void it('Issue 2: search_code destroys aborted content streams and checks abort after mapWithConcurrency', async () => {
+      clearSearchApiVersionCache();
+      const fetchMock = mock.method(globalThis, 'fetch', () =>
+        Promise.reject(new Error('offline unit test')),
+      );
+      try {
+        // 2a: stream returned after mid-flight abort is destroyed before rejecting
+        const abortOnResolve = new AbortController();
+        const streamToDestroy = Readable.from(['hello world']);
+        const destroySpy = mock.method(streamToDestroy, 'destroy');
+
+        const webApiDestroy = {
+          serverUrl: 'https://dev.azure.com/contoso',
+          getGitApi: () =>
+            Promise.resolve({
+              getItemContent: async () => {
+                abortOnResolve.abort(
+                  new Error('aborted during getItemContent'),
+                );
+                await Promise.resolve();
+                return streamToDestroy;
+              },
+            }),
+        } as unknown as WebApi;
+
+        const ctxDestroy = createToolContext({
+          webApi: webApiDestroy,
+          signal: abortOnResolve.signal,
+          requestAzureDevOps: <T = unknown>() =>
+            Promise.resolve({
+              status: 200,
+              headers: {},
+              data: {
+                count: 1,
+                results: [
+                  {
+                    fileName: 'a.ts',
+                    path: '/src/a.ts',
+                    project: { name: 'proj', id: 'p1' },
+                    repository: { name: 'repo', id: 'r1', type: 'git' },
+                    versions: [{ branchName: 'main', changeId: 'c1' }],
+                    matches: {},
+                  },
+                ],
+                facets: {},
+                infoCode: 0,
+              } as T,
+            }),
+        });
+
+        await assert.rejects(
+          () =>
+            searchCode(ctxDestroy, {
+              searchText: 'hello',
+              projectId: 'proj',
+              includeContent: true,
+            }),
+          /cancelled/i,
+        );
+        assert.strictEqual(
+          destroySpy.mock.callCount(),
+          1,
+          'search_code must destroy contentStream when aborted after getItemContent resolves',
+        );
+
+        // 2b: abort firing while readHttpStreamToString drains the final item still rejects
+        const abortWhileReading = new AbortController();
+        const streamAbortingMidRead = new Readable({
+          read() {
+            this.push('chunk-1');
+            abortWhileReading.abort(
+              new Error('aborted while draining final stream'),
+            );
+            this.push(null);
+          },
+        });
+
+        const webApiPostLoop = {
+          serverUrl: 'https://dev.azure.com/contoso',
+          getGitApi: () =>
+            Promise.resolve({
+              getItemContent: () => Promise.resolve(streamAbortingMidRead),
+            }),
+        } as unknown as WebApi;
+
+        const ctxPostLoop = createToolContext({
+          webApi: webApiPostLoop,
+          signal: abortWhileReading.signal,
+          requestAzureDevOps: <T = unknown>() =>
+            Promise.resolve({
+              status: 200,
+              headers: {},
+              data: {
+                count: 1,
+                results: [
+                  {
+                    fileName: 'b.ts',
+                    path: '/src/b.ts',
+                    project: { name: 'proj', id: 'p1' },
+                    repository: { name: 'repo', id: 'r1', type: 'git' },
+                    versions: [{ branchName: 'main', changeId: 'c2' }],
+                    matches: {},
+                  },
+                ],
+                facets: {},
+                infoCode: 0,
+              } as T,
+            }),
+        });
+
+        await assert.rejects(
+          () =>
+            searchCode(ctxPostLoop, {
+              searchText: 'chunk',
+              projectId: 'proj',
+              includeContent: true,
+            }),
+          /cancelled/i,
+        );
+      } finally {
+        fetchMock.mock.restore();
+        clearSearchApiVersionCache();
+      }
+    });
+
+    void it('Issue 2: create_commit destroys aborted head-file stream before throwing and skips createPush', async () => {
+      const controller = new AbortController();
+      const headStream = Readable.from(['const x = 1;\n']);
+      const destroySpy = mock.method(headStream, 'destroy');
+      const createPush = mock.fn(() => Promise.resolve({}));
+
+      const connection = {
+        getGitApi: () =>
+          Promise.resolve({
+            getBranch: () =>
+              Promise.resolve({ commit: { commitId: 'base-sha' } }),
+            getItemContent: async () => {
+              controller.abort(new Error('aborted during head fetch'));
+              await Promise.resolve();
+              return headStream;
+            },
+            createPush,
+          }),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          createCommit(
+            connection,
+            {
+              projectId: 'proj',
+              repositoryId: 'repo-1',
+              branchName: 'main',
+              commitMessage: 'edit a.ts',
+              changes: [
+                { path: 'src/a.ts', search: 'x = 1', replace: 'x = 2' },
+              ],
+            },
+            { signal: controller.signal },
+          ),
+        /cancelled/i,
+      );
+
+      assert.strictEqual(
+        destroySpy.mock.callCount(),
+        1,
+        'create_commit must destroy headStream when aborted after getItemContent resolves',
+      );
+      assert.strictEqual(createPush.mock.callCount(), 0);
+    });
+
+    void it('Issue 3: list_commits MCP handler forwards ctx.signal and stops before blob diffing on abort', async () => {
+      const tool = repositoriesFeature.tools.find(
+        (t) => t.name === 'list_commits',
+      );
+      assert.ok(tool, 'list_commits tool must be registered');
+
+      // Already-aborted signal prevents getCommits
+      const preAborted = new AbortController();
+      preAborted.abort(new Error('cancelled before list_commits'));
+      const getCommitsPre = mock.fn(() => Promise.resolve([]));
+      const preWebApi = {
+        getGitApi: () => Promise.resolve({ getCommits: getCommitsPre }),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          tool.execute(
+            createToolContext({ webApi: preWebApi, signal: preAborted.signal }),
+            {
+              repositoryId: 'repo-1',
+              branchName: 'main',
+            },
+          ),
+        /cancelled/i,
+      );
+      assert.strictEqual(getCommitsPre.mock.callCount(), 0);
+
+      // Mid-flight abort during getChanges skips buildBatchGitChangesDiffs (getBlobContent)
+      const midAborted = new AbortController();
+      const getBlobContent = mock.fn(() =>
+        Promise.resolve(Readable.from(['blob'])),
+      );
+      const midWebApi = {
+        getGitApi: () =>
+          Promise.resolve({
+            getCommits: () =>
+              Promise.resolve([{ commitId: 'c1' }, { commitId: 'c2' }]),
+            getChanges: async (commitId: string) => {
+              if (commitId === 'c1') {
+                midAborted.abort(new Error('aborted during getChanges'));
+              }
+              await Promise.resolve();
+              return {
+                changes: [{ item: { path: '/a.ts', objectId: 'oid-1' } }],
+              };
+            },
+            getBlobContent,
+          }),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          tool.execute(
+            createToolContext({ webApi: midWebApi, signal: midAborted.signal }),
+            {
+              repositoryId: 'repo-1',
+              branchName: 'main',
+            },
+          ),
+        /cancelled/i,
+      );
+      assert.strictEqual(getBlobContent.mock.callCount(), 0);
+    });
+
+    void it('Issue 3: get_build_test_results MCP handler forwards ctx.signal and stops before subsequent waves on abort', async () => {
+      const tool = pipelinesFeature.tools.find(
+        (t) => t.name === 'get_build_test_results',
+      );
+      assert.ok(tool, 'get_build_test_results tool must be registered');
+
+      // Already-aborted signal prevents getTestRuns
+      const preAborted = new AbortController();
+      preAborted.abort(new Error('cancelled before get_build_test_results'));
+      const getTestRunsPre = mock.fn(() => Promise.resolve([]));
+      const preWebApi = {
+        getTestApi: () => Promise.resolve({ getTestRuns: getTestRunsPre }),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          tool.execute(
+            createToolContext({ webApi: preWebApi, signal: preAborted.signal }),
+            {
+              runId: 123,
+            },
+          ),
+        /cancelled/i,
+      );
+      assert.strictEqual(getTestRunsPre.mock.callCount(), 0);
+
+      // Mid-flight abort during wave 1 stops before wave 2 (runs 6..8)
+      const midAborted = new AbortController();
+      const fetchedRunIds: number[] = [];
+      const eightRuns = Array.from({ length: 8 }, (_, idx) => ({
+        id: idx + 1,
+        name: `Run ${idx + 1}`,
+        totalTests: 2,
+        passedTests: 1,
+        unanalyzedTests: 1,
+      }));
+      const midWebApi = {
+        getTestApi: () =>
+          Promise.resolve({
+            getTestRuns: () => Promise.resolve(eightRuns),
+            getTestResults: async (_projectId: string, runId: number) => {
+              fetchedRunIds.push(runId);
+              if (runId === 1) {
+                midAborted.abort(new Error('aborted during wave 1'));
+              }
+              await Promise.resolve();
+              return [];
+            },
+          }),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          tool.execute(
+            createToolContext({ webApi: midWebApi, signal: midAborted.signal }),
+            {
+              runId: 123,
+            },
+          ),
+        /cancelled/i,
+      );
+      assert.ok(
+        fetchedRunIds.every((id) => id <= 5),
+        `expected abort in wave 1 to prevent wave 2 fetches, got runIds=${fetchedRunIds.join(',')}`,
+      );
     });
   });
 });

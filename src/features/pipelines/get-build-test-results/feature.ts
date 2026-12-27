@@ -7,6 +7,8 @@ import {
   AzureDevOpsValidationError,
   extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
+import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import { resolvePipelineProjectId } from '../helpers.ts';
 import type {
@@ -54,13 +56,16 @@ const TEST_RESULTS_CONCURRENCY = 5;
 export async function getBuildTestResults(
   connection: WebApi,
   options: GetBuildTestResultsOptions,
+  execution?: ToolExecutionOptions,
 ): Promise<BuildTestResultsResponse> {
   const projectId = resolvePipelineProjectId(options.projectId);
   const buildId = options.runId;
   const query = resolveTestResultsQueryOptions(options);
 
   try {
+    throwIfAborted(execution?.signal);
     const testApi = await connection.getTestApi();
+    throwIfAborted(execution?.signal);
     const buildUri = `vstfs:///Build/Build/${buildId}`;
 
     const runs = await testApi.getTestRuns(
@@ -74,6 +79,7 @@ export async function getBuildTestResults(
       0,
       query.topRuns,
     );
+    throwIfAborted(execution?.signal);
 
     // typed-rest-client resolves HTTP 404 Not Found to null instead of rejecting
     if (runs === null || runs === undefined) {
@@ -108,6 +114,7 @@ export async function getBuildTestResults(
       start < candidateRuns.length;
       start += TEST_RESULTS_CONCURRENCY
     ) {
+      throwIfAborted(execution?.signal);
       if (
         collectedCount > query.requestedMaxResults ||
         (collectedCount === query.requestedMaxResults && truncated)
@@ -132,6 +139,7 @@ export async function getBuildTestResults(
         waveRuns,
         TEST_RESULTS_CONCURRENCY,
         async (run) => {
+          throwIfAborted(execution?.signal);
           const fetched = await testApi.getTestResults(
             projectId,
             run.id,
@@ -140,6 +148,7 @@ export async function getBuildTestResults(
             wavePerRunTop,
             query.outcomeEnums,
           );
+          throwIfAborted(execution?.signal);
           const list = Array.isArray(fetched) ? fetched : [];
           return {
             run,
@@ -148,6 +157,7 @@ export async function getBuildTestResults(
           };
         },
       );
+      throwIfAborted(execution?.signal);
 
       for (const entry of waveResults) {
         perRunResults.push(entry);

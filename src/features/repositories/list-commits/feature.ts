@@ -2,6 +2,8 @@ import type { WebApi } from 'azure-devops-node-api';
 import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
+import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import { buildBatchGitChangesDiffs } from '../../../shared/utils/git-diff.ts';
 import type {
@@ -19,9 +21,12 @@ export const COMMIT_CHANGES_CONCURRENCY = 6;
 export async function listCommits(
   connection: WebApi,
   options: ListCommitsOptions,
+  execution?: ToolExecutionOptions,
 ): Promise<ListCommitsResponse> {
   try {
+    throwIfAborted(execution?.signal);
     const gitApi = await connection.getGitApi();
+    throwIfAborted(execution?.signal);
     const branchName = normalizeGitBranchName(options.branchName);
     const commits = await gitApi.getCommits(
       options.repositoryId,
@@ -35,6 +40,7 @@ export async function listCommits(
       },
       options.projectId,
     );
+    throwIfAborted(execution?.signal);
 
     if (!commits || commits.length === 0) {
       return { commits: [] };
@@ -52,13 +58,18 @@ export async function listCommits(
     const commitChangesList = await mapWithConcurrency(
       validCommits,
       COMMIT_CHANGES_CONCURRENCY,
-      (commit) =>
-        gitApi.getChanges(
+      async (commit) => {
+        throwIfAborted(execution?.signal);
+        const changes = await gitApi.getChanges(
           commit.commitId,
           options.repositoryId,
           options.projectId,
-        ),
+        );
+        throwIfAborted(execution?.signal);
+        return changes;
+      },
     );
+    throwIfAborted(execution?.signal);
 
     const changeGroups = commitChangesList.map(
       (commitChanges) => commitChanges?.changes ?? [],
@@ -70,6 +81,7 @@ export async function listCommits(
       options.projectId,
       changeGroups,
     );
+    throwIfAborted(execution?.signal);
 
     const commitsWithContent: CommitWithContent[] = validCommits.map(
       (commit, index) => ({

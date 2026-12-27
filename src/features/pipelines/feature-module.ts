@@ -416,6 +416,7 @@ export const pipelinesFeature: FeatureModule = {
         return await getBuildTestResults(
           connection,
           await withResolvedRun(ctx, connection, args),
+          { signal: ctx.signal },
         );
       },
     }),

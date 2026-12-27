@@ -6,6 +6,7 @@ import type { IPipelinesApi } from 'azure-devops-node-api/PipelinesApi.js';
 import { toJsonSchema } from '../../../shared/utils/to-json-schema.ts';
 import { ListPipelinesOutputSchema } from '../output-schemas.ts';
 import { listPipelines, listPipelinesPage } from './feature.ts';
+import { ListPipelinesSchema } from './schema.ts';
 
 const ajv = new AjvJsonSchemaValidator();
 const validateListPipelinesOutput = ajv.getValidator(
@@ -13,6 +14,19 @@ const validateListPipelinesOutput = ajv.getValidator(
 );
 
 void describe('listPipelines / listPipelinesPage unit', () => {
+  void it('preserves continuationToken when parsing MCP tool input through ListPipelinesSchema', () => {
+    const parsed = ListPipelinesSchema.parse({
+      projectId: 'Proj',
+      top: 1,
+      continuationToken: 'pipe-tok-2',
+    });
+    assert.deepStrictEqual(parsed, {
+      projectId: 'Proj',
+      top: 1,
+      continuationToken: 'pipe-tok-2',
+    });
+  });
+
   void it('extracts x-ms-continuationtoken via getVersionedVsoCollection and passes AJV outputSchema', async () => {
     const restGet = mock.fn((url: string) => {
       if (url.includes('continuationToken=pipe-tok-2')) {

@@ -179,16 +179,17 @@ function extractHttpErrorMessage(
 }
 
 /**
- * Read an HTTP response stream (such as `http.IncomingMessage` returned by
- * `GitApi.getItemContent()`) into a UTF-8 string.
+ * Verify that an HTTP response stream (such as `http.IncomingMessage` returned
+ * by Azure DevOps Node SDK raw-stream methods) carries a 2xx `statusCode` (or
+ * no `statusCode` property for non-HTTP streams).
  *
  * When the stream carries a non-2xx `statusCode`, reads a bounded error snippet,
- * extracts any JSON `{ message }` field, and throws an Error carrying `statusCode`.
+ * destroys the stream if needed, extracts any JSON `{ message }` field, and
+ * throws an Error carrying `statusCode`.
  */
-export async function readHttpStreamToString(
+export async function assertHttpStreamOk(
   stream: NodeJS.ReadableStream,
-  maxBytes: number = DEFAULT_MAX_STREAM_BYTES,
-): Promise<string> {
+): Promise<void> {
   const httpStream = stream as NodeJS.ReadableStream & {
     statusCode?: unknown;
     statusMessage?: unknown;
@@ -203,6 +204,9 @@ export async function readHttpStreamToString(
       stream,
       DEFAULT_HTTP_ERROR_SNIPPET_BYTES,
     );
+    if (isDestroyableStream(stream)) {
+      stream.destroy();
+    }
     const statusMessage =
       typeof httpStream.statusMessage === 'string'
         ? httpStream.statusMessage
@@ -210,8 +214,34 @@ export async function readHttpStreamToString(
     const message = extractHttpErrorMessage(snippet, statusCode, statusMessage);
     throw Object.assign(new Error(message), { statusCode });
   }
+}
 
-  return await streamToString(stream, maxBytes);
+/**
+ * Read an HTTP response stream (such as `http.IncomingMessage` returned by
+ * `GitApi.getBlobContent()`) into a Buffer.
+ *
+ * Rejects non-2xx HTTP streams via `assertHttpStreamOk` before buffering.
+ */
+export async function readHttpStreamToBuffer(
+  stream: NodeJS.ReadableStream,
+  maxBytes: number = DEFAULT_MAX_STREAM_BYTES,
+): Promise<Buffer> {
+  await assertHttpStreamOk(stream);
+  return await streamToBuffer(stream, maxBytes);
+}
+
+/**
+ * Read an HTTP response stream (such as `http.IncomingMessage` returned by
+ * `GitApi.getItemContent()`) into a UTF-8 string.
+ *
+ * Rejects non-2xx HTTP streams via `assertHttpStreamOk` before buffering.
+ */
+export async function readHttpStreamToString(
+  stream: NodeJS.ReadableStream,
+  maxBytes: number = DEFAULT_MAX_STREAM_BYTES,
+): Promise<string> {
+  const buffer = await readHttpStreamToBuffer(stream, maxBytes);
+  return buffer.toString('utf8');
 }
 
 /**

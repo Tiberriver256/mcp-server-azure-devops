@@ -27,6 +27,25 @@ import type {
 
 const MAX_ENRICHED_FILE_BYTES = 1024 * 1024; // 1 MiB per file when enriching code search
 
+function isDestroyableStream(value: unknown): value is { destroy: () => void } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'destroy' in value &&
+    typeof value.destroy === 'function'
+  );
+}
+
+function discardReadableStream(stream: NodeJS.ReadableStream): void {
+  if (isDestroyableStream(stream)) {
+    stream.destroy();
+    return;
+  }
+  if (typeof stream.resume === 'function') {
+    stream.resume();
+  }
+}
+
 export function buildCodeSearchRequest(params: {
   readonly searchBaseUrl: string;
   readonly projectId: string;
@@ -174,7 +193,12 @@ async function enrichResultsWithContent(
             : undefined,
           true,
         );
-        throwIfAborted(signal);
+        if (signal?.aborted) {
+          if (contentStream) {
+            discardReadableStream(contentStream);
+          }
+          throwIfAborted(signal);
+        }
 
         if (contentStream) {
           result.content = await readHttpStreamToString(
@@ -191,6 +215,7 @@ async function enrichResultsWithContent(
         );
       }
     });
+    throwIfAborted(signal);
   } catch (error) {
     if (signal?.aborted) {
       throw error;
