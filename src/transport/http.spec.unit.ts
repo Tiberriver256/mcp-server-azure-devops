@@ -442,6 +442,7 @@ void describe('startStreamableHttpServer', () => {
       body: Buffer.alloc(MAX_MCP_BODY_BYTES + 1024, 0x61),
     });
     assert.equal(oversized.status, 413);
+    assert.equal(oversized.headers.connection, 'close');
 
     const health = await sendHttpRequest(baseUrl, '/healthz');
     assert.equal(health.status, 200);
@@ -1560,6 +1561,14 @@ void describe('startStreamableHttpServer', () => {
     await closePromise;
 
     assert.equal(res.status, 503);
+    assert.deepEqual(res.json, {
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'Service Unavailable: server is shutting down',
+      },
+      id: null,
+    });
     assert.equal(serverCloseCalls, 1);
     assert.equal(cleanupCalls, 1);
     assert.equal(toolCalls, 0);
@@ -1618,6 +1627,14 @@ void describe('startStreamableHttpServer', () => {
     await closePromise;
 
     assert.equal(res.status, 503);
+    assert.deepEqual(res.json, {
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'Service Unavailable: server is shutting down',
+      },
+      id: null,
+    });
     assert.equal(res.headers['mcp-session-id'], undefined);
     assert.equal(serverCloseCalls, 1);
     assert.equal(cleanupCalls, 1);
@@ -1970,5 +1987,233 @@ void describe('startStreamableHttpServer', () => {
     assert.equal(throttledHealth.status, 429);
     const retryAfter = Number(throttledHealth.headers['retry-after']);
     assert.ok(Number.isInteger(retryAfter) && retryAfter >= 1);
+  });
+
+  void it('enforces Connection: close on 413 across modes and requireInitialize on stateful POST without session ID', async (t) => {
+    let statefulCreateCalls = 0;
+    const stateful = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateful',
+      enableJsonResponse: true,
+      version: '1.0.0',
+      createServer: (o) => {
+        statefulCreateCalls += 1;
+        return { server: createTestMcpServer(o) };
+      },
+    });
+    t.after(() => stateful.close());
+
+    const statefulUrl = `http://127.0.0.1:${stateful.port}`;
+
+    // Non-initialize POST without Mcp-Session-Id must be rejected before createServer
+    const nonInit = await sendHttpRequest(statefulUrl, '/mcp', {
+      method: 'POST',
+      headers: { Accept: 'application/json, text/event-stream' },
+      body: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/list',
+        params: {},
+      },
+    });
+    assert.equal(nonInit.status, 400);
+    assert.deepEqual(nonInit.json, {
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'Bad Request: Mcp-Session-Id header is required',
+      },
+      id: null,
+    });
+    assert.equal(statefulCreateCalls, 0);
+
+    // Initialize a valid stateful session, then send an oversized body on that session
+    const init = await sendHttpRequest(statefulUrl, '/mcp', {
+      method: 'POST',
+      headers: { Accept: 'application/json, text/event-stream' },
+      body: makeInitBody(),
+    });
+    assert.equal(init.status, 200);
+    const sessionId = String(init.headers['mcp-session-id']);
+
+    const oversizedSessionPost = await sendHttpRequest(statefulUrl, '/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'Mcp-Session-Id': sessionId,
+      },
+      body: Buffer.alloc(MAX_MCP_BODY_BYTES + 1024, 0x61),
+    });
+    assert.equal(oversizedSessionPost.status, 413);
+    assert.equal(oversizedSessionPost.headers.connection, 'close');
+
+    // Oversized POST in stateless mode must also return 413 with Connection: close
+    const stateless = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      enableJsonResponse: true,
+      version: '1.0.0',
+      createServer: (o) => ({ server: createTestMcpServer(o) }),
+    });
+    t.after(() => stateless.close());
+
+    const statelessUrl = `http://127.0.0.1:${stateless.port}`;
+    const oversizedStateless = await sendHttpRequest(statelessUrl, '/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: Buffer.alloc(MAX_MCP_BODY_BYTES + 1024, 0x61),
+    });
+    assert.equal(oversizedStateless.status, 413);
+    assert.equal(oversizedStateless.headers.connection, 'close');
+  });
+
+  void it('preserves distinct post-body draining 503 error messages across stateless and existing-session stateful POST', async () => {
+    // 1. Existing-session stateful POST: post-body guard returns "Server is shutting down"
+    const stateful = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateful',
+      enableJsonResponse: true,
+      version: '1.0.0',
+      createServer: (o) => ({ server: createTestMcpServer(o) }),
+    });
+
+    const statefulUrl = `http://127.0.0.1:${stateful.port}`;
+    const init = await sendHttpRequest(statefulUrl, '/mcp', {
+      method: 'POST',
+      headers: { Accept: 'application/json, text/event-stream' },
+      body: makeInitBody(),
+    });
+    assert.equal(init.status, 200);
+    const sessionId = String(init.headers['mcp-session-id']);
+
+    const fullBody = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/list',
+      params: {},
+    });
+    const splitAt = Math.floor(fullBody.length / 2);
+
+    let statefulClosePromise: Promise<void> | undefined;
+    const statefulDrainRes = await new Promise<RawHttpResponse>(
+      (resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: stateful.port,
+            path: '/mcp',
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json, text/event-stream',
+              'Mcp-Session-Id': sessionId,
+              'Transfer-Encoding': 'chunked',
+            },
+            agent: false,
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c: Buffer) => chunks.push(c));
+            res.on('end', () => {
+              const text = Buffer.concat(chunks).toString('utf8');
+              resolve({
+                status: res.statusCode ?? 0,
+                headers: res.headers,
+                text,
+                json: text ? JSON.parse(text) : null,
+              });
+            });
+          },
+        );
+        req.on('error', reject);
+        req.write(fullBody.slice(0, splitAt));
+        void (async () => {
+          await delay(30);
+          statefulClosePromise = stateful.close();
+          await delay(10);
+          req.end(fullBody.slice(splitAt));
+        })();
+      },
+    );
+    await statefulClosePromise;
+
+    assert.equal(statefulDrainRes.status, 503);
+    assert.deepEqual(statefulDrainRes.json, {
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'Server is shutting down',
+      },
+      id: null,
+    });
+
+    // 2. Stateless POST: post-body guard returns "Service Unavailable: server is shutting down"
+    const stateless = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      enableJsonResponse: true,
+      version: '1.0.0',
+      createServer: (o) => ({ server: createTestMcpServer(o) }),
+    });
+
+    let statelessClosePromise: Promise<void> | undefined;
+    const statelessDrainRes = await new Promise<RawHttpResponse>(
+      (resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: stateless.port,
+            path: '/mcp',
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json, text/event-stream',
+              'Transfer-Encoding': 'chunked',
+            },
+            agent: false,
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c: Buffer) => chunks.push(c));
+            res.on('end', () => {
+              const text = Buffer.concat(chunks).toString('utf8');
+              resolve({
+                status: res.statusCode ?? 0,
+                headers: res.headers,
+                text,
+                json: text ? JSON.parse(text) : null,
+              });
+            });
+          },
+        );
+        req.on('error', reject);
+        req.write(fullBody.slice(0, splitAt));
+        void (async () => {
+          await delay(30);
+          statelessClosePromise = stateless.close();
+          await delay(10);
+          req.end(fullBody.slice(splitAt));
+        })();
+      },
+    );
+    await statelessClosePromise;
+
+    assert.equal(statelessDrainRes.status, 503);
+    assert.deepEqual(statelessDrainRes.json, {
+      jsonrpc: '2.0',
+      error: {
+        code: -32000,
+        message: 'Service Unavailable: server is shutting down',
+      },
+      id: null,
+    });
   });
 });

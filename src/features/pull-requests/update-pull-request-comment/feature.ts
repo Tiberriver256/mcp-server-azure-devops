@@ -9,6 +9,7 @@ import {
   validatePrCommentEditInput,
 } from '../pr-comment-core.ts';
 import type { UpdatePullRequestCommentResult } from '../pr-comment-core.ts';
+import { resolvePullRequestRepository } from '../resolve-pull-request-repository.ts';
 
 export interface UpdatePullRequestCommentOptions {
   readonly projectId: string;
@@ -35,20 +36,17 @@ export async function updatePullRequestComment(
     });
 
     const gitApi = await connection.getGitApi();
-    let resolvedRepositoryId = options.repositoryId?.trim();
-    if (!resolvedRepositoryId) {
-      const pr = await gitApi.getPullRequestById(
-        validated.pullRequestId,
-        options.projectId,
-      );
-      resolvedRepositoryId = pr?.repository?.id;
-    }
-
-    if (!resolvedRepositoryId) {
-      throw new AzureDevOpsValidationError(
-        'repositoryId is required (or must be derivable from pullRequestId)',
-      );
-    }
+    const { repositoryId: resolvedRepositoryId } =
+      await resolvePullRequestRepository(gitApi, {
+        pullRequestId: validated.pullRequestId,
+        repositoryId: options.repositoryId,
+        projectId: options.projectId,
+        trimRepositoryId: true,
+        createMissingRepositoryError: () =>
+          new AzureDevOpsValidationError(
+            'repositoryId is required (or must be derivable from pullRequestId)',
+          ),
+      });
 
     const updated = await gitApi.updateComment(
       { content: validated.content },

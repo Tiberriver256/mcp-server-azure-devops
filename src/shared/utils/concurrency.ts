@@ -97,11 +97,11 @@ export async function probeFirstWithConcurrency<T, R>(
   let nextIndex = 1;
   let bestIndex = candidates.length;
   let bestResult: R | null = null;
-  let hasFatalError = false;
+  let fatalErrorIndex = candidates.length;
   let fatalError: unknown = null;
 
   const worker = async (): Promise<void> => {
-    while (!hasFatalError && nextIndex < bestIndex) {
+    while (nextIndex < bestIndex && nextIndex < fatalErrorIndex) {
       const current = nextIndex;
       nextIndex += 1;
 
@@ -111,7 +111,7 @@ export async function probeFirstWithConcurrency<T, R>(
           continue;
         }
 
-        if (hasFatalError || current > bestIndex) {
+        if (current >= bestIndex || current >= fatalErrorIndex) {
           safeDiscard(options.onDiscard, result);
           continue;
         }
@@ -122,14 +122,14 @@ export async function probeFirstWithConcurrency<T, R>(
         bestIndex = current;
         bestResult = result;
       } catch (error) {
-        if (!hasFatalError) {
-          hasFatalError = true;
+        if (current < fatalErrorIndex) {
+          fatalErrorIndex = current;
           fatalError = error;
-        }
-        if (bestResult !== null) {
-          const previous = bestResult;
-          bestResult = null;
-          safeDiscard(options.onDiscard, previous);
+          if (bestResult !== null && fatalErrorIndex < bestIndex) {
+            const previous = bestResult;
+            bestResult = null;
+            safeDiscard(options.onDiscard, previous);
+          }
         }
       }
     }
@@ -137,7 +137,7 @@ export async function probeFirstWithConcurrency<T, R>(
 
   await Promise.all(Array.from({ length: limit }, () => worker()));
 
-  if (hasFatalError) {
+  if (fatalErrorIndex < bestIndex) {
     if (bestResult !== null) {
       safeDiscard(options.onDiscard, bestResult);
     }
