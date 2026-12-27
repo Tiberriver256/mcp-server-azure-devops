@@ -51,7 +51,7 @@ import {
   shouldEmitMcpLog,
 } from './shared/mcp-logging.ts';
 import type { McpLogLevel } from './shared/mcp-logging.ts';
-import { loadLazy } from './shared/lazy-load.ts';
+import { createLazyLoader, loadLazy } from './shared/lazy-load.ts';
 import {
   formatToolSourceLabel,
   wrapToolResultWithSpotlighting,
@@ -84,7 +84,7 @@ import {
 } from './shared/resources/ado-resource-uri.ts';
 import { deriveToolResourceLinks } from './shared/resources/tool-resource-links.ts';
 import { ADO_EVENT_RESOURCE_TEMPLATES } from './shared/events/event-uri.ts';
-import { EventEngine } from './shared/events/event-engine.ts';
+import type { EventEngine } from './shared/events/event-engine.ts';
 import { isEventsProtocolError } from './shared/events/errors.ts';
 import {
   listPromptDefinitions,
@@ -169,6 +169,11 @@ const LoggingSetLevelRequestSchema = z.object({
   method: z.literal(SetLevelRequestSchema.shape.method.value),
   params: z.record(z.string(), z.unknown()).optional(),
 });
+
+const loadEventEngineModule = createLazyLoader(
+  './shared/events/event-engine.js',
+  () => import('./shared/events/event-engine.ts'),
+);
 
 const EVENTS_DISABLED_MESSAGE =
   "Events functionality is disabled because the 'events' toolset is not enabled";
@@ -421,25 +426,57 @@ export function createAzureDevOpsServerFromModules(
   } = memoizedCatalog;
 
   const ownsEventEngine = eventsEnabled && !sessionDeps?.eventEngine;
-  const eventEngine = eventsEnabled
-    ? (sessionDeps?.eventEngine ??
-      new EventEngine({
-        bufferSize: config.eventBufferSize,
-        pollIntervalMs: config.eventPollIntervalMs,
-      }))
+  let eventEngine: EventEngine | undefined = eventsEnabled
+    ? sessionDeps?.eventEngine
     : undefined;
+  let eventEngineInitPromise: Promise<EventEngine> | undefined;
+  let serverClosed = false;
+
+  const getOrCreateEventEngine = async (): Promise<EventEngine | undefined> => {
+    if (!eventsEnabled) {
+      return undefined;
+    }
+    if (eventEngine) {
+      return eventEngine;
+    }
+    if (!eventEngineInitPromise) {
+      eventEngineInitPromise = loadEventEngineModule().then(
+        ({ EventEngine: EventEngineCtor }) => {
+          const created = new EventEngineCtor({
+            bufferSize: config.eventBufferSize,
+            pollIntervalMs: config.eventPollIntervalMs,
+          });
+          eventEngine = created;
+          if (serverClosed && ownsEventEngine) {
+            created.close();
+          }
+          return created;
+        },
+        (err: unknown) => {
+          eventEngineInitPromise = undefined;
+          throw err;
+        },
+      );
+    }
+    return await eventEngineInitPromise;
+  };
 
   const session = createAzureDevOpsSession(config, {
     ...sessionDeps,
     eventEngine,
+    ...(eventsEnabled ? { getEventEngine: getOrCreateEventEngine } : {}),
     sessionId,
   });
 
-  const requireEventEngine = (): EventEngine => {
-    if (!eventsEnabled || !eventEngine) {
+  const requireEventEngine = async (): Promise<EventEngine> => {
+    if (!eventsEnabled) {
       throw new McpError(ErrorCode.InvalidRequest, EVENTS_DISABLED_MESSAGE);
     }
-    return eventEngine;
+    const active = await getOrCreateEventEngine();
+    if (!active) {
+      throw new McpError(ErrorCode.InvalidRequest, EVENTS_DISABLED_MESSAGE);
+    }
+    return active;
   };
 
   const getListToolsResult = (): StaticListToolsResult => {
@@ -903,6 +940,7 @@ export function createAzureDevOpsServerFromModules(
   };
 
   server.onclose = () => {
+    serverClosed = true;
     for (const controller of taskControllers.values()) {
       controller.abort();
     }
@@ -1173,7 +1211,7 @@ export function createAzureDevOpsServerFromModules(
 
   server.setRequestHandler(SubscribeRequestSchema, async (request) => {
     try {
-      const activeEventEngine = requireEventEngine();
+      const activeEventEngine = await requireEventEngine();
       const uri = request.params.uri;
       await activeEventEngine.subscribeResource(
         sessionId,
@@ -1198,9 +1236,9 @@ export function createAzureDevOpsServerFromModules(
     }
   });
 
-  server.setRequestHandler(UnsubscribeRequestSchema, (request) => {
+  server.setRequestHandler(UnsubscribeRequestSchema, async (request) => {
     try {
-      const activeEventEngine = requireEventEngine();
+      const activeEventEngine = await requireEventEngine();
       activeEventEngine.unsubscribeResource(sessionId, request.params.uri);
       return {};
     } catch (error) {
@@ -1208,9 +1246,9 @@ export function createAzureDevOpsServerFromModules(
     }
   });
 
-  server.setRequestHandler(EventsListRequestSchema, () => {
+  server.setRequestHandler(EventsListRequestSchema, async () => {
     try {
-      const activeEventEngine = requireEventEngine();
+      const activeEventEngine = await requireEventEngine();
       const res = activeEventEngine.listEvents();
       return {
         resultType: res.resultType,
@@ -1221,9 +1259,9 @@ export function createAzureDevOpsServerFromModules(
     }
   });
 
-  server.setRequestHandler(EventsPollRequestSchema, (request) => {
+  server.setRequestHandler(EventsPollRequestSchema, async (request) => {
     try {
-      const activeEventEngine = requireEventEngine();
+      const activeEventEngine = await requireEventEngine();
       const res = activeEventEngine.pollEvents(request.params ?? {});
       return {
         resultType: res.resultType,
@@ -1242,7 +1280,7 @@ export function createAzureDevOpsServerFromModules(
     EventsStreamRequestSchema,
     async (request, extra) => {
       try {
-        const activeEventEngine = requireEventEngine();
+        const activeEventEngine = await requireEventEngine();
         await activeEventEngine.openStream(
           request.params ?? {},
           async (notification) => {
@@ -1265,15 +1303,15 @@ export function createAzureDevOpsServerFromModules(
     },
   );
 
-  server.setRequestHandler(EventsSubscribeRequestSchema, () => {
-    const activeEventEngine = requireEventEngine();
+  server.setRequestHandler(EventsSubscribeRequestSchema, async () => {
+    const activeEventEngine = await requireEventEngine();
     toMcpProtocolError(
       activeEventEngine.createUnsupportedError('events/subscribe'),
     );
   });
 
-  server.setRequestHandler(EventsUnsubscribeRequestSchema, () => {
-    const activeEventEngine = requireEventEngine();
+  server.setRequestHandler(EventsUnsubscribeRequestSchema, async () => {
+    const activeEventEngine = await requireEventEngine();
     toMcpProtocolError(
       activeEventEngine.createUnsupportedError('events/unsubscribe'),
     );
@@ -1284,7 +1322,7 @@ export function createAzureDevOpsServerFromModules(
     async (request, extra) => {
       try {
         if (isAdoEventResourceUri(request.params.uri)) {
-          const activeEventEngine = requireEventEngine();
+          const activeEventEngine = await requireEventEngine();
           const feed = activeEventEngine.readEventResource(request.params.uri);
           return {
             contents: [

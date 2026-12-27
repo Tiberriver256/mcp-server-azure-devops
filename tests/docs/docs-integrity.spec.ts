@@ -411,8 +411,11 @@ void describe('Documentation Integrity Suite', () => {
     void it('marks projectId as Conditional or Yes in tool docs whenever handlers call ctx.resolveProjectId [TOOL-07]', () => {
       const errors: string[] = [];
       for (const [toolset, docRel] of Object.entries(TOOLSET_DOC_FILES)) {
+        const featureModuleRel = `src/features/${toolset}/feature-module.ts`;
         const indexRel = `src/features/${toolset}/index.ts`;
-        const src = readRepoFile(indexRel);
+        const src = fs.existsSync(path.join(REPO_ROOT, featureModuleRel))
+          ? readRepoFile(featureModuleRel)
+          : readRepoFile(indexRel);
         const sections = extractToolSections(readRepoFile(docRel));
         const blocks = src.split(/defineTool\(\{/).slice(1);
 
