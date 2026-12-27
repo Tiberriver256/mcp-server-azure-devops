@@ -29,6 +29,7 @@ export const createWikiPage = async (
       params.pagePath ?? '/',
       {
         comment: params.comment ?? undefined,
+        eTag: params.eTag ?? undefined,
       },
     );
   } catch (error: unknown) {
