@@ -6,8 +6,8 @@ import {
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
-  isNotFoundError,
 } from '../../../shared/errors/index.ts';
+import { resolveWorkItemProjectId } from '../resolve-work-item-project.ts';
 import type { GetWorkItemCommentsOptions, CommentList } from '../types.ts';
 
 /**
@@ -51,37 +51,11 @@ export async function getWorkItemComments(
       order = 'asc',
     } = options;
 
-    let resolvedProjectId = projectId;
-    if (!resolvedProjectId) {
-      try {
-        const workItem = await witApi.getWorkItem(workItemId, [
-          'System.TeamProject',
-        ]);
-        const teamProject: unknown = workItem?.fields?.['System.TeamProject'];
-        if (typeof teamProject !== 'string' || !teamProject) {
-          throw new AzureDevOpsResourceNotFoundError(
-            `Work item '${workItemId}' not found`,
-          );
-        }
-        resolvedProjectId = teamProject;
-      } catch (error) {
-        if (error instanceof AzureDevOpsError) {
-          throw error;
-        }
-        if (isNotFoundError(error)) {
-          throw new AzureDevOpsResourceNotFoundError(
-            `Work item '${workItemId}' not found`,
-          );
-        }
-        throw error;
-      }
-    }
-
-    if (!resolvedProjectId) {
-      throw new AzureDevOpsResourceNotFoundError(
-        `Project for work item '${workItemId}' could not be resolved`,
-      );
-    }
+    const resolvedProjectId = await resolveWorkItemProjectId(
+      witApi,
+      workItemId,
+      projectId,
+    );
 
     const expandVal =
       expandMap[expand.toLowerCase()] ?? CommentExpandOptions.All;
