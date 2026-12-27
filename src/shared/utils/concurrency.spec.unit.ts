@@ -120,4 +120,54 @@ void describe('probeFirstWithConcurrency', () => {
     assert.ok(!visited.includes('c5'));
     assert.deepStrictEqual(discarded.sort(), ['match-c2', 'match-c3']);
   });
+
+  void it('returns higher-priority candidate 1 when concurrent lower-priority candidate 2 throws a fatal error', async () => {
+    const discarded: string[] = [];
+
+    // Ordering A: c2 throws before c1 resolves
+    const resultA = await probeFirstWithConcurrency(
+      ['c0', 'c1', 'c2', 'c3'],
+      async (candidate) => {
+        if (candidate === 'c0') {
+          return null;
+        }
+        if (candidate === 'c1') {
+          await delay(25);
+          return 'win-c1';
+        }
+        if (candidate === 'c2') {
+          await delay(5);
+          throw new Error('500 Transient lower-priority failure');
+        }
+        await delay(10);
+        return 'lose-c3';
+      },
+      {
+        concurrency: 3,
+        onDiscard: (value) => {
+          discarded.push(value);
+        },
+      },
+    );
+    assert.strictEqual(resultA, 'win-c1');
+    assert.deepStrictEqual(discarded, ['lose-c3']);
+
+    // Ordering B: c1 resolves before c2 throws
+    const resultB = await probeFirstWithConcurrency(
+      ['c0', 'c1', 'c2'],
+      async (candidate) => {
+        if (candidate === 'c0') {
+          return null;
+        }
+        if (candidate === 'c1') {
+          await delay(5);
+          return 'win-c1-fast';
+        }
+        await delay(25);
+        throw new Error('500 Late lower-priority failure');
+      },
+      { concurrency: 2 },
+    );
+    assert.strictEqual(resultB, 'win-c1-fast');
+  });
 });

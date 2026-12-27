@@ -53,9 +53,9 @@ export const SearchCodeSchema = z.object({
     .describe('Whether to include code snippets in results (default: true)'),
   includeContent: z
     .boolean()
-    .default(false)
+    .default(true)
     .describe(
-      'Whether to include full file content in results (default: false). Set to true to opt in to inline file content for up to 10 results, or use get_file_content to fetch specific files.',
+      'Whether to include full file content in results (default: true). Caps top at 10 when true. Set to false to skip file content enrichment and allow up to 1000 results.',
     ),
 });
 

@@ -28,7 +28,7 @@ import {
   WikiType,
 } from './schemas.ts';
 import { updateWikiPage } from './update-wiki-page/feature.ts';
-import { WikiClient } from './wiki-client.ts';
+import { WikiClient, buildUpdateWikiPageRequest } from './wiki-client.ts';
 
 function createFakeContext(
   handler: (req: HttpRequestOptions) => Promise<{
@@ -665,7 +665,7 @@ void describe('WikiClient & Wiki feature operations', () => {
     const preflightReq = captured[1];
     assert.strictEqual(preflightReq.method, 'GET');
     assert.strictEqual(preflightReq.headers?.Accept, 'application/json');
-    assert.strictEqual(preflightReq.responseType, undefined);
+    assert.strictEqual(preflightReq.responseType, 'json');
     assert.deepStrictEqual(preflightReq.query, {
       'api-version': '7.1',
       path: '/Architecture',
@@ -1001,5 +1001,54 @@ void describe('WikiClient & Wiki feature operations', () => {
     );
     assert.strictEqual(passthroughWrite.getStats().requestCount, 1);
     assert.strictEqual(passthroughWrite.getStats().preflightBytes, 0);
+  });
+
+  void it('rejects eTag values containing CR, LF, or control characters in schemas and buildUpdateWikiPageRequest', () => {
+    const badETags = [
+      'rev-1\r\nX-Injected: true',
+      'rev-1\nrev-2',
+      'rev-1\rrev-2',
+      'rev-\u0000-null',
+      'rev-\u001f-ctrl',
+      'rev-\u007f-del',
+    ];
+
+    for (const badETag of badETags) {
+      assert.strictEqual(
+        UpdateWikiPageSchema.safeParse({
+          wikiId: 'my-wiki',
+          pagePath: '/Home',
+          content: '# Updated',
+          eTag: badETag,
+        }).success,
+        false,
+        `UpdateWikiPageSchema must reject eTag ${JSON.stringify(badETag)}`,
+      );
+
+      assert.strictEqual(
+        CreateWikiPageSchema.safeParse({
+          wikiId: 'my-wiki',
+          pagePath: '/Home',
+          content: '# Created',
+          eTag: badETag,
+        }).success,
+        false,
+        `CreateWikiPageSchema must reject eTag ${JSON.stringify(badETag)}`,
+      );
+
+      assert.throws(
+        () =>
+          buildUpdateWikiPageRequest({
+            baseUrl: 'https://dev.azure.com/test-org',
+            project: 'test-proj',
+            wikiId: 'my-wiki',
+            pagePath: '/Home',
+            apiVersion: '7.1',
+            content: { content: '# Updated' },
+            options: { eTag: badETag },
+          }),
+        AzureDevOpsValidationError,
+      );
+    }
   });
 });

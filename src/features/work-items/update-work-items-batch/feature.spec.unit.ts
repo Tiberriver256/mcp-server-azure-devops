@@ -616,4 +616,69 @@ void describe('updateWorkItemsBatch unit', () => {
     assert.strictEqual(m.getWorkItem.mock.callCount(), 0);
     assert.strictEqual(m.updateWorkItem.mock.callCount(), 0);
   });
+
+  void test('passes WorkItemExpand.None alongside prefetchedTags for batch tag updates', async () => {
+    const m = setup({
+      currentTagsById: { 10: 'alpha', 20: 'beta' },
+      failOnGetWorkItem: true,
+    });
+
+    const result = await updateWorkItemsBatch(m.connection, {
+      items: [
+        { workItemId: 10, tagsToAdd: ['one'] },
+        { workItemId: 20, tagsToAdd: ['two'] },
+      ],
+    });
+
+    assert.strictEqual(result.succeededCount, 2);
+    assert.strictEqual(m.getWorkItemsBatch.mock.callCount(), 1);
+    assert.strictEqual(m.getWorkItem.mock.callCount(), 0);
+    assert.strictEqual(m.updateWorkItem.mock.callCount(), 2);
+    for (const call of m.updateWorkItem.mock.calls) {
+      assert.strictEqual(call.arguments[7], WorkItemExpand.None);
+    }
+  });
+
+  void test('rethrows immediately when tag prefetch fails after signal aborts', async () => {
+    const controller = new AbortController();
+    const abortError = new Error('Prefetch aborted');
+    const getWorkItem = mock.fn(() => {
+      throw new Error('Unexpected per-item getWorkItem fallback');
+    });
+    const updateWorkItem = mock.fn(() => {
+      throw new Error('Unexpected updateWorkItem call');
+    });
+    const getWorkItemsBatch = mock.fn(() => {
+      controller.abort();
+      return Promise.reject(abortError);
+    });
+    const connection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          getWorkItemsBatch,
+          getWorkItem,
+          updateWorkItem,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await assert.rejects(
+      () =>
+        updateWorkItemsBatch(
+          connection,
+          {
+            items: [
+              { workItemId: 1, tagsToAdd: ['a'] },
+              { workItemId: 2, tagsToAdd: ['b'] },
+            ],
+          },
+          { signal: controller.signal },
+        ),
+      (err: unknown) => err === abortError,
+    );
+
+    assert.strictEqual(getWorkItemsBatch.mock.callCount(), 1);
+    assert.strictEqual(getWorkItem.mock.callCount(), 0);
+    assert.strictEqual(updateWorkItem.mock.callCount(), 0);
+  });
 });

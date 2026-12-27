@@ -378,7 +378,7 @@ void describe('listMyWorkItems handler unit tests', () => {
     assert.strictEqual(getWorkItems.mock.callCount(), 0);
   });
 
-  void it('clamps wiqlTop to MAX_WIQL_TOP and sets hasMore=true with omitted totalCount when ceiling is hit', async () => {
+  void it('clamps wiqlTop to MAX_WIQL_TOP and sets hasMore=false with omitted totalCount when skip + page reaches MAX_WIQL_TOP', async () => {
     const allRefs = Array.from({ length: MAX_WIQL_TOP }, (_, idx) => ({
       id: idx + 1,
     }));
@@ -418,7 +418,7 @@ void describe('listMyWorkItems handler unit tests', () => {
       MAX_WIQL_TOP,
     );
     assert.strictEqual(ceilingResult.count, 50);
-    assert.strictEqual(ceilingResult.hasMore, true);
+    assert.strictEqual(ceilingResult.hasMore, false);
     assert.strictEqual(ceilingResult.totalCount, undefined);
     assert.strictEqual('totalCount' in ceilingResult, false);
 

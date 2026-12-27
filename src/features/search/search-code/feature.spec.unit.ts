@@ -124,7 +124,7 @@ void describe('searchCode', () => {
     assert.strictEqual(result.results[0].content, 'export const x = 1;');
   });
 
-  void it('defaults search_code to $top=100, includeSnippet=true, 0 getWebApi calls, and 0 gitApi.getItemContent calls', async () => {
+  void it('defaults search_code to includeContent=true, caps $top to 10, and enriches file content', async () => {
     let capturedReq: HttpRequestOptions | undefined;
     const ctx = makeSearchContext(async (req) => {
       capturedReq = req;
@@ -178,10 +178,10 @@ void describe('searchCode', () => {
     const body = capturedReq?.body as
       | { $top?: number; includeSnippet?: boolean }
       | undefined;
-    assert.strictEqual(body?.$top, 100);
+    assert.strictEqual(body?.$top, 10);
     assert.strictEqual(body?.includeSnippet, true);
-    assert.strictEqual(mockGetWebApi.mock.callCount(), 0);
-    assert.strictEqual(mockGitApi.getItemContent.mock.callCount(), 0);
+    assert.strictEqual(mockGetWebApi.mock.callCount(), 1);
+    assert.strictEqual(mockGitApi.getItemContent.mock.callCount(), 1);
   });
 
   void it('honors top > 10 and skips ctx.getWebApi when includeContent is false', async () => {

@@ -37,12 +37,12 @@ void describe('search schemas', () => {
       assert.strictEqual(parsed.projectId, undefined);
     });
 
-    void it('defaults includeContent to false and includeSnippet to true', () => {
+    void it('defaults includeContent to true and includeSnippet to true', () => {
       const parsed = SearchCodeSchema.parse({
         searchText: 'hello',
       });
 
-      assert.strictEqual(parsed.includeContent, false);
+      assert.strictEqual(parsed.includeContent, true);
       assert.strictEqual(parsed.includeSnippet, true);
       assert.strictEqual(parsed.top, 100);
     });

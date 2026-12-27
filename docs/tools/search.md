@@ -36,10 +36,10 @@ Search source code across repositories in an Azure DevOps project and optionally
 | `filters.Path` | string[] | No | Filter results to specific folder or file paths. |
 | `filters.Branch` | string[] | No | Filter results to specific branch names. |
 | `filters.CodeElement` | string[] | No | Filter by code element types such as `function`, `class`, `method`, `property`, `variable`, or `comment`. |
-| `top` | integer | No | Maximum number of results to return (`1` to `1000`, default `100`). Capped at `10` only when `includeContent` is `true`. |
+| `top` | integer | No | Maximum number of results to return (`1` to `1000`, default `100`). Capped at `10` when `includeContent` is `true` (default). |
 | `skip` | integer | No | Number of results to skip for pagination (`>= 0`, default `0`). |
 | `includeSnippet` | boolean | No | Include matched code snippets in results. Defaults to `true`. |
-| `includeContent` | boolean | No | Fetch full file content (up to 1 MiB per file) for matched files. Defaults to `false`. Set to `true` to opt in (caps `top` at `10`), or use `get_file_content` to fetch specific files. |
+| `includeContent` | boolean | No | Fetch full file content (up to 1 MiB per file) for matched files. Defaults to `true` (caps `top` at `10`). Set to `false` to skip file content enrichment and allow up to `1000` results. |
 
 **Response**
 
