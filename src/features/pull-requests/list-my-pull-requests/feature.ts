@@ -6,6 +6,7 @@ import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveCurrentUserId } from '../../../shared/session/identity-resolver.ts';
 import {
+  MAX_COMBINED_MY_PR_FETCH_TOP,
   mergeMyPullRequests,
   resolvePullRequestStatusCode,
   validateMyPullRequestsPagination,
@@ -26,7 +27,7 @@ export interface ListMyPullRequestsOptions {
   readonly skip?: number;
 }
 
-const MAX_COMBINED_FETCH_TOP = 1000;
+const MAX_COMBINED_FETCH_TOP = MAX_COMBINED_MY_PR_FETCH_TOP;
 
 /**
  * List pull requests authored by or assigned for review to the authenticated

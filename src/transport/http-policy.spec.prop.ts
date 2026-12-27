@@ -941,6 +941,7 @@ void describe('http-policy properties', () => {
               status: 503,
               code: -32000,
               message: 'Server is shutting down',
+              headers: { Connection: 'close' },
             });
           } else if (entryCleanedUp || !sessionStillExists) {
             assert.deepStrictEqual(error, {

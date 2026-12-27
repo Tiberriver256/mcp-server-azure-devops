@@ -65,7 +65,7 @@ export const GetFileContentSchema = z.object({
   organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
   path: optionalGitRepoPathSchema({ preserveTrailingSlash: true })
-    .default('/')
+    .prefault('/')
     .describe('Path to the file or folder'),
   version: z
     .string()
@@ -119,7 +119,7 @@ export const GetRepositoryTreeSchema = z.object({
   organizationId: z.string().optional().describe(defaultOrgDesc),
   repositoryId: z.string().describe('The ID or name of the repository'),
   path: optionalGitRepoPathSchema()
-    .default('/')
+    .prefault('/')
     .describe('Path within the repository to start from'),
   depth: z
     .number()

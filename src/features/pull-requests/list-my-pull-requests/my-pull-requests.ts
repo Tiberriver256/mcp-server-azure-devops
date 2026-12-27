@@ -25,6 +25,7 @@ export type PullRequestParticipationRole = 'author' | 'reviewer' | 'both';
 
 export const DEFAULT_MY_PR_TOP = 25;
 export const MAX_MY_PR_TOP = 100;
+export const MAX_COMBINED_MY_PR_FETCH_TOP = 1000;
 
 const PR_STATUS_CODE_MAP: Readonly<Record<MyPullRequestStatus, number>> = {
   active: 1,
@@ -322,16 +323,19 @@ export function mergeMyPullRequests(
   const authoredLen = input.authored?.length ?? 0;
   const reviewingLen = input.reviewing?.length ?? 0;
   const limit = input.fetchedLimitPerQuery ?? top;
+  const atCombinedCeiling = limit >= MAX_COMBINED_MY_PR_FETCH_TOP;
 
   const hasMore =
-    input.role === 'all'
-      ? summaries.length > skip + paged.length ||
-        authoredLen >= limit ||
-        reviewingLen >= limit
-      : summaries.length > paged.length ||
-        (input.role === 'author'
-          ? authoredLen >= limit
-          : reviewingLen >= limit);
+    paged.length === 0
+      ? false
+      : input.role === 'all'
+        ? summaries.length > skip + paged.length ||
+          (!atCombinedCeiling &&
+            (authoredLen >= limit || reviewingLen >= limit))
+        : summaries.length > paged.length ||
+          (input.role === 'author'
+            ? authoredLen >= limit
+            : reviewingLen >= limit);
 
   const userDisplayName = asNonEmptyString(input.userDisplayName);
   const repositoryId = asNonEmptyString(input.repositoryId);

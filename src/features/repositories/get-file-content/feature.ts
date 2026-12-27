@@ -4,6 +4,7 @@ import type {
   GitItem,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import {
+  GitObjectType,
   GitVersionType,
   VersionControlRecursionType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
@@ -11,7 +12,14 @@ import {
   normalizeGitBranchName,
   parseGitRepoPath,
 } from '../../../shared/domain/ado-identifiers.ts';
-import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsAuthenticationError,
+  AzureDevOpsError,
+  AzureDevOpsPermissionError,
+  AzureDevOpsResourceNotFoundError,
+  AzureDevOpsValidationError,
+  extractErrorStatusCode,
+} from '../../../shared/errors/index.ts';
 import { streamToString } from '../../../shared/utils/stream.ts';
 
 /**
@@ -75,8 +83,17 @@ export async function getFileContent(
         gitVersionDescriptor,
       );
 
-      // If multiple items are returned or the raw path ended with / or \, it's a directory
-      isDirectory = items.length > 1 || parsedPath.hasTrailingSlash;
+      // A path is a directory if multiple items are returned, the raw path ended
+      // with / or \, or the single returned item is explicitly marked as a folder/tree.
+      const firstItem = items[0];
+      const rawObjectType: unknown = firstItem?.gitObjectType;
+      isDirectory =
+        items.length > 1 ||
+        parsedPath.hasTrailingSlash ||
+        firstItem?.isFolder === true ||
+        rawObjectType === GitObjectType.Tree ||
+        (typeof rawObjectType === 'string' &&
+          rawObjectType.toLowerCase() === 'tree');
     } catch {
       // If getItems fails, try to get file content directly
       isDirectory = false;
@@ -130,14 +147,41 @@ export async function getFileContent(
       }
     }
   } catch (error) {
-    // If it's already an AzureDevOpsResourceNotFoundError, rethrow it
-    if (error instanceof AzureDevOpsResourceNotFoundError) {
+    if (error instanceof AzureDevOpsError) {
       throw error;
     }
 
-    // Otherwise, wrap it in a ResourceNotFoundError
+    const message = error instanceof Error ? error.message : String(error);
+    const status = extractErrorStatusCode(error);
+    if (status === 400) {
+      throw new AzureDevOpsValidationError(
+        `Invalid request for path '${normalizedPath}' in repository '${repositoryId}': ${message}`,
+      );
+    }
+    if (status === 401) {
+      throw new AzureDevOpsAuthenticationError(
+        `Authentication failed while getting content for path '${normalizedPath}': ${message}`,
+      );
+    }
+    if (status === 403) {
+      throw new AzureDevOpsPermissionError(
+        `Permission denied while getting content for path '${normalizedPath}': ${message}`,
+      );
+    }
+    if (status === 404) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Path '${normalizedPath}' not found in repository '${repositoryId}' of project '${projectId}'`,
+      );
+    }
+    if (status !== undefined) {
+      throw new AzureDevOpsError(
+        `Failed to get content for path '${normalizedPath}': ${message}`,
+      );
+    }
+
+    // Preserve legacy ResourceNotFoundError mapping for untyped errors without an HTTP status
     throw new AzureDevOpsResourceNotFoundError(
-      `Failed to get content for path '${normalizedPath}': ${error instanceof Error ? error.message : String(error)}`,
+      `Failed to get content for path '${normalizedPath}': ${message}`,
     );
   }
 }

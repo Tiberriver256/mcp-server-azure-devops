@@ -921,6 +921,7 @@ export function evaluatePostBodySessionGuard(
       status: 503,
       code: -32000,
       message: 'Server is shutting down',
+      headers: { Connection: 'close' },
     };
   }
   if (state.entryCleanedUp || !state.sessionStillExists) {

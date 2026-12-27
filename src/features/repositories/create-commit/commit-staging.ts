@@ -81,7 +81,7 @@ export function normalizeGitDiffPath(
  * `/src/app.ts` and `src/app.ts` refer to the same file.
  */
 export function normalizeRepoPathKey(filePath: string): string {
-  return filePath.replace(/^\/+/, '');
+  return filePath.replaceAll('\\', '/').replace(/^\/+/, '');
 }
 
 /**

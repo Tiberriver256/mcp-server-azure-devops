@@ -4,6 +4,7 @@ import {
   AzureDevOpsError,
 } from '../../../shared/errors/index.ts';
 import { logError } from '../../../shared/logging.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import {
   PROJECT_TEAMS_LOCATION_ID,
@@ -169,8 +170,10 @@ interface ProjectDetails extends TeamProject {
 export async function getProjectDetails(
   connection: WebApi,
   options: GetProjectDetailsOptions,
+  execution?: { readonly signal?: AbortSignal },
 ): Promise<ProjectDetails> {
   try {
+    throwIfAborted(execution?.signal);
     const {
       projectId,
       includeProcess = false,
@@ -182,9 +185,11 @@ export async function getProjectDetails(
 
     // Get the core API
     const coreApi = await connection.getCoreApi();
+    throwIfAborted(execution?.signal);
 
     // Get the project information with capabilities included so processTemplate is populated
     const project = await coreApi.getProject(projectId, true);
+    throwIfAborted(execution?.signal);
 
     if (!project) {
       throw new AzureDevOpsResourceNotFoundError(
@@ -234,6 +239,9 @@ export async function getProjectDetails(
                 ? workItemTrackingApi
                     .getFields(projectId)
                     .catch((error: unknown) => {
+                      if (execution?.signal?.aborted) {
+                        throw error;
+                      }
                       logError(
                         `Error fetching project field definitions: ${
                           error instanceof Error ? error.message : String(error)
@@ -247,6 +255,7 @@ export async function getProjectDetails(
               workItemTypesPromise,
               fieldDefinitionsPromise,
             ]);
+            throwIfAborted(execution?.signal);
 
             return {
               workItemTrackingApi,
@@ -359,7 +368,9 @@ export async function getProjectDetails(
           ];
 
           try {
+            throwIfAborted(execution?.signal);
             await mapWithConcurrency(typesNeedingFallback, 6, async (wit) => {
+              throwIfAborted(execution?.signal);
               try {
                 const typeSpecificFields =
                   await workItemTrackingApi.getWorkItemTypeFieldsWithReferences(
@@ -376,6 +387,9 @@ export async function getProjectDetails(
                   return mapWorkItemTypeField(typedField, definition);
                 });
               } catch (typeFieldError) {
+                if (execution?.signal?.aborted) {
+                  throw typeFieldError;
+                }
                 logError(
                   `Error fetching fields for work item type ${wit.name}: ${
                     typeFieldError instanceof Error
@@ -387,6 +401,9 @@ export async function getProjectDetails(
               }
             });
           } catch (fieldError) {
+            if (execution?.signal?.aborted) {
+              throw fieldError;
+            }
             logError(
               `Error in field processing: ${
                 fieldError instanceof Error
@@ -453,7 +470,7 @@ export async function getProjectDetails(
 
     return result;
   } catch (error) {
-    if (error instanceof AzureDevOpsError) {
+    if (error instanceof AzureDevOpsError || execution?.signal?.aborted) {
       throw error;
     }
     throw new Error(

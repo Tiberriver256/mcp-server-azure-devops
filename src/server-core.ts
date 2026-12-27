@@ -756,8 +756,11 @@ export function createAzureDevOpsServerFromModules(
     const completionCache = session.sharedMetadataCache ?? session.sessionCache;
     const now = Date.now();
     const rawCached = completionCache?.get(cacheKey);
-    if (isCompletionCacheEntry(rawCached)) {
-      if (isCompletionCacheFresh(rawCached, now)) {
+    if (rawCached !== undefined) {
+      if (
+        isCompletionCacheEntry(rawCached) &&
+        isCompletionCacheFresh(rawCached, now)
+      ) {
         return fallback.length > 0
           ? [...rawCached.candidates, ...fallback]
           : rawCached.candidates;
@@ -768,10 +771,12 @@ export function createAzureDevOpsServerFromModules(
       const live = await coalesceMetadata(cacheKey, async () => {
         const fetched = await fetcher();
         const snapshot = [...fetched];
-        completionCache?.set(cacheKey, {
-          candidates: snapshot,
-          expiresAtMs: Date.now() + COMPLETION_CACHE_TTL_MS,
-        } satisfies CompletionCacheEntry);
+        if (!serverClosed) {
+          completionCache?.set(cacheKey, {
+            candidates: snapshot,
+            expiresAtMs: Date.now() + COMPLETION_CACHE_TTL_MS,
+          } satisfies CompletionCacheEntry);
+        }
         return snapshot;
       });
       return fallback.length > 0 ? [...live, ...fallback] : live;
@@ -1150,7 +1155,11 @@ export function createAzureDevOpsServerFromModules(
                 : undefined,
             });
 
-            if (generation === rootsGeneration && schemaCache) {
+            if (
+              !serverClosed &&
+              generation === rootsGeneration &&
+              schemaCache
+            ) {
               for (const entry of catalog.formLayouts) {
                 const layoutKey = buildFormLayoutCacheKey(
                   dynamicOrgKey,
@@ -1175,7 +1184,7 @@ export function createAzureDevOpsServerFromModules(
           DYNAMIC_WORK_ITEM_SCHEMA_TIMEOUT_MS,
         );
 
-        if (generation === rootsGeneration) {
+        if (!serverClosed && generation === rootsGeneration) {
           schemaCache?.set(cacheKey, {
             resolved: true,
             result,
@@ -1185,7 +1194,7 @@ export function createAzureDevOpsServerFromModules(
       });
       return enrichedResult;
     } catch {
-      if (generation === rootsGeneration) {
+      if (!serverClosed && generation === rootsGeneration) {
         // Cache fallback only in per-request/session state so transient errors
         // never poison an injected shared cache.
         session.sessionCache?.set(cacheKey, {

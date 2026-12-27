@@ -278,25 +278,25 @@ export function formatToolResult(
   if (isMcpToolResult(value)) {
     return value;
   }
+  if (options?.includeStructuredContent && isPlainRecord(value)) {
+    const normalized = normalizeJsonValue(value);
+    const text = JSON.stringify(normalized, null, 2) ?? '';
+    if (isPlainRecord(normalized) && text.length > 0) {
+      return {
+        content: [{ type: 'text', text }],
+        structuredContent: normalized,
+      };
+    }
+    return {
+      content: [{ type: 'text', text }],
+    };
+  }
   const text =
     value === undefined
       ? ''
       : typeof value === 'string'
         ? value
         : (JSON.stringify(value, null, 2) ?? '');
-  if (
-    options?.includeStructuredContent &&
-    isPlainRecord(value) &&
-    text.length > 0
-  ) {
-    const normalized = normalizeJsonValue(value);
-    if (isPlainRecord(normalized)) {
-      return {
-        content: [{ type: 'text', text }],
-        structuredContent: normalized,
-      };
-    }
-  }
   return {
     content: [{ type: 'text', text }],
   };

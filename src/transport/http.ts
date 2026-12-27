@@ -419,7 +419,12 @@ export async function startStreamableHttpServer(
     }
 
     if (draining) {
-      sendJson(res, 503, { error: 'Server is shutting down' });
+      sendJson(
+        res,
+        503,
+        { error: 'Server is shutting down' },
+        { Connection: 'close' },
+      );
       return;
     }
     const method = (req.method ?? 'GET').toUpperCase();
@@ -476,7 +481,12 @@ export async function startStreamableHttpServer(
     }
 
     if (draining) {
-      sendJson(res, 503, { error: 'Server is shutting down' });
+      sendJson(
+        res,
+        503,
+        { error: 'Server is shutting down' },
+        { Connection: 'close' },
+      );
       return;
     }
 
@@ -496,6 +506,7 @@ export async function startStreamableHttpServer(
       503,
       -32000,
       'Service Unavailable: server is shutting down',
+      { Connection: 'close' },
     );
     return true;
   }
@@ -943,7 +954,9 @@ export async function startStreamableHttpServer(
 
     // 5. Reject new work while draining
     if (draining) {
-      sendJsonRpcError(res, 503, -32000, 'Server is shutting down');
+      sendJsonRpcError(res, 503, -32000, 'Server is shutting down', {
+        Connection: 'close',
+      });
       return;
     }
 
