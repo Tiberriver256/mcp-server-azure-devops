@@ -124,6 +124,48 @@ void describe('getWorkItemComments unit', () => {
     ]);
   });
 
+  void test('should fetch work item to resolve project when projectId is whitespace-only', async () => {
+    const mockGetWorkItem = mock.fn((..._args: unknown[]) =>
+      Promise.resolve({
+        fields: {
+          'System.TeamProject': 'resolvedProject',
+        },
+      }),
+    );
+    const mockGetComments = mock.fn((..._args: unknown[]) =>
+      Promise.resolve({ comments: [] }),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          getWorkItem: mockGetWorkItem,
+          getComments: mockGetComments,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await getWorkItemComments(mockConnection, {
+      workItemId: 123,
+      projectId: '   ',
+    });
+
+    assert.strictEqual(mockGetWorkItem.mock.callCount(), 1);
+    assert.deepStrictEqual(mockGetWorkItem.mock.calls[0]?.arguments, [
+      123,
+      ['System.TeamProject'],
+    ]);
+    assert.strictEqual(mockGetComments.mock.callCount(), 1);
+    assert.deepStrictEqual(mockGetComments.mock.calls[0]?.arguments, [
+      'resolvedProject',
+      123,
+      undefined,
+      undefined,
+      undefined,
+      CommentExpandOptions.All,
+      CommentSortOrder.Asc,
+    ]);
+  });
+
   void test('should map 404 project resolution errors to resource not found', async () => {
     const notFoundError = Object.assign(new Error('Not found'), {
       statusCode: 404,
