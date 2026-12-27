@@ -10,6 +10,7 @@ import {
 } from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
+import { resolvePullRequestRepository } from '../resolve-pull-request-repository.ts';
 import type {
   ManagePullRequestReviewersMutationResponse,
   ManagePullRequestReviewersOptions,
@@ -248,27 +249,13 @@ export async function managePullRequestReviewers(
     const gitApi = await connection.getGitApi();
     const projectId = ctx.resolveOptionalProjectId(options.projectId);
 
-    let resolvedRepositoryId = options.repositoryId;
-    let resolvedProjectId = projectId;
-
-    if (!resolvedRepositoryId) {
-      const pr = await gitApi.getPullRequestById(
-        options.pullRequestId,
+    const { repositoryId: resolvedRepositoryId, projectId: resolvedProjectId } =
+      await resolvePullRequestRepository(gitApi, {
+        pullRequestId: options.pullRequestId,
+        repositoryId: options.repositoryId,
         projectId,
-      );
-      if (!pr) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Pull request ${options.pullRequestId} not found`,
-        );
-      }
-      resolvedRepositoryId = pr.repository?.id;
-      resolvedProjectId = projectId ?? pr.repository?.project?.id;
-      if (!resolvedRepositoryId) {
-        throw new AzureDevOpsValidationError(
-          `Unable to determine repositoryId for pull request ${options.pullRequestId}`,
-        );
-      }
-    }
+        throwIfNotFound: true,
+      });
 
     if (options.action === 'list') {
       const reviewers = await gitApi.getPullRequestReviewers(
