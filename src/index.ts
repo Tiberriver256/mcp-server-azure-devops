@@ -28,6 +28,7 @@ import {
   logDebug,
   logError,
   logInfo,
+  logWarn,
   resolveLogLevel,
 } from './shared/logging.ts';
 import {
@@ -236,6 +237,14 @@ async function main() {
         enabledTools: config.enabledTools,
         disabledTools: config.disabledTools,
       });
+
+    if (runtime.webhookSecret && !shouldInitEventEngine) {
+      logWarn(
+        entraObo
+          ? 'AZURE_DEVOPS_WEBHOOK_SECRET is configured, but webhook ingestion is disabled in entra-obo mode.'
+          : 'AZURE_DEVOPS_WEBHOOK_SECRET is configured, but the events toolset is disabled; webhook ingestion is disabled.',
+      );
+    }
 
     const [
       featureModules,

@@ -1432,4 +1432,63 @@ void describe('createHttpServerFactory credential-scoped shared caches', () => {
     assert.equal(aliceLoads, 1);
     store.clear();
   });
+
+  void it('closes lazily created isolated PAT EventEngine on cleanup() even without server.close()', async (t) => {
+    const sharedEventEngine = new EventEngine({
+      bufferSize: 10,
+      pollIntervalMs: 60_000,
+    });
+    t.after(() => sharedEventEngine.close());
+
+    const factory = createHttpServerFactory(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        defaultProject: 'ProjA',
+        toolsets: ['events'],
+      },
+      {
+        allowPerRequestPat: true,
+        eventBufferSize: 10,
+        eventPollIntervalMs: 60_000,
+      },
+      sharedEventEngine,
+      (cfg, deps) => createAzureDevOpsServer(cfg, deps),
+    );
+
+    const closeMock = t.mock.method(EventEngine.prototype, 'close');
+    const created = factory({
+      personalAccessToken: 'isolated-pat-token',
+      disabledTools: [],
+      supportsTasks: false,
+      sessionId: 'isolated-pat-session',
+    });
+
+    const handlers = (
+      created.server as unknown as {
+        _requestHandlers: Map<
+          string,
+          (req: unknown, extra: unknown) => Promise<unknown>
+        >;
+      }
+    )._requestHandlers;
+    const eventsListHandler = handlers.get('events/list');
+    assert.ok(eventsListHandler, 'events/list handler must be registered');
+
+    await eventsListHandler({ method: 'events/list', params: {} }, {});
+    assert.equal(closeMock.mock.callCount(), 0);
+
+    await created.cleanup?.();
+
+    assert.equal(
+      closeMock.mock.callCount(),
+      1,
+      'cleanup() must close the lazily created isolated EventEngine without requiring server.close()',
+    );
+    assert.notEqual(
+      closeMock.mock.calls[0]?.this,
+      sharedEventEngine,
+      'isolated PAT cleanup must close the isolated EventEngine, not the shared one',
+    );
+  });
 });

@@ -19,13 +19,13 @@ export { formatTestStepsXml } from './test-case-steps-core.ts';
  * `azure-devops-node-api/interfaces/TestPlanInterfaces.js` without loading the
  * full TestPlan interfaces bundle at startup.
  */
-const SUITE_EXPAND = {
+export const SUITE_EXPAND = {
   None: 0,
   Children: 1,
   DefaultTesters: 2,
 } as const;
 
-const TEST_SUITE_TYPE = {
+export const TEST_SUITE_TYPE = {
   DynamicTestSuite: 1,
   StaticTestSuite: 2,
   RequirementTestSuite: 3,

@@ -10,7 +10,7 @@ import { z } from 'zod';
  * `azure-devops-node-api/interfaces/BuildInterfaces.js` without loading the
  * full Build interfaces bundle at startup.
  */
-const BUILD_QUERY_ORDER_QUEUE_TIME_DESCENDING = 4;
+export const BUILD_QUERY_ORDER_QUEUE_TIME_DESCENDING = 4;
 import { normalizeAdoFolderPath } from '../../shared/domain/ado-identifiers.ts';
 import {
   AzureDevOpsResourceNotFoundError,

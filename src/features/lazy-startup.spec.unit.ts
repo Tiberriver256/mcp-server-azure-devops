@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { BuildQueryOrder } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import {
   CommentThreadStatus,
   CommentType,
@@ -11,6 +12,12 @@ import {
   PullRequestStatus,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import {
+  SuiteExpand,
+  TestSuiteType,
+} from 'azure-devops-node-api/interfaces/TestPlanInterfaces.js';
+import { z } from 'zod';
+import { createAzureDevOpsServerFromModules } from '../server-core.ts';
+import {
   commentThreadStatusMapper,
   commentTypeMapper,
   gitVersionTypeMapper,
@@ -18,6 +25,11 @@ import {
   pullRequestStatusMapper,
 } from '../shared/enums/index.ts';
 import { createLazyLoader } from '../shared/lazy-load.ts';
+import { defineTool } from '../shared/registry/tool-registry.ts';
+import type { FeatureModule } from '../shared/registry/tool-registry.ts';
+import { eventsFeature } from './events/feature-module.ts';
+import { BUILD_QUERY_ORDER_QUEUE_TIME_DESCENDING } from './pipelines/run-reference.ts';
+import { SUITE_EXPAND, TEST_SUITE_TYPE } from './test-plans/helpers.ts';
 import { hasEnabledEventTools } from './toolset-loader.ts';
 
 const REPO_ROOT = process.cwd();
@@ -134,6 +146,96 @@ void describe('lazy startup and deferred handler/EventEngine loading', () => {
       GitVersionType.Commit,
     );
     assert.strictEqual(gitVersionTypeMapper.toEnum('tag'), GitVersionType.Tag);
+  });
+
+  void it('keeps BuildInterfaces and TestPlanInterfaces enum mirrors in exact parity with SDK enums', () => {
+    assert.strictEqual(
+      BUILD_QUERY_ORDER_QUEUE_TIME_DESCENDING,
+      BuildQueryOrder.QueueTimeDescending,
+    );
+
+    assert.strictEqual(SUITE_EXPAND.None, SuiteExpand.None);
+    assert.strictEqual(SUITE_EXPAND.Children, SuiteExpand.Children);
+    assert.strictEqual(SUITE_EXPAND.DefaultTesters, SuiteExpand.DefaultTesters);
+
+    assert.strictEqual(
+      TEST_SUITE_TYPE.DynamicTestSuite,
+      TestSuiteType.DynamicTestSuite,
+    );
+    assert.strictEqual(
+      TEST_SUITE_TYPE.StaticTestSuite,
+      TestSuiteType.StaticTestSuite,
+    );
+    assert.strictEqual(
+      TEST_SUITE_TYPE.RequirementTestSuite,
+      TestSuiteType.RequirementTestSuite,
+    );
+  });
+
+  void it('returns undefined from getOrCreateEventEngine() after server.onclose()', async () => {
+    let capturedGetEventEngine: (() => Promise<unknown>) | undefined;
+    const probeFeature: FeatureModule = {
+      toolset: 'events',
+      tools: [
+        ...eventsFeature.tools,
+        defineTool({
+          name: 'probe_event_engine',
+          description: 'Capture getEventEngine without invoking it',
+          schema: z.object({}),
+          readOnly: true,
+          handler: (ctx) => {
+            capturedGetEventEngine = ctx.getEventEngine;
+            return Promise.resolve({ content: [{ type: 'text', text: 'ok' }] });
+          },
+        }),
+      ],
+    };
+
+    const server = createAzureDevOpsServerFromModules(
+      {
+        organizationUrl: 'https://dev.azure.com/test-org',
+        authMethod: 'pat',
+        personalAccessToken: 'test-pat',
+        defaultProject: 'TestProject',
+        dynamicWorkItemSchemas: false,
+        toolsets: ['events'],
+      },
+      [probeFeature],
+    );
+
+    const handlers = (
+      server as unknown as {
+        _requestHandlers: Map<
+          string,
+          (req: unknown, extra: unknown) => Promise<unknown>
+        >;
+      }
+    )._requestHandlers;
+    const callHandler = handlers.get('tools/call');
+    const eventsListHandler = handlers.get('events/list');
+    assert.ok(callHandler, 'tools/call handler must be registered');
+    assert.ok(eventsListHandler, 'events/list handler must be registered');
+
+    await callHandler(
+      {
+        method: 'tools/call',
+        params: { name: 'probe_event_engine', arguments: {} },
+      },
+      {},
+    );
+    assert.ok(
+      capturedGetEventEngine,
+      'getEventEngine must be provided on ToolContext when events are enabled',
+    );
+
+    server.onclose?.();
+
+    const engineAfterClose = await capturedGetEventEngine();
+    assert.strictEqual(engineAfterClose, undefined);
+    await assert.rejects(
+      () => eventsListHandler({ method: 'events/list', params: {} }, {}),
+      /Events functionality is disabled/i,
+    );
   });
 
   void it('hasEnabledEventTools accurately gates EventEngine across toolsets, enabledTools, and disabledTools', () => {

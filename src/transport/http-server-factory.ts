@@ -141,7 +141,9 @@ export function createHttpServerFactory(
       return {
         server,
         cleanup: () => {
-          if (!useIsolatedEventEngine && eventsEnabled && sessionId) {
+          if (useIsolatedEventEngine) {
+            server.onclose?.();
+          } else if (eventsEnabled && sessionId) {
             sharedEventEngine?.cleanupSession(sessionId);
           }
         },

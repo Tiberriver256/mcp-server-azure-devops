@@ -433,7 +433,7 @@ export function createAzureDevOpsServerFromModules(
   let serverClosed = false;
 
   const getOrCreateEventEngine = async (): Promise<EventEngine | undefined> => {
-    if (!eventsEnabled) {
+    if (!eventsEnabled || serverClosed) {
       return undefined;
     }
     if (eventEngine) {
@@ -458,7 +458,8 @@ export function createAzureDevOpsServerFromModules(
         },
       );
     }
-    return await eventEngineInitPromise;
+    const resolved = await eventEngineInitPromise;
+    return serverClosed ? undefined : resolved;
   };
 
   const session = createAzureDevOpsSession(config, {
