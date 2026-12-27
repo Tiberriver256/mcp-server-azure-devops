@@ -10,6 +10,7 @@ import {
   AzureDevOpsValidationError,
 } from '../../shared/errors/index.ts';
 import { extractContinuationToken } from '../../shared/http/http-client.ts';
+import { getVersionedVsoCollection } from '../../shared/http/vso-rest-client.ts';
 import type { SuiteExpandOption, TestSuiteTypeOption } from './types.ts';
 export { formatTestStepsXml } from './test-case-steps-core.ts';
 
@@ -88,45 +89,6 @@ export function deduplicateIds(ids: number[]): number[] {
   return Array.from(new Set(ids));
 }
 
-interface TestPlanRestClientLike {
-  vsoClient?: {
-    getVersioningData: (
-      apiVersion: string,
-      area: string,
-      locationId: string,
-      routeValues?: Record<string, unknown>,
-      queryParams?: Record<string, unknown>,
-    ) => Promise<{ requestUrl: string; apiVersion: string }>;
-  };
-  createRequestOptions?: (
-    contentType: string,
-    apiVersion: string,
-  ) => Record<string, unknown>;
-  rest?: {
-    get: <T>(
-      url: string,
-      options?: Record<string, unknown>,
-    ) => Promise<{
-      statusCode?: number;
-      result: T;
-      headers?: Record<string, unknown>;
-    }>;
-  };
-  formatResponse?: (
-    data: unknown,
-    typeInfo: unknown,
-    isCollection: boolean,
-  ) => unknown;
-}
-
-function isTestPlanRestClient(value: unknown): value is TestPlanRestClientLike {
-  return typeof value === 'object' && value !== null;
-}
-
-function isArrayOf<T>(value: unknown): value is T[] {
-  return Array.isArray(value);
-}
-
 /**
  * Fetch a paginated TestPlanApi collection while preserving the
  * `x-ms-continuationtoken` header (which azure-devops-node-api's generated
@@ -142,53 +104,28 @@ export async function fetchPagedTestPlanCollection<T>(params: {
   typeInfo: unknown;
   fallback: () => Promise<(T[] & { continuationToken?: string }) | undefined>;
 }): Promise<{ items: T[]; continuationToken?: string }> {
-  const api = isTestPlanRestClient(params.testPlanApi)
-    ? params.testPlanApi
-    : undefined;
+  const restResult = await getVersionedVsoCollection<T>({
+    client: params.testPlanApi,
+    apiVersion: params.apiVersion,
+    area: TEST_PLAN_AREA,
+    locationId: params.locationId,
+    routeValues: params.routeValues,
+    queryParams: params.queryParams,
+    typeInfo: params.typeInfo,
+    onMissingVersioningData: () =>
+      new AzureDevOpsError(
+        `Unable to resolve test plan endpoint URL for location '${params.locationId}'`,
+      ),
+    onNotFound: (requestUrl) =>
+      new AzureDevOpsResourceNotFoundError(
+        `Requested test plan resource not found (${requestUrl})`,
+      ),
+  });
 
-  if (
-    api?.vsoClient?.getVersioningData &&
-    api.rest?.get &&
-    api.createRequestOptions
-  ) {
-    const cleanQuery: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(params.queryParams)) {
-      if (v !== undefined) {
-        cleanQuery[k] = v;
-      }
-    }
-
-    const verData = await api.vsoClient.getVersioningData(
-      params.apiVersion,
-      TEST_PLAN_AREA,
-      params.locationId,
-      params.routeValues,
-      cleanQuery,
-    );
-    const requestOptions = api.createRequestOptions(
-      'application/json',
-      verData.apiVersion,
-    );
-    const res = await api.rest.get<{ value?: T[] } | T[]>(
-      verData.requestUrl,
-      requestOptions,
-    );
-
-    if (res.statusCode === 404) {
-      throw new AzureDevOpsResourceNotFoundError(
-        `Requested test plan resource not found (${verData.requestUrl})`,
-      );
-    }
-
-    const formatted: unknown = api.formatResponse
-      ? api.formatResponse(res.result, params.typeInfo, true)
-      : Array.isArray(res.result)
-        ? res.result
-        : (res.result?.value ?? []);
-
+  if (restResult.handled) {
     return {
-      items: isArrayOf<T>(formatted) ? formatted : [],
-      continuationToken: extractContinuationToken(res.headers),
+      items: restResult.items,
+      continuationToken: restResult.continuationToken,
     };
   }
 

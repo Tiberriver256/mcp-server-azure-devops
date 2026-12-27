@@ -8,6 +8,7 @@ import {
   AzureDevOpsValidationError,
   extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
+import { deleteVersionedVsoResource } from '../../../shared/http/vso-rest-client.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveIdentityId } from '../../../shared/session/identity-resolver.ts';
 import type {
@@ -25,32 +26,6 @@ const PR_REVIEWERS_API_VERSION = '7.2-preview.1';
 export interface NormalizedReviewerEntry {
   input: string;
   isRequired?: boolean;
-}
-
-interface GitApiRestClientLike {
-  vsoClient?: {
-    getVersioningData: (
-      apiVersion: string,
-      area: string,
-      locationId: string,
-      routeValues?: Record<string, unknown>,
-      queryParams?: Record<string, unknown>,
-    ) => Promise<{ requestUrl: string; apiVersion: string }>;
-  };
-  createRequestOptions?: (
-    contentType: string,
-    apiVersion: string,
-  ) => Record<string, unknown>;
-  rest?: {
-    del: <T>(
-      url: string,
-      options?: Record<string, unknown>,
-    ) => Promise<{
-      statusCode?: number;
-      result: T;
-      headers?: Record<string, unknown>;
-    }>;
-  };
 }
 
 function mapReviewerError(error: unknown, context: string): AzureDevOpsError {
@@ -167,10 +142,6 @@ export function finalizeReviewerMutationResults(params: {
   };
 }
 
-function isGitApiRestClient(value: unknown): value is GitApiRestClientLike {
-  return typeof value === 'object' && value !== null;
-}
-
 /**
  * Delete a reviewer while explicitly surfacing HTTP 404 (typed-rest-client
  * resolves `rest.del()` to `null` on 404 instead of throwing, which would
@@ -183,46 +154,32 @@ async function deletePullRequestReviewerStrict(
   reviewerId: string,
   projectId?: string,
 ): Promise<void> {
-  const restApi = isGitApiRestClient(gitApi) ? gitApi : undefined;
-  if (
-    restApi?.vsoClient?.getVersioningData &&
-    restApi.rest?.del &&
-    restApi.createRequestOptions
-  ) {
-    const verData = await restApi.vsoClient.getVersioningData(
-      PR_REVIEWERS_API_VERSION,
-      GIT_AREA,
-      PR_REVIEWERS_LOCATION_ID,
-      {
-        project: projectId,
-        repositoryId,
-        pullRequestId,
-        reviewerId,
-      },
-    );
-    if (!verData.requestUrl || !verData.apiVersion) {
-      throw new AzureDevOpsError(
+  const restResult = await deleteVersionedVsoResource({
+    client: gitApi,
+    apiVersion: PR_REVIEWERS_API_VERSION,
+    area: GIT_AREA,
+    locationId: PR_REVIEWERS_LOCATION_ID,
+    routeValues: {
+      project: projectId,
+      repositoryId,
+      pullRequestId,
+      reviewerId,
+    },
+    onMissingVersioningData: () =>
+      new AzureDevOpsError(
         `Unable to resolve pull request reviewers endpoint URL for pull request ${pullRequestId}`,
-      );
-    }
-    const requestOptions = restApi.createRequestOptions(
-      'application/json',
-      verData.apiVersion,
-    );
-    const res = await restApi.rest.del<unknown>(
-      verData.requestUrl,
-      requestOptions,
-    );
-    if (res.statusCode === 404) {
-      throw new AzureDevOpsResourceNotFoundError(
+      ),
+    onNotFound: () =>
+      new AzureDevOpsResourceNotFoundError(
         `Reviewer '${reviewerId}' not found on pull request ${pullRequestId} (404)`,
-      );
-    }
-    if (res.statusCode !== undefined && res.statusCode >= 400) {
-      throw new AzureDevOpsError(
-        `Failed to remove reviewer '${reviewerId}' from pull request ${pullRequestId} (HTTP ${res.statusCode})`,
-      );
-    }
+      ),
+    onErrorStatus: (statusCode) =>
+      new AzureDevOpsError(
+        `Failed to remove reviewer '${reviewerId}' from pull request ${pullRequestId} (HTTP ${statusCode})`,
+      ),
+  });
+
+  if (restResult.handled) {
     return;
   }
 
