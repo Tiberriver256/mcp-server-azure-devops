@@ -1,5 +1,8 @@
 import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/azure-devops-errors.ts';
-import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import type {
+  SharedMetadataCacheHandle,
+  ToolContext,
+} from '../../../shared/session/azure-devops-session.ts';
 import { parseEdmxMetadata } from '../edmx-parser.ts';
 import {
   buildODataBaseUrl,
@@ -32,12 +35,13 @@ interface AnalyticsMetadataCacheEntry {
 }
 
 /**
- * Session-scoped in-flight metadata fetch/parse deduplication map.
- * Keyed by `ctx.sessionCache` via WeakMap so entries never cross sessions
- * and are automatically garbage-collected when a session is disposed.
+ * Cache-handle-scoped in-flight metadata fetch/parse deduplication map.
+ * Keyed by the selected cache handle (`ctx.sharedMetadataCache ?? ctx.sessionCache`)
+ * via WeakMap so entries never cross sessions and are automatically garbage-collected
+ * when a cache handle is disposed.
  */
 const inFlightMetadataBySession = new WeakMap<
-  Map<string, unknown>,
+  object,
   Map<string, Promise<ParsedEdmxMetadata>>
 >();
 
@@ -71,12 +75,12 @@ function isAnalyticsMetadataCacheEntry(
 }
 
 function getOrCreateInFlightMap(
-  sessionCache: Map<string, unknown>,
+  cache: object,
 ): Map<string, Promise<ParsedEdmxMetadata>> {
-  let inFlightMap = inFlightMetadataBySession.get(sessionCache);
+  let inFlightMap = inFlightMetadataBySession.get(cache);
   if (!inFlightMap) {
     inFlightMap = new Map<string, Promise<ParsedEdmxMetadata>>();
-    inFlightMetadataBySession.set(sessionCache, inFlightMap);
+    inFlightMetadataBySession.set(cache, inFlightMap);
   }
   return inFlightMap;
 }
@@ -145,8 +149,11 @@ async function getOrFetchParsedMetadata(
   version: ODataVersion,
   cacheOptions?: GetAnalyticsSchemaCacheOptions,
 ): Promise<ParsedEdmxMetadata> {
+  const sharedMetadataCache = ctx.sharedMetadataCache;
   const sessionCache = ctx.sessionCache;
-  if (!sessionCache) {
+  const cache: SharedMetadataCacheHandle | undefined =
+    sharedMetadataCache ?? sessionCache;
+  if (!cache) {
     return fetchAndParseMetadata(ctx, odataBaseUrl, version);
   }
 
@@ -156,15 +163,15 @@ async function getOrFetchParsedMetadata(
     cacheOptions?.maxEntries ?? DEFAULT_ANALYTICS_METADATA_CACHE_MAX_ENTRIES;
   const cacheKey = buildAnalyticsMetadataCacheKey(odataBaseUrl);
 
-  const rawCached = sessionCache.get(cacheKey);
+  const rawCached = cache.get(cacheKey);
   if (isAnalyticsMetadataCacheEntry(rawCached)) {
     if (now() < rawCached.expiresAtMs) {
       return rawCached.metadata;
     }
-    sessionCache.delete(cacheKey);
+    cache.delete(cacheKey);
   }
 
-  const inFlightMap = getOrCreateInFlightMap(sessionCache);
+  const inFlightMap = getOrCreateInFlightMap(cache);
   const existingInFlight = inFlightMap.get(cacheKey);
   if (existingInFlight) {
     return existingInFlight;
@@ -174,21 +181,28 @@ async function getOrFetchParsedMetadata(
     try {
       const parsed = await fetchAndParseMetadata(ctx, odataBaseUrl, version);
       const completedAtMs = now();
-      setBoundedMetadataCacheEntry(
-        sessionCache,
-        cacheKey,
-        {
-          metadata: parsed,
-          expiresAtMs: completedAtMs + ttlMs,
-        },
-        completedAtMs,
-        maxEntries,
-      );
+      const entry: AnalyticsMetadataCacheEntry = {
+        metadata: parsed,
+        expiresAtMs: completedAtMs + ttlMs,
+      };
+      if (maxEntries <= 0 || entry.expiresAtMs <= completedAtMs) {
+        cache.delete(cacheKey);
+      } else if (sharedMetadataCache) {
+        sharedMetadataCache.set(cacheKey, entry);
+      } else if (sessionCache) {
+        setBoundedMetadataCacheEntry(
+          sessionCache,
+          cacheKey,
+          entry,
+          completedAtMs,
+          maxEntries,
+        );
+      }
       return parsed;
     } finally {
       inFlightMap.delete(cacheKey);
       if (inFlightMap.size === 0) {
-        inFlightMetadataBySession.delete(sessionCache);
+        inFlightMetadataBySession.delete(cache);
       }
     }
   })();

@@ -18,6 +18,7 @@ import {
 import type { WebApi } from 'azure-devops-node-api';
 import { createAzureDevOpsServer } from './server.ts';
 import { AuthenticationMethod } from './shared/auth/index.ts';
+import type { SharedMetadataCacheHandle } from './shared/session/azure-devops-session.ts';
 import { buildEffectiveHttpSessionConfig } from './transport/http-session-config.ts';
 
 async function connectClient(
@@ -863,5 +864,151 @@ void describe('MCP prompts, argument completions, and stdio roots/list workspace
     } finally {
       await pair.close();
     }
+  });
+
+  void it('reuses live completion candidates via sharedMetadataCache without leaking per-session fallbacks or workspace hints', async () => {
+    const sharedBacking = new Map<string, unknown>();
+    const sharedMetadataCache: SharedMetadataCacheHandle = {
+      get: (key) => sharedBacking.get(key),
+      set: (key, value) => {
+        sharedBacking.set(key, value);
+      },
+      delete: (key) => sharedBacking.delete(key),
+    };
+
+    let projectCalls = 0;
+    let repoCalls = 0;
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getCoreApi: mock.fn(() =>
+        Promise.resolve({
+          getProjects: mock.fn(() => {
+            projectCalls += 1;
+            return Promise.resolve([
+              { id: 'p1', name: 'Core' },
+              { id: 'p2', name: 'Commerce' },
+            ]);
+          }),
+        }),
+      ),
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getRepositories: mock.fn(() => {
+            repoCalls += 1;
+            return Promise.resolve([{ id: 'r1', name: 'shared-api' }]);
+          }),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    // Session 1: stdio with roots workspace hint (InferredAlpha / alpha-local-repo)
+    const server1 = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'test-pat-secret-value-123456',
+        transport: 'stdio',
+      },
+      {
+        sharedMetadataCache,
+        webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)),
+        detectGitRemote: () => ({
+          orgUrl: 'https://dev.azure.com/contoso',
+          project: 'InferredAlpha',
+          repository: 'alpha-local-repo',
+          isCloud: true,
+        }),
+      },
+    );
+    const pair1 = await connectClient(server1, {
+      advertiseRoots: true,
+      rootsHandler: () =>
+        Promise.resolve({
+          roots: [{ uri: 'file:///workspace/alpha', name: 'Alpha' }],
+        }),
+    });
+
+    try {
+      const projRes1 = CompleteResultSchema.parse(
+        await pair1.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        }),
+      );
+      assert.deepStrictEqual(projRes1.completion.values, [
+        'Commerce',
+        'Core',
+        'InferredAlpha',
+      ]);
+
+      const repoRes1 = CompleteResultSchema.parse(
+        await pair1.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'repositoryId', value: '' },
+          context: { arguments: { projectId: 'InferredAlpha' } },
+        }),
+      );
+      assert.deepStrictEqual(repoRes1.completion.values, [
+        'alpha-local-repo',
+        'shared-api',
+      ]);
+    } finally {
+      await pair1.close();
+    }
+
+    assert.strictEqual(projectCalls, 1);
+    assert.strictEqual(repoCalls, 1);
+    // WORKSPACE_HINT_CACHE_KEY must remain in sessionCache, never sharedMetadataCache
+    assert.strictEqual(sharedBacking.has('workspace:roots-hint'), false);
+    // Stored completion entries must contain only fetched live candidates, not fallbacks
+    for (const value of sharedBacking.values()) {
+      const serialized = JSON.stringify(value);
+      assert.strictEqual(serialized.includes('InferredAlpha'), false);
+      assert.strictEqual(serialized.includes('alpha-local-repo'), false);
+    }
+
+    // Session 2: separate server sharing sharedMetadataCache with a different defaultProject
+    const server2 = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'test-pat-secret-value-123456',
+        defaultProject: 'SessionTwoDefault',
+        transport: 'http',
+      },
+      {
+        sharedMetadataCache,
+        webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)),
+      },
+    );
+    const pair2 = await connectClient(server2);
+    try {
+      const projRes2 = CompleteResultSchema.parse(
+        await pair2.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        }),
+      );
+      assert.deepStrictEqual(projRes2.completion.values, [
+        'Commerce',
+        'Core',
+        'SessionTwoDefault',
+      ]);
+
+      const repoRes2 = CompleteResultSchema.parse(
+        await pair2.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'repositoryId', value: '' },
+          context: { arguments: { projectId: 'InferredAlpha' } },
+        }),
+      );
+      assert.deepStrictEqual(repoRes2.completion.values, ['shared-api']);
+    } finally {
+      await pair2.close();
+    }
+
+    // Both lookups reused sharedMetadataCache without extra Azure DevOps calls
+    assert.strictEqual(projectCalls, 1);
+    assert.strictEqual(repoCalls, 1);
   });
 });

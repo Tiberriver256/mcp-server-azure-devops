@@ -4,7 +4,13 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../errors/index.ts';
-import type { ToolContext } from './azure-devops-session.ts';
+import type {
+  SharedMetadataCacheHandle,
+  ToolContext,
+} from './azure-devops-session.ts';
+import { HttpCredentialCacheStore } from '../../transport/http-credential-cache.ts';
+import { AuthenticationMethod } from '../auth/index.ts';
+import type { AuthProvider } from '../auth/index.ts';
 import {
   IDENTITY_CACHE_MAX_ENTRIES,
   IDENTITY_CACHE_TTL_MS,
@@ -22,6 +28,7 @@ function makeMockCtx(overrides: {
   connectResult?: unknown;
   identities?: unknown[];
   sessionCache?: Map<string, unknown>;
+  sharedMetadataCache?: SharedMetadataCacheHandle;
   connectImpl?: () => Promise<unknown>;
   requestImpl?: (options: unknown) => Promise<{
     status: number;
@@ -65,6 +72,9 @@ function makeMockCtx(overrides: {
       identityBaseUrl: defaultIdentityBaseUrl,
     },
     ...(overrides.sessionCache ? { sessionCache: overrides.sessionCache } : {}),
+    ...(overrides.sharedMetadataCache
+      ? { sharedMetadataCache: overrides.sharedMetadataCache }
+      : {}),
     resolveBaseUrls: ({ organizationId }: { organizationId?: string } = {}) => {
       if (!organizationId) {
         return {
@@ -599,5 +609,162 @@ void describe('identity-resolver', () => {
     await resolveIdentityId(ctx, 'bob@contoso.com');
     assert.strictEqual(connectMock.mock.callCount(), 2);
     assert.strictEqual(requestMock.mock.callCount(), 2);
+  });
+
+  void it('prefers sharedMetadataCache over sessionCache across separate stateless ToolContexts', async () => {
+    const backing = new Map<string, unknown>();
+    const sharedMetadataCache: SharedMetadataCacheHandle = {
+      get: (key) => backing.get(key),
+      set: (key, value) => {
+        backing.set(key, value);
+      },
+      delete: (key) => backing.delete(key),
+    };
+
+    const connectImpl = mock.fn(async () => ({
+      authenticatedUser: {
+        id: '11111111-1111-4111-8111-111111111111',
+        providerDisplayName: 'Alice',
+        properties: { Account: { $value: 'alice@contoso.com' } },
+      },
+    }));
+    const requestImpl = mock.fn(async () => ({
+      status: 200,
+      headers: {},
+      data: {
+        value: [
+          {
+            id: '22222222-2222-4222-8222-222222222222',
+            providerDisplayName: 'Bob',
+            properties: { Mail: { $value: 'bob@contoso.com' } },
+          },
+        ],
+      },
+    }));
+
+    const sessionCache1 = new Map<string, unknown>();
+    const sessionCache2 = new Map<string, unknown>();
+    const { ctx: ctx1 } = makeMockCtx({
+      sessionCache: sessionCache1,
+      sharedMetadataCache,
+      connectImpl,
+      requestImpl,
+    });
+    const { ctx: ctx2 } = makeMockCtx({
+      sessionCache: sessionCache2,
+      sharedMetadataCache,
+      connectImpl,
+      requestImpl,
+    });
+
+    const user1 = await resolveCurrentUserId(ctx1);
+    const user2 = await resolveCurrentUserId(ctx2);
+    assert.deepStrictEqual(user2, user1);
+    assert.strictEqual(connectImpl.mock.callCount(), 1);
+
+    const id1 = await resolveIdentityId(ctx1, 'bob@contoso.com');
+    const id2 = await resolveIdentityId(ctx2, 'BOB@CONTOSO.COM');
+    assert.deepStrictEqual(id2, id1);
+    assert.strictEqual(requestImpl.mock.callCount(), 1);
+
+    assert.strictEqual(sessionCache1.size, 0);
+    assert.strictEqual(sessionCache2.size, 0);
+  });
+
+  void it('isolates identity cache entries across HttpCredentialCacheStore partitions and respects clear()', async () => {
+    const store = new HttpCredentialCacheStore();
+    const aliceProvider: AuthProvider = {
+      method: AuthenticationMethod.EntraObo,
+      getAuthorizationHeader: () => Promise.resolve('Bearer alice'),
+      getBearerToken: () => Promise.resolve('alice'),
+      createRequestHandler: () => Promise.reject(new Error('unused')),
+    };
+    const bobProvider: AuthProvider = {
+      method: AuthenticationMethod.EntraObo,
+      getAuthorizationHeader: () => Promise.resolve('Bearer bob'),
+      getBearerToken: () => Promise.resolve('bob'),
+      createRequestHandler: () => Promise.reject(new Error('unused')),
+    };
+
+    const aliceReq1 = makeMockCtx({
+      sessionCache: new Map(),
+      sharedMetadataCache: store.createScopedHandles({
+        authProvider: aliceProvider,
+        user: { oid: 'oid-alice', tid: 'tid-1' },
+      }).sharedMetadataCache,
+      connectResult: {
+        authenticatedUser: {
+          id: '11111111-1111-4111-8111-111111111111',
+          providerDisplayName: 'Alice',
+        },
+      },
+      identities: [
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          providerDisplayName: 'Shared Alias (Alice view)',
+          properties: { Mail: { $value: 'alias@contoso.com' } },
+        },
+      ],
+    });
+    const bobReq1 = makeMockCtx({
+      sessionCache: new Map(),
+      sharedMetadataCache: store.createScopedHandles({
+        authProvider: bobProvider,
+        user: { oid: 'oid-bob', tid: 'tid-1' },
+      }).sharedMetadataCache,
+      connectResult: {
+        authenticatedUser: {
+          id: '22222222-2222-4222-8222-222222222222',
+          providerDisplayName: 'Bob',
+        },
+      },
+      identities: [
+        {
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          providerDisplayName: 'Shared Alias (Bob view)',
+          properties: { Mail: { $value: 'alias@contoso.com' } },
+        },
+      ],
+    });
+    const aliceReq2 = makeMockCtx({
+      sessionCache: new Map(),
+      sharedMetadataCache: store.createScopedHandles({
+        authProvider: aliceProvider,
+        user: { oid: 'oid-alice', tid: 'tid-1' },
+      }).sharedMetadataCache,
+      connectImpl: () => Promise.reject(new Error('should hit Alice cache')),
+      requestImpl: () => Promise.reject(new Error('should hit Alice cache')),
+    });
+
+    const aliceUser = await resolveCurrentUserId(aliceReq1.ctx);
+    const bobUser = await resolveCurrentUserId(bobReq1.ctx);
+    assert.strictEqual(aliceUser.id, '11111111-1111-4111-8111-111111111111');
+    assert.strictEqual(bobUser.id, '22222222-2222-4222-8222-222222222222');
+
+    const aliceAlias = await resolveIdentityId(
+      aliceReq1.ctx,
+      'alias@contoso.com',
+    );
+    const bobAlias = await resolveIdentityId(bobReq1.ctx, 'alias@contoso.com');
+    assert.strictEqual(aliceAlias.id, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    assert.strictEqual(bobAlias.id, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+
+    // Second stateless request for Alice hits Alice's partition without upstream calls
+    const aliceUserCached = await resolveCurrentUserId(aliceReq2.ctx);
+    const aliceAliasCached = await resolveIdentityId(
+      aliceReq2.ctx,
+      'alias@contoso.com',
+    );
+    assert.deepStrictEqual(aliceUserCached, aliceUser);
+    assert.deepStrictEqual(aliceAliasCached, aliceAlias);
+    assert.strictEqual(aliceReq2.connectMock.mock.callCount(), 0);
+    assert.strictEqual(aliceReq2.requestMock.mock.callCount(), 0);
+
+    // Clearing the shared store invalidates cached entries across partitions
+    store.clear();
+    await assert.rejects(
+      () => resolveCurrentUserId(aliceReq2.ctx),
+      /should hit Alice cache/,
+    );
   });
 });

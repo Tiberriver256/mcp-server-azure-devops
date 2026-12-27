@@ -703,22 +703,24 @@ export function createAzureDevOpsServerFromModules(
     fetcher: () => Promise<readonly string[]>,
     fallback: readonly string[] = [],
   ): Promise<readonly string[]> => {
+    const cache = session.sharedMetadataCache ?? session.sessionCache;
     const now = Date.now();
-    const rawCached = session.sessionCache?.get(cacheKey);
+    const rawCached = cache?.get(cacheKey);
     if (isCompletionCacheEntry(rawCached)) {
       if (isCompletionCacheFresh(rawCached, now)) {
-        return rawCached.candidates;
+        return fallback.length > 0
+          ? [...rawCached.candidates, ...fallback]
+          : rawCached.candidates;
       }
-      session.sessionCache?.delete(cacheKey);
+      cache?.delete(cacheKey);
     }
     try {
       const live = await fetcher();
-      const merged = [...live, ...fallback];
-      session.sessionCache?.set(cacheKey, {
-        candidates: merged,
+      cache?.set(cacheKey, {
+        candidates: live,
         expiresAtMs: now + COMPLETION_CACHE_TTL_MS,
       } satisfies CompletionCacheEntry);
-      return merged;
+      return fallback.length > 0 ? [...live, ...fallback] : live;
     } catch {
       return fallback;
     }

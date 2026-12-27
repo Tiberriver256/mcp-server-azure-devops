@@ -13,7 +13,11 @@ import type {
   HttpResponse,
 } from '../../shared/http/http-client.ts';
 import { createAzureDevOpsSession } from '../../shared/session/azure-devops-session.ts';
-import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
+import type {
+  SharedMetadataCacheHandle,
+  ToolContext,
+} from '../../shared/session/azure-devops-session.ts';
+import { HttpCredentialCacheStore } from '../../transport/http-credential-cache.ts';
 import {
   ANALYTICS_METADATA_CACHE_PREFIX,
   analyticsFeature,
@@ -40,6 +44,7 @@ function createMockToolContext(
   overrides: {
     organizationUrl?: string;
     defaultProject?: string;
+    sharedMetadataCache?: SharedMetadataCacheHandle;
   } = {},
 ): { ctx: ToolContext; requests: RecordedRequest[] } {
   const requests: RecordedRequest[] = [];
@@ -83,7 +88,12 @@ function createMockToolContext(
       personalAccessToken: 'test-pat-12345',
       defaultProject: overrides.defaultProject ?? 'DemoProject',
     },
-    { httpClient },
+    {
+      httpClient,
+      ...(overrides.sharedMetadataCache
+        ? { sharedMetadataCache: overrides.sharedMetadataCache }
+        : {}),
+    },
   );
 
   return { ctx, requests };
@@ -580,6 +590,144 @@ void describe('Analytics feature module & handlers', () => {
     assert.equal(secondDetail.navigationProperties.length, 3);
     // Only 1 additional HTTP request was made for the cached session
     assert.equal(requests.length, 3);
+  });
+
+  void it('get_analytics_schema prefers sharedMetadataCache across stateless contexts without calling entries()', async () => {
+    const backing = new Map<string, unknown>();
+    // Minimal SharedMetadataCacheHandle with only get/set/delete (no entries() method)
+    const sharedMetadataCache: SharedMetadataCacheHandle = {
+      get: (key) => backing.get(key),
+      set: (key, value) => {
+        backing.set(key, value);
+      },
+      delete: (key) => backing.delete(key),
+    };
+
+    const req1 = createMockToolContext(
+      () => ({
+        status: 200,
+        headers: { 'content-type': 'application/xml' },
+        data: SAMPLE_METADATA_XML,
+      }),
+      { sharedMetadataCache },
+    );
+    const req2 = createMockToolContext(
+      () => ({
+        status: 200,
+        headers: { 'content-type': 'application/xml' },
+        data: SAMPLE_METADATA_XML,
+      }),
+      { sharedMetadataCache },
+    );
+
+    const summary = await getAnalyticsSchema(req1.ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+    });
+    assert.ok('entitySets' in summary);
+    assert.equal(summary.entitySetCount, 4);
+    assert.equal(req1.requests.length, 1);
+
+    // Second stateless context with a fresh sessionCache hits sharedMetadataCache
+    const detail = await getAnalyticsSchema(req2.ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    assert.ok('properties' in detail);
+    assert.equal(detail.entitySet, 'WorkItems');
+    assert.equal(req2.requests.length, 0);
+    assert.equal(req1.ctx.sessionCache?.size, 0);
+    assert.equal(req2.ctx.sessionCache?.size, 0);
+  });
+
+  void it('get_analytics_schema isolates sharedMetadataCache entries by credential partition in HttpCredentialCacheStore', async () => {
+    const store = new HttpCredentialCacheStore();
+    const patAlphaReq1 = createMockToolContext(
+      () => ({
+        status: 200,
+        headers: { 'content-type': 'application/xml' },
+        data: SAMPLE_METADATA_XML.replace('Custom_Team', 'Custom_AlphaField'),
+      }),
+      {
+        sharedMetadataCache: store.createScopedHandles({
+          personalAccessToken: 'pat-alpha',
+        }).sharedMetadataCache,
+      },
+    );
+    const patBetaReq1 = createMockToolContext(
+      () => ({
+        status: 200,
+        headers: { 'content-type': 'application/xml' },
+        data: SAMPLE_METADATA_XML.replace('Custom_Team', 'Custom_BetaField'),
+      }),
+      {
+        sharedMetadataCache: store.createScopedHandles({
+          personalAccessToken: 'pat-beta',
+        }).sharedMetadataCache,
+      },
+    );
+    const patAlphaReq2 = createMockToolContext(
+      () => {
+        throw new Error('should hit pat-alpha sharedMetadataCache');
+      },
+      {
+        sharedMetadataCache: store.createScopedHandles({
+          personalAccessToken: 'pat-alpha',
+        }).sharedMetadataCache,
+      },
+    );
+
+    const alpha1 = await getAnalyticsSchema(patAlphaReq1.ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    const beta1 = await getAnalyticsSchema(patBetaReq1.ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    assert.ok('customProperties' in alpha1);
+    assert.ok('customProperties' in beta1);
+    assert.ok(
+      alpha1.customProperties.some((p) => p.name === 'Custom_AlphaField'),
+    );
+    assert.ok(
+      beta1.customProperties.some((p) => p.name === 'Custom_BetaField'),
+    );
+    assert.equal(patAlphaReq1.requests.length, 1);
+    assert.equal(patBetaReq1.requests.length, 1);
+
+    // Sequential stateless request with pat-alpha reuses pat-alpha's cached metadata
+    const alpha2 = await getAnalyticsSchema(patAlphaReq2.ctx, {
+      projectId: 'DemoProject',
+      scope: 'project',
+      version: 'v3.0-preview',
+      entitySet: 'WorkItems',
+    });
+    assert.ok('customProperties' in alpha2);
+    assert.ok(
+      alpha2.customProperties.some((p) => p.name === 'Custom_AlphaField'),
+    );
+    assert.equal(patAlphaReq2.requests.length, 0);
+
+    // Clearing the credential store invalidates cached analytics metadata
+    store.clear();
+    await assert.rejects(
+      () =>
+        getAnalyticsSchema(patAlphaReq2.ctx, {
+          projectId: 'DemoProject',
+          scope: 'project',
+          version: 'v3.0-preview',
+          entitySet: 'WorkItems',
+        }),
+      /should hit pat-alpha sharedMetadataCache/,
+    );
   });
 
   void it('query_analytics executes project-scoped, org-scoped, and on-prem Server queries', async () => {

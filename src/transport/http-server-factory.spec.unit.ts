@@ -9,6 +9,11 @@ import type {
 } from '../shared/auth/index.ts';
 import { EventEngine } from '../shared/events/index.ts';
 import type { CreateSessionOptions } from '../shared/session/azure-devops-session.ts';
+import type {
+  HttpClient,
+  HttpRequestOptions,
+  HttpResponse,
+} from '../shared/http/http-client.ts';
 import type { AzureDevOpsConfig } from '../shared/types/index.ts';
 import {
   BoundedLruTtlCache,
@@ -1165,5 +1170,295 @@ void describe('createHttpServerFactory credential-scoped shared caches', () => {
         'org-3:webapi',
       ],
     );
+  });
+
+  void it('reuses identity, analytics schema, and completion caches across sequential stateless HTTP requests and isolates per-request PATs', async (t) => {
+    const sampleEdmx = (
+      customField: string,
+    ): string => `<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:DataServices>
+    <Schema Namespace="Microsoft.VisualStudio.Services.Analytics.Model" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="WorkItem">
+        <Key><PropertyRef Name="WorkItemId" /></Key>
+        <Property Name="WorkItemId" Type="Edm.Int32" Nullable="false" />
+        <Property Name="${customField}" Type="Edm.String" />
+      </EntityType>
+      <EntityContainer Name="Analytics">
+        <EntitySet Name="WorkItems" EntityType="Microsoft.VisualStudio.Services.Analytics.Model.WorkItem" />
+      </EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>`;
+
+    interface CallerCounters {
+      connectCalls: number;
+      projectsCalls: number;
+      metadataCalls: number;
+      approvalsCalls: number;
+    }
+
+    const alphaCounters: CallerCounters = {
+      connectCalls: 0,
+      projectsCalls: 0,
+      metadataCalls: 0,
+      approvalsCalls: 0,
+    };
+    const betaCounters: CallerCounters = {
+      connectCalls: 0,
+      projectsCalls: 0,
+      metadataCalls: 0,
+      approvalsCalls: 0,
+    };
+
+    const makeCallerMocks = (
+      counters: CallerCounters,
+      label: string,
+      userId: string,
+    ): { webApi: WebApi; httpClient: HttpClient } => {
+      const webApi = {
+        serverUrl: 'https://dev.azure.com/contoso',
+        connect: () => {
+          counters.connectCalls += 1;
+          return Promise.resolve({
+            authenticatedUser: {
+              id: userId,
+              providerDisplayName: `${label} User`,
+              properties: { Account: { $value: `${label}@contoso.com` } },
+            },
+          });
+        },
+        getCoreApi: () =>
+          Promise.resolve({
+            getProjects: () => {
+              counters.projectsCalls += 1;
+              return Promise.resolve([{ id: 'p1', name: `${label}Project` }]);
+            },
+          }),
+        getPipelinesApi: () =>
+          Promise.resolve({
+            vsoClient: {
+              getVersioningData: () => Promise.resolve({ apiVersion: '7.1' }),
+            },
+            rest: {
+              options: () =>
+                Promise.resolve({
+                  statusCode: 200,
+                  result: {
+                    value: [
+                      {
+                        id: 'c8824614-129d-483e-a731-f4c4692c8832',
+                        releasedVersion: '7.1',
+                        maxVersion: '7.1',
+                      },
+                    ],
+                  },
+                }),
+            },
+          }),
+      } as unknown as WebApi;
+
+      const request = <T = unknown>(
+        options: HttpRequestOptions,
+      ): Promise<HttpResponse<T>> => {
+        if (options.url.endsWith('/$metadata')) {
+          counters.metadataCalls += 1;
+          return Promise.resolve({
+            status: 200,
+            headers: { 'content-type': 'application/xml' },
+            data: sampleEdmx(`Custom_${label}Field`) as T,
+          });
+        }
+        counters.approvalsCalls += 1;
+        return Promise.resolve({
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          data: { value: [] } as T,
+        });
+      };
+
+      const httpClient: HttpClient = {
+        request,
+        get: <T = unknown>(
+          url: string,
+          opts?: Omit<HttpRequestOptions, 'method' | 'url' | 'body'>,
+        ) => request<T>({ ...opts, method: 'GET', url }),
+        post: <T = unknown>(
+          url: string,
+          body?: unknown,
+          opts?: Omit<HttpRequestOptions, 'method' | 'url' | 'body'>,
+        ) => request<T>({ ...opts, method: 'POST', url, body }),
+        put: <T = unknown>(
+          url: string,
+          body?: unknown,
+          opts?: Omit<HttpRequestOptions, 'method' | 'url' | 'body'>,
+        ) => request<T>({ ...opts, method: 'PUT', url, body }),
+      };
+
+      return { webApi, httpClient };
+    };
+
+    const alphaMocks = makeCallerMocks(
+      alphaCounters,
+      'Alpha',
+      '11111111-1111-4111-8111-111111111111',
+    );
+    const betaMocks = makeCallerMocks(
+      betaCounters,
+      'Beta',
+      '22222222-2222-4222-8222-222222222222',
+    );
+
+    const sharedEventEngine = new EventEngine({
+      bufferSize: 10,
+      pollIntervalMs: 60_000,
+    });
+    t.after(() => sharedEventEngine.close());
+
+    const factory = createHttpServerFactory(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        defaultProject: 'ProjA',
+        toolsets: ['analytics', 'pipelines'],
+      },
+      {
+        allowPerRequestPat: true,
+        eventBufferSize: 10,
+        eventPollIntervalMs: 60_000,
+      },
+      sharedEventEngine,
+      (cfg, deps) => {
+        const mocks =
+          cfg.personalAccessToken === 'pat-alpha' ? alphaMocks : betaMocks;
+        return createAzureDevOpsServer(cfg, {
+          ...deps,
+          webApiFactory: () => Promise.resolve(mocks.webApi),
+          httpClient: mocks.httpClient,
+        });
+      },
+    );
+
+    const started = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      enableJsonResponse: true,
+      allowPerRequestPat: true,
+      requirePerRequestPat: true,
+      version: '1.0.0',
+      createServer: factory,
+    });
+    t.after(() => started.close());
+
+    for (const pat of ['pat-alpha', 'pat-beta', 'pat-alpha', 'pat-beta']) {
+      const expectedLabel = pat === 'pat-alpha' ? 'Alpha' : 'Beta';
+
+      // 1. Identity resolution via list_my_pending_approvals (resolveCurrentUserId)
+      const approvalsRes = await postStatelessRpc(
+        started.url,
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'list_my_pending_approvals', arguments: {} },
+        },
+        { 'X-Azure-DevOps-PAT': pat },
+      );
+      assert.equal(approvalsRes.status, 200);
+      assert.equal(approvalsRes.json.error, undefined);
+
+      // 2. Analytics OData $metadata via get_analytics_schema
+      const schemaRes = await postStatelessRpc(
+        started.url,
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: {
+            name: 'get_analytics_schema',
+            arguments: { entitySet: 'WorkItems' },
+          },
+        },
+        { 'X-Azure-DevOps-PAT': pat },
+      );
+      assert.equal(schemaRes.status, 200);
+      assert.match(
+        JSON.stringify(schemaRes.json),
+        new RegExp(`Custom_${expectedLabel}Field`),
+      );
+
+      // 3. Completion lookup via completion/complete
+      const completionRes = await postStatelessRpc(
+        started.url,
+        {
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'completion/complete',
+          params: {
+            ref: { type: 'ref/prompt', name: 'pr-review' },
+            argument: { name: 'projectId', value: '' },
+          },
+        },
+        { 'X-Azure-DevOps-PAT': pat },
+      );
+      assert.equal(completionRes.status, 200);
+      const completionJson = JSON.stringify(completionRes.json);
+      assert.match(completionJson, new RegExp(`${expectedLabel}Project`));
+      const otherLabel = pat === 'pat-alpha' ? 'Beta' : 'Alpha';
+      assert.equal(completionJson.includes(`${otherLabel}Project`), false);
+    }
+
+    // Each PAT partition fetched upstream metadata exactly once across 2 sequential stateless requests
+    assert.equal(alphaCounters.connectCalls, 1);
+    assert.equal(betaCounters.connectCalls, 1);
+    assert.equal(alphaCounters.metadataCalls, 1);
+    assert.equal(betaCounters.metadataCalls, 1);
+    assert.equal(alphaCounters.projectsCalls, 1);
+    assert.equal(betaCounters.projectsCalls, 1);
+    assert.equal(alphaCounters.approvalsCalls, 2);
+    assert.equal(betaCounters.approvalsCalls, 2);
+
+    // clearCaches() invalidates all three subsystems
+    factory.clearCaches();
+    await postStatelessRpc(
+      started.url,
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'list_my_pending_approvals', arguments: {} },
+      },
+      { 'X-Azure-DevOps-PAT': 'pat-alpha' },
+    );
+    await postStatelessRpc(
+      started.url,
+      {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: {
+          name: 'get_analytics_schema',
+          arguments: { entitySet: 'WorkItems' },
+        },
+      },
+      { 'X-Azure-DevOps-PAT': 'pat-alpha' },
+    );
+    await postStatelessRpc(
+      started.url,
+      {
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'completion/complete',
+        params: {
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: '' },
+        },
+      },
+      { 'X-Azure-DevOps-PAT': 'pat-alpha' },
+    );
+    assert.equal(alphaCounters.connectCalls, 2);
+    assert.equal(alphaCounters.metadataCalls, 2);
+    assert.equal(alphaCounters.projectsCalls, 2);
   });
 });
