@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 import type { Mock } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Readable } from 'stream';
 import type { WebApi } from 'azure-devops-node-api';
 import type { BuildArtifact } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
@@ -68,11 +69,14 @@ void describe('downloadPipelineArtifact', () => {
     } as unknown as WebApi;
   });
 
-  void it('downloads content from container artifacts using fallback paths', async () => {
+  void it('downloads content from standard prefixed container artifacts in a single getItem call', async () => {
     const streamContent = Readable.from(['{"status":"ok"}']);
 
-    getItem.mock.mockImplementation((_containerId, _scope, itemPath) => {
-      if (itemPath === 'embedding-metrics/embedding_metrics.json') {
+    getItem.mock.mockImplementation((_containerId, scope, itemPath) => {
+      if (
+        scope === projectId &&
+        itemPath === 'embedding-metrics/embedding_metrics.json'
+      ) {
         return Promise.resolve({ statusCode: 200, result: streamContent });
       }
 
@@ -91,11 +95,187 @@ void describe('downloadPipelineArtifact', () => {
       content: '{"status":"ok"}',
     });
 
-    const attemptedPaths = new Set(
-      getItem.mock.calls.map((call) => call.arguments[2]),
+    assert.strictEqual(getItem.mock.callCount(), 1);
+    assert.deepStrictEqual(getItem.mock.calls[0]?.arguments, [
+      39106000,
+      projectId,
+      'embedding-metrics/embedding_metrics.json',
+    ]);
+  });
+
+  void it('probes fallback bare and unscoped container paths with bounded concurrency', async () => {
+    const fallbackArtifact: BuildArtifact = {
+      name: 'embedding-metrics',
+      source: 'source',
+      resource: {
+        type: 'Container',
+        data: '#/39106000/custom-root',
+        downloadUrl: 'https://example.com/container.zip',
+      },
+    };
+    getArtifacts.mock.mockImplementation(() =>
+      Promise.resolve([fallbackArtifact]),
     );
-    assert.ok(attemptedPaths.has('embedding_metrics.json'));
-    assert.ok(attemptedPaths.has('embedding-metrics/embedding_metrics.json'));
+
+    const perCallDelayMs = 35;
+    let inFlight = 0;
+    let peakInFlight = 0;
+
+    getItem.mock.mockImplementation(async (_containerId, scope, itemPath) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      try {
+        await delay(perCallDelayMs);
+        if (scope === undefined && itemPath === 'embedding_metrics.json') {
+          return {
+            statusCode: 200,
+            result: Readable.from(['{"fallback":"unscoped-bare"}']),
+          };
+        }
+        return { statusCode: 404, result: undefined };
+      } finally {
+        inFlight -= 1;
+      }
+    });
+
+    const start = performance.now();
+    const result = await downloadPipelineArtifact(connection, {
+      projectId,
+      runId,
+      artifactPath: 'embedding-metrics/embedding_metrics.json',
+    });
+    const elapsedMs = performance.now() - start;
+
+    assert.deepStrictEqual(result, {
+      artifact: 'embedding-metrics',
+      path: 'embedding_metrics.json',
+      content: '{"fallback":"unscoped-bare"}',
+    });
+    assert.strictEqual(getItem.mock.callCount(), 10);
+    // Primary probe runs alone, then fallback probes run with bounded concurrency (cap 3)
+    assert.ok(
+      peakInFlight >= 2 && peakInFlight <= 3,
+      `Expected bounded concurrency between 2 and 3, got ${peakInFlight}`,
+    );
+    // 10 serial calls at 35ms would take >= 350ms; 1 primary + 3 parallel waves takes ~140ms
+    assert.ok(
+      elapsedMs < perCallDelayMs * 8,
+      `Expected bounded parallel fallback to beat serial latency, took ${elapsedMs.toFixed(1)}ms`,
+    );
+  });
+
+  void it('selects the highest-priority fallback match deterministically and destroys losing streams', async () => {
+    const winningStream = Readable.from(['{"winner":"unscoped-prefixed"}']);
+    const losingStreamA = Readable.from(['{"loser":"double-prefixed"}']);
+    const losingStreamB = Readable.from(['{"loser":"bare"}']);
+
+    getItem.mock.mockImplementation(async (_containerId, scope, itemPath) => {
+      // Primary probe misses
+      if (
+        scope === projectId &&
+        itemPath === 'embedding-metrics/embedding_metrics.json'
+      ) {
+        return { statusCode: 404, result: undefined };
+      }
+      // Highest-priority fallback resolves slower than lower-priority fallbacks
+      if (
+        scope === undefined &&
+        itemPath === 'embedding-metrics/embedding_metrics.json'
+      ) {
+        await delay(40);
+        return { statusCode: 200, result: winningStream };
+      }
+      if (
+        scope === projectId &&
+        itemPath ===
+          'embedding-metrics/embedding-metrics/embedding_metrics.json'
+      ) {
+        await delay(5);
+        return { statusCode: 200, result: losingStreamA };
+      }
+      if (
+        scope === undefined &&
+        itemPath ===
+          'embedding-metrics/embedding-metrics/embedding_metrics.json'
+      ) {
+        await delay(15);
+        return { statusCode: 200, result: losingStreamB };
+      }
+      return { statusCode: 404, result: undefined };
+    });
+
+    const result = await downloadPipelineArtifact(connection, {
+      projectId,
+      runId,
+      artifactPath: 'embedding-metrics/embedding_metrics.json',
+    });
+
+    assert.deepStrictEqual(result, {
+      artifact: 'embedding-metrics',
+      path: 'embedding-metrics/embedding_metrics.json',
+      content: '{"winner":"unscoped-prefixed"}',
+    });
+    assert.strictEqual(losingStreamA.destroyed, true);
+    assert.strictEqual(losingStreamB.destroyed, true);
+  });
+
+  void it('propagates 403 authentication errors, stops further probing, and destroys in-flight streams', async () => {
+    const fallbackArtifact: BuildArtifact = {
+      name: 'embedding-metrics',
+      source: 'source',
+      resource: {
+        type: 'Container',
+        data: '#/39106000/custom-root',
+        downloadUrl: 'https://example.com/container.zip',
+      },
+    };
+    getArtifacts.mock.mockImplementation(() =>
+      Promise.resolve([fallbackArtifact]),
+    );
+
+    const inFlightStream = Readable.from(['{"inFlight":true}']);
+
+    getItem.mock.mockImplementation(async (_containerId, scope, itemPath) => {
+      if (
+        scope === projectId &&
+        itemPath === 'custom-root/embedding_metrics.json'
+      ) {
+        return { statusCode: 404, result: undefined };
+      }
+      if (
+        scope === undefined &&
+        itemPath === 'custom-root/embedding_metrics.json'
+      ) {
+        await delay(25);
+        throw new Error('HTTP 403 Forbidden');
+      }
+      if (
+        scope === projectId &&
+        itemPath === 'embedding-metrics/embedding_metrics.json'
+      ) {
+        await delay(5);
+        return { statusCode: 200, result: inFlightStream };
+      }
+      await delay(35);
+      return { statusCode: 404, result: undefined };
+    });
+
+    await assert.rejects(
+      () =>
+        downloadPipelineArtifact(connection, {
+          projectId,
+          runId,
+          artifactPath: 'embedding-metrics/embedding_metrics.json',
+        }),
+      AzureDevOpsAuthenticationError,
+    );
+
+    assert.strictEqual(inFlightStream.destroyed, true);
+    // Stopped launching remaining probes after 403 (fewer than all 10 candidates)
+    assert.ok(
+      getItem.mock.callCount() < 10,
+      `Expected probing to stop early on 403, got ${getItem.mock.callCount()} calls`,
+    );
   });
 
   void it('extracts matching file from PipelineArtifact ZIP via ToolContext.http', async () => {

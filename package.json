@@ -35,41 +35,6 @@
       "node -e \"require('node:child_process').execFileSync(process.platform==='win32'?'npm.cmd':'npm',['run','docs:check'],{stdio:'inherit',shell:process.platform==='win32'})\""
     ]
   },
-  "release-please": {
-    "release-type": "node",
-    "changelog-types": [
-      {
-        "type": "feat",
-        "section": "Features",
-        "hidden": false
-      },
-      {
-        "type": "fix",
-        "section": "Bug Fixes",
-        "hidden": false
-      },
-      {
-        "type": "chore",
-        "section": "Miscellaneous",
-        "hidden": false
-      },
-      {
-        "type": "docs",
-        "section": "Documentation",
-        "hidden": false
-      },
-      {
-        "type": "perf",
-        "section": "Performance Improvements",
-        "hidden": false
-      },
-      {
-        "type": "refactor",
-        "section": "Code Refactoring",
-        "hidden": false
-      }
-    ]
-  },
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
     "typecheck": "tsc --noEmit && npm run typecheck:tests",

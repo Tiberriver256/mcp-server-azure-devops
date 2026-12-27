@@ -4,6 +4,7 @@ import {
   CORE_WORK_ITEM_FIELDS,
   INTERNAL_HIDDEN_FIELDS,
   buildFormLayoutCacheKey,
+  buildWorkItemTypeMetadataCacheKey,
   extractWorkItemTypeMetadata,
   isInternalHiddenField,
   parseXmlFormLayout,
@@ -207,6 +208,27 @@ void describe('form-layout pure core', () => {
         buildFormLayoutCacheKey('orgB', 'proj', 'Bug'),
       );
     });
+
+    void it('builds normalized metadata cache keys distinct from form layout cache keys', () => {
+      const metadataKey = buildWorkItemTypeMetadataCacheKey(
+        ' Contoso ',
+        ' MyProject ',
+        ' User Story ',
+      );
+      assert.strictEqual(
+        metadataKey,
+        buildWorkItemTypeMetadataCacheKey('contoso', 'myproject', 'user story'),
+      );
+      assert.ok(metadataKey.startsWith('workItemTypeMetadata:'));
+      assert.notStrictEqual(
+        metadataKey,
+        buildFormLayoutCacheKey('contoso', 'myproject', 'user story'),
+      );
+      assert.notStrictEqual(
+        buildWorkItemTypeMetadataCacheKey('orgA', 'proj', 'Bug'),
+        buildWorkItemTypeMetadataCacheKey('orgB', 'proj', 'Bug'),
+      );
+    });
   });
 
   void describe('extractWorkItemTypeMetadata', () => {
@@ -333,6 +355,46 @@ void describe('form-layout pure core', () => {
       assert.strictEqual(meta.description, undefined);
       assert.deepStrictEqual(meta.visibleFields, ['System.Title']);
       assert.deepStrictEqual(meta.hiddenFields, ['WEF_123_Kanban.Column']);
+      assert.deepStrictEqual(meta.requiredFields, ['System.Title']);
+    });
+
+    void it('reuses preParsedLayout without re-reading or re-parsing xmlForm', () => {
+      let xmlFormReads = 0;
+      const preParsedLayout = parseXmlFormLayout(
+        '<FORM><Layout><Control FieldName="System.Title" /><Control FieldName="Custom.Hidden" Visible="false" /></Layout></FORM>',
+      );
+      const input = {
+        name: 'Bug',
+        get xmlForm(): string {
+          xmlFormReads += 1;
+          return '<FORM><Layout><Control FieldName="Should.Not.Be.Parsed" /></Layout></FORM>';
+        },
+        fieldInstances: [
+          {
+            referenceName: 'System.Title',
+            name: 'Title',
+            alwaysRequired: true,
+          },
+          {
+            referenceName: 'Custom.Hidden',
+            name: 'Hidden',
+            alwaysRequired: false,
+          },
+          {
+            referenceName: 'System.Watermark',
+            name: 'Watermark',
+            alwaysRequired: false,
+          },
+        ],
+      };
+
+      const meta = extractWorkItemTypeMetadata(input, 'Bug', preParsedLayout);
+      assert.strictEqual(xmlFormReads, 0);
+      assert.deepStrictEqual(meta.visibleFields, ['System.Title']);
+      assert.deepStrictEqual(meta.hiddenFields, [
+        'Custom.Hidden',
+        'System.Watermark',
+      ]);
       assert.deepStrictEqual(meta.requiredFields, ['System.Title']);
     });
 

@@ -32,6 +32,34 @@ export function asNonEmptyString(value: unknown): string | undefined {
 }
 
 /**
+ * Trim strings, skip empty or whitespace-only entries, and deduplicate
+ * case-insensitively while preserving first-seen casing and order.
+ */
+export function normalizeUniqueStrings(values?: readonly string[]): string[] {
+  if (!values || values.length === 0) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+
+  for (const raw of values) {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) {
+      continue;
+    }
+
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      normalized.push(trimmed);
+    }
+  }
+
+  return normalized;
+}
+
+/**
  * Cross-realm-safe `Date` check using `Object.prototype.toString`.
  */
 export function isDate(value: unknown): value is Date {

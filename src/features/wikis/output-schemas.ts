@@ -25,7 +25,7 @@ export const GetWikiPageOutputSchema = z.object({
   wikiId: z.string(),
   pagePath: z.string(),
   content: z.string(),
-  eTag: z.string().optional(),
+  version: z.string().optional(),
 });
 
 export const WikiPageOutputSchema = z.looseObject({

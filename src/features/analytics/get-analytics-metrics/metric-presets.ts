@@ -53,6 +53,82 @@ function buildFilterPrefix(clauses: readonly string[]): string {
   return `filter(${clauses.join(' and ')})/`;
 }
 
+interface DateWindowFields {
+  readonly lookbackField: string;
+  readonly rangeField: string;
+  readonly lookbackFormat: 'dateSk' | 'isoDateTime';
+}
+
+function appendDateWindowClauses(
+  clauses: string[],
+  input: GetAnalyticsMetricsInput,
+  now: Date,
+  fields: DateWindowFields,
+): void {
+  if (input.days !== undefined) {
+    const lookbackDate = computeLookbackUtcDate(input.days, now);
+    const minValue =
+      fields.lookbackFormat === 'dateSk'
+        ? formatUtcDateSk(lookbackDate)
+        : formatUtcIsoDateTime(lookbackDate);
+    clauses.push(`${fields.lookbackField} ge ${minValue}`);
+  }
+  if (input.startDate) {
+    clauses.push(`${fields.rangeField} ge ${input.startDate}`);
+  }
+  if (input.endDate) {
+    clauses.push(`${fields.rangeField} le ${input.endDate}`);
+  }
+}
+
+function appendStringFilter(
+  clauses: string[],
+  field: string,
+  value: string | undefined,
+): void {
+  if (value) {
+    clauses.push(`${field} eq ${escapeODataStringLiteral(value)}`);
+  }
+}
+
+function appendPipelineFilterClauses(
+  clauses: string[],
+  input: GetAnalyticsMetricsInput,
+  now: Date,
+): void {
+  appendDateWindowClauses(clauses, input, now, {
+    lookbackField: 'CompletedDateSK',
+    rangeField: 'CompletedDate',
+    lookbackFormat: 'dateSk',
+  });
+  appendStringFilter(clauses, 'Pipeline/PipelineName', input.pipelineName);
+  appendStringFilter(clauses, 'Branch/BranchName', input.branchName);
+}
+
+function appendTestFilterClauses(
+  clauses: string[],
+  input: GetAnalyticsMetricsInput,
+  now: Date,
+): void {
+  appendDateWindowClauses(clauses, input, now, {
+    lookbackField: 'DateSK',
+    rangeField: 'Date/Date',
+    lookbackFormat: 'dateSk',
+  });
+  appendStringFilter(clauses, 'Workflow', input.workflow);
+  appendStringFilter(clauses, 'Pipeline/PipelineName', input.pipelineName);
+  appendStringFilter(clauses, 'Branch/BranchName', input.branchName);
+}
+
+function appendWorkItemDimensionFilters(
+  clauses: string[],
+  input: GetAnalyticsMetricsInput,
+): void {
+  appendStringFilter(clauses, 'WorkItemType', input.workItemType);
+  appendStringFilter(clauses, 'Area/AreaPath', input.areaPath);
+  appendStringFilter(clauses, 'Iteration/IterationPath', input.iterationPath);
+}
+
 /**
  * Compile a curated metric preset into Microsoft's verified Azure DevOps
  * Analytics OData `$apply` aggregation query.
@@ -65,28 +141,7 @@ export function compileAnalyticsMetricPreset(
 
   switch (input.metric) {
     case 'pipeline_pass_rate': {
-      if (input.days !== undefined) {
-        const minDateSk = formatUtcDateSk(
-          computeLookbackUtcDate(input.days, now),
-        );
-        filterClauses.push(`CompletedDateSK ge ${minDateSk}`);
-      }
-      if (input.startDate) {
-        filterClauses.push(`CompletedDate ge ${input.startDate}`);
-      }
-      if (input.endDate) {
-        filterClauses.push(`CompletedDate le ${input.endDate}`);
-      }
-      if (input.pipelineName) {
-        filterClauses.push(
-          `Pipeline/PipelineName eq ${escapeODataStringLiteral(input.pipelineName)}`,
-        );
-      }
-      if (input.branchName) {
-        filterClauses.push(
-          `Branch/BranchName eq ${escapeODataStringLiteral(input.branchName)}`,
-        );
-      }
+      appendPipelineFilterClauses(filterClauses, input, now);
 
       const apply =
         `${buildFilterPrefix(filterClauses)}` +
@@ -113,28 +168,7 @@ export function compileAnalyticsMetricPreset(
     }
 
     case 'pipeline_duration_percentiles': {
-      if (input.days !== undefined) {
-        const minDateSk = formatUtcDateSk(
-          computeLookbackUtcDate(input.days, now),
-        );
-        filterClauses.push(`CompletedDateSK ge ${minDateSk}`);
-      }
-      if (input.startDate) {
-        filterClauses.push(`CompletedDate ge ${input.startDate}`);
-      }
-      if (input.endDate) {
-        filterClauses.push(`CompletedDate le ${input.endDate}`);
-      }
-      if (input.pipelineName) {
-        filterClauses.push(
-          `Pipeline/PipelineName eq ${escapeODataStringLiteral(input.pipelineName)}`,
-        );
-      }
-      if (input.branchName) {
-        filterClauses.push(
-          `Branch/BranchName eq ${escapeODataStringLiteral(input.branchName)}`,
-        );
-      }
+      appendPipelineFilterClauses(filterClauses, input, now);
 
       const apply =
         `${buildFilterPrefix(filterClauses)}` +
@@ -154,33 +188,7 @@ export function compileAnalyticsMetricPreset(
     }
 
     case 'flaky_tests': {
-      if (input.days !== undefined) {
-        const minDateSk = formatUtcDateSk(
-          computeLookbackUtcDate(input.days, now),
-        );
-        filterClauses.push(`DateSK ge ${minDateSk}`);
-      }
-      if (input.startDate) {
-        filterClauses.push(`Date/Date ge ${input.startDate}`);
-      }
-      if (input.endDate) {
-        filterClauses.push(`Date/Date le ${input.endDate}`);
-      }
-      if (input.workflow) {
-        filterClauses.push(
-          `Workflow eq ${escapeODataStringLiteral(input.workflow)}`,
-        );
-      }
-      if (input.pipelineName) {
-        filterClauses.push(
-          `Pipeline/PipelineName eq ${escapeODataStringLiteral(input.pipelineName)}`,
-        );
-      }
-      if (input.branchName) {
-        filterClauses.push(
-          `Branch/BranchName eq ${escapeODataStringLiteral(input.branchName)}`,
-        );
-      }
+      appendTestFilterClauses(filterClauses, input, now);
 
       const apply =
         `${buildFilterPrefix(filterClauses)}` +
@@ -208,33 +216,7 @@ export function compileAnalyticsMetricPreset(
     }
 
     case 'failed_tests': {
-      if (input.days !== undefined) {
-        const minDateSk = formatUtcDateSk(
-          computeLookbackUtcDate(input.days, now),
-        );
-        filterClauses.push(`DateSK ge ${minDateSk}`);
-      }
-      if (input.startDate) {
-        filterClauses.push(`Date/Date ge ${input.startDate}`);
-      }
-      if (input.endDate) {
-        filterClauses.push(`Date/Date le ${input.endDate}`);
-      }
-      if (input.workflow) {
-        filterClauses.push(
-          `Workflow eq ${escapeODataStringLiteral(input.workflow)}`,
-        );
-      }
-      if (input.pipelineName) {
-        filterClauses.push(
-          `Pipeline/PipelineName eq ${escapeODataStringLiteral(input.pipelineName)}`,
-        );
-      }
-      if (input.branchName) {
-        filterClauses.push(
-          `Branch/BranchName eq ${escapeODataStringLiteral(input.branchName)}`,
-        );
-      }
+      appendTestFilterClauses(filterClauses, input, now);
 
       const apply =
         `${buildFilterPrefix(filterClauses)}` +
@@ -263,33 +245,12 @@ export function compileAnalyticsMetricPreset(
 
     case 'work_item_cycle_time': {
       filterClauses.push("StateCategory eq 'Completed'");
-      if (input.days !== undefined) {
-        const minDateSk = formatUtcDateSk(
-          computeLookbackUtcDate(input.days, now),
-        );
-        filterClauses.push(`CompletedDateSK ge ${minDateSk}`);
-      }
-      if (input.startDate) {
-        filterClauses.push(`CompletedDate ge ${input.startDate}`);
-      }
-      if (input.endDate) {
-        filterClauses.push(`CompletedDate le ${input.endDate}`);
-      }
-      if (input.workItemType) {
-        filterClauses.push(
-          `WorkItemType eq ${escapeODataStringLiteral(input.workItemType)}`,
-        );
-      }
-      if (input.areaPath) {
-        filterClauses.push(
-          `Area/AreaPath eq ${escapeODataStringLiteral(input.areaPath)}`,
-        );
-      }
-      if (input.iterationPath) {
-        filterClauses.push(
-          `Iteration/IterationPath eq ${escapeODataStringLiteral(input.iterationPath)}`,
-        );
-      }
+      appendDateWindowClauses(filterClauses, input, now, {
+        lookbackField: 'CompletedDateSK',
+        rangeField: 'CompletedDate',
+        lookbackFormat: 'dateSk',
+      });
+      appendWorkItemDimensionFilters(filterClauses, input);
 
       const apply =
         `${buildFilterPrefix(filterClauses)}` +
@@ -308,33 +269,12 @@ export function compileAnalyticsMetricPreset(
     }
 
     case 'work_item_counts': {
-      if (input.days !== undefined) {
-        const minIso = formatUtcIsoDateTime(
-          computeLookbackUtcDate(input.days, now),
-        );
-        filterClauses.push(`ChangedDate ge ${minIso}`);
-      }
-      if (input.startDate) {
-        filterClauses.push(`ChangedDate ge ${input.startDate}`);
-      }
-      if (input.endDate) {
-        filterClauses.push(`ChangedDate le ${input.endDate}`);
-      }
-      if (input.workItemType) {
-        filterClauses.push(
-          `WorkItemType eq ${escapeODataStringLiteral(input.workItemType)}`,
-        );
-      }
-      if (input.areaPath) {
-        filterClauses.push(
-          `Area/AreaPath eq ${escapeODataStringLiteral(input.areaPath)}`,
-        );
-      }
-      if (input.iterationPath) {
-        filterClauses.push(
-          `Iteration/IterationPath eq ${escapeODataStringLiteral(input.iterationPath)}`,
-        );
-      }
+      appendDateWindowClauses(filterClauses, input, now, {
+        lookbackField: 'ChangedDate',
+        rangeField: 'ChangedDate',
+        lookbackFormat: 'isoDateTime',
+      });
+      appendWorkItemDimensionFilters(filterClauses, input);
 
       const apply =
         `${buildFilterPrefix(filterClauses)}` +

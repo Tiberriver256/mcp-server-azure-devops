@@ -1,9 +1,143 @@
-import type { UpdateWorkItemOptions } from './types.ts';
+import type { CreateWorkItemOptions, UpdateWorkItemOptions } from './types.ts';
 
 export interface WorkItemPatchOperation {
   readonly op: 'add' | 'replace' | 'remove' | 'test';
   readonly path: string;
   readonly value?: unknown;
+}
+
+type CommonWorkItemScalarFields = Pick<
+  UpdateWorkItemOptions,
+  | 'title'
+  | 'description'
+  | 'descriptionFormat'
+  | 'assignedTo'
+  | 'areaPath'
+  | 'iterationPath'
+  | 'priority'
+>;
+
+function appendCommonScalarFields(
+  document: WorkItemPatchOperation[],
+  options: CommonWorkItemScalarFields,
+  includeZeroPriority: boolean,
+): void {
+  if (options.title) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.Title',
+      value: options.title,
+    });
+  }
+
+  if (options.description) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.Description',
+      value: options.description,
+    });
+  }
+
+  if (options.descriptionFormat === 'markdown') {
+    document.push({
+      op: 'add',
+      path: '/multilineFieldsFormat/System.Description',
+      value: 'Markdown',
+    });
+  }
+
+  if (options.assignedTo) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.AssignedTo',
+      value: options.assignedTo,
+    });
+  }
+
+  if (options.areaPath) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.AreaPath',
+      value: options.areaPath,
+    });
+  }
+
+  if (options.iterationPath) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.IterationPath',
+      value: options.iterationPath,
+    });
+  }
+
+  if (
+    includeZeroPriority
+      ? options.priority !== undefined
+      : Boolean(options.priority)
+  ) {
+    document.push({
+      op: 'add',
+      path: '/fields/Microsoft.VSTS.Common.Priority',
+      value: options.priority,
+    });
+  }
+}
+
+function appendAdditionalFields(
+  document: WorkItemPatchOperation[],
+  additionalFields: UpdateWorkItemOptions['additionalFields'],
+): void {
+  if (additionalFields) {
+    for (const [key, value] of Object.entries(additionalFields)) {
+      document.push({
+        op: 'add',
+        path: `/fields/${key}`,
+        value,
+      });
+    }
+  }
+}
+
+/**
+ * Build the JSON Patch document for `create_work_item`.
+ *
+ * Validates that `options.title` is non-empty and throws `Title is required`
+ * before any API call is made.
+ */
+export function buildCreatePatchDocument(
+  options: CreateWorkItemOptions,
+  serverUrl?: string,
+): WorkItemPatchOperation[] {
+  if (!options.title) {
+    throw new Error('Title is required');
+  }
+
+  const document: WorkItemPatchOperation[] = [];
+
+  appendCommonScalarFields(document, options, true);
+
+  if (options.parentId) {
+    document.push({
+      op: 'add',
+      path: '/relations/-',
+      value: {
+        rel: 'System.LinkTypes.Hierarchy-Reverse',
+        url: `${serverUrl}/_apis/wit/workItems/${options.parentId}`,
+      },
+    });
+  }
+
+  if (options.tags && options.tags.length > 0) {
+    document.push({
+      op: 'add',
+      path: '/fields/System.Tags',
+      value: options.tags.join('; '),
+    });
+  }
+
+  appendAdditionalFields(document, options.additionalFields);
+
+  return document;
 }
 
 /**
@@ -75,61 +209,7 @@ export function buildUpdatePatchDocument(
 ): WorkItemPatchOperation[] {
   const document: WorkItemPatchOperation[] = [];
 
-  if (options.title) {
-    document.push({
-      op: 'add',
-      path: '/fields/System.Title',
-      value: options.title,
-    });
-  }
-
-  if (options.description) {
-    document.push({
-      op: 'add',
-      path: '/fields/System.Description',
-      value: options.description,
-    });
-  }
-
-  if (options.descriptionFormat === 'markdown') {
-    document.push({
-      op: 'add',
-      path: '/multilineFieldsFormat/System.Description',
-      value: 'Markdown',
-    });
-  }
-
-  if (options.assignedTo) {
-    document.push({
-      op: 'add',
-      path: '/fields/System.AssignedTo',
-      value: options.assignedTo,
-    });
-  }
-
-  if (options.areaPath) {
-    document.push({
-      op: 'add',
-      path: '/fields/System.AreaPath',
-      value: options.areaPath,
-    });
-  }
-
-  if (options.iterationPath) {
-    document.push({
-      op: 'add',
-      path: '/fields/System.IterationPath',
-      value: options.iterationPath,
-    });
-  }
-
-  if (options.priority) {
-    document.push({
-      op: 'add',
-      path: '/fields/Microsoft.VSTS.Common.Priority',
-      value: options.priority,
-    });
-  }
+  appendCommonScalarFields(document, options, false);
 
   if (options.state) {
     document.push({
@@ -157,15 +237,7 @@ export function buildUpdatePatchDocument(
     });
   }
 
-  if (options.additionalFields) {
-    for (const [key, value] of Object.entries(options.additionalFields)) {
-      document.push({
-        op: 'add',
-        path: `/fields/${key}`,
-        value,
-      });
-    }
-  }
+  appendAdditionalFields(document, options.additionalFields);
 
   return document;
 }

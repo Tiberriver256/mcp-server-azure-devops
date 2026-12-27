@@ -119,7 +119,7 @@ export const workItemsFeature: FeatureModule = {
     defineTool({
       name: 'list_my_work_items',
       description:
-        'List work items assigned to, created by, or recently accessed by the authenticated caller',
+        'List work items assigned to, created by, or recently accessed by the authenticated caller. Returns totalCount when the full result fits within the query window (and always in recent_activity mode) and omits totalCount when hasMore is true for WIQL modes.',
       schema: ListMyWorkItemsSchema,
       outputSchema: ListMyWorkItemsOutputSchema,
       readOnly: true,

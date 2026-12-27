@@ -2,7 +2,7 @@ export * from './schemas.ts';
 export * from './output-schemas.ts';
 export * from './wiki-client.ts';
 export { getWikis } from './get-wikis/feature.ts';
-export { getWikiPage, getWikiPageWithETag } from './get-wiki-page/feature.ts';
+export { getWikiPage } from './get-wiki-page/feature.ts';
 export { createWiki } from './create-wiki/feature.ts';
 export { updateWikiPage } from './update-wiki-page/feature.ts';
 export { listWikiPages, listWikiPagesPage } from './list-wiki-pages/feature.ts';
@@ -30,7 +30,7 @@ import {
   WikiPageOutputSchema,
 } from './output-schemas.ts';
 import { getWikis } from './get-wikis/feature.ts';
-import { getWikiPageWithETag } from './get-wiki-page/feature.ts';
+import { getWikiPageWithVersion } from './get-wiki-page/feature.ts';
 import { createWiki } from './create-wiki/feature.ts';
 import { updateWikiPage } from './update-wiki-page/feature.ts';
 import { listWikiPagesPage } from './list-wiki-pages/feature.ts';
@@ -63,7 +63,7 @@ export const wikisFeature: FeatureModule = {
       outputSchema: GetWikiPageOutputSchema,
       readOnly: true,
       handler: async (ctx, args) => {
-        const page = await getWikiPageWithETag(
+        const page = await getWikiPageWithVersion(
           {
             organizationId: args.organizationId ?? undefined,
             projectId: args.projectId ?? undefined,
@@ -77,7 +77,7 @@ export const wikisFeature: FeatureModule = {
             wikiId: args.wikiId,
             pagePath: args.pagePath,
             content: page.content,
-            ...(page.eTag !== undefined ? { eTag: page.eTag } : {}),
+            ...(page.version !== undefined ? { version: page.version } : {}),
           },
           page.content,
         );

@@ -37,6 +37,16 @@ void describe('search schemas', () => {
       assert.strictEqual(parsed.projectId, undefined);
     });
 
+    void it('defaults includeContent to true and includeSnippet to true', () => {
+      const parsed = SearchCodeSchema.parse({
+        searchText: 'hello',
+      });
+
+      assert.strictEqual(parsed.includeContent, true);
+      assert.strictEqual(parsed.includeSnippet, true);
+      assert.strictEqual(parsed.top, 100);
+    });
+
     void it('does not inject a placeholder organizationId when organizationId is omitted and AZURE_DEVOPS_ORG_URL is unset', () => {
       process.env.AZURE_DEVOPS_ORG_URL = '';
 

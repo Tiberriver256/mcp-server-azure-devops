@@ -7,6 +7,7 @@ import {
 } from '../../../shared/errors/index.ts';
 import { createHttpClient } from '../../../shared/http/http-client.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
+import { probeFirstWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import { streamToBuffer } from '../../../shared/utils/stream.ts';
 import { readZipArchive } from '../../../shared/utils/zip-reader.ts';
 import { readZipEntryTextAsync } from '../../../shared/utils/zip-reader-async.ts';
@@ -30,6 +31,27 @@ import type {
 
 export { buildContainerPathCandidates, normalizeArtifactPath, selectZipEntry };
 
+const CONTAINER_PROBE_CONCURRENCY = 3;
+
+function isDestroyableStream(value: unknown): value is { destroy: () => void } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'destroy' in value &&
+    typeof value.destroy === 'function'
+  );
+}
+
+function discardReadableStream(stream: NodeJS.ReadableStream): void {
+  if (isDestroyableStream(stream)) {
+    stream.destroy();
+    return;
+  }
+  if (typeof stream.resume === 'function') {
+    stream.resume();
+  }
+}
+
 async function getContainerItemStream(
   connection: WebApi,
   containerId: number,
@@ -49,22 +71,34 @@ async function getContainerItemStream(
     (scope, index, array) => array.indexOf(scope) === index,
   );
 
+  const probeTargets: Array<{ scope: string | undefined; path: string }> = [];
   for (const candidatePath of candidatePaths) {
     for (const scope of scopeCandidates) {
+      probeTargets.push({ scope, path: candidatePath });
+    }
+  }
+
+  return await probeFirstWithConcurrency(
+    probeTargets,
+    async ({ scope, path }) => {
       try {
         const response = await fileContainerApi.getItem(
           containerId,
           scope,
-          candidatePath,
+          path,
         );
 
         if (response.statusCode === 404) {
-          continue;
+          if (response.result) {
+            discardReadableStream(response.result);
+          }
+          return null;
         }
 
         if (response.result) {
-          return { stream: response.result, path: candidatePath };
+          return { stream: response.result, path };
         }
+        return null;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (/\b403\b|forbidden|access/i.test(message)) {
@@ -74,11 +108,14 @@ async function getContainerItemStream(
         }
         // Ignore other errors and try the next variation; the container API
         // returns 400 for invalid paths, which we treat as a miss.
+        return null;
       }
-    }
-  }
-
-  return null;
+    },
+    {
+      concurrency: CONTAINER_PROBE_CONCURRENCY,
+      onDiscard: ({ stream }) => discardReadableStream(stream),
+    },
+  );
 }
 
 async function downloadFromContainer(
