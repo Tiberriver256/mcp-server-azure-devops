@@ -66,6 +66,7 @@ import type {
   CreateSessionOptions,
   DetectedGitRemoteInfo,
   ReportProgressFn,
+  SharedMetadataCacheHandle,
   ToolContext,
 } from './shared/session/azure-devops-session.ts';
 import type {
@@ -200,6 +201,28 @@ const toolCatalogMemoCache = new WeakMap<
   readonly FeatureModule[],
   WeakMap<ReadonlySet<string>, Map<string, MemoizedToolCatalogEntry>>
 >();
+
+const inFlightDynamicSchemasByCache = new WeakMap<
+  SharedMetadataCacheHandle,
+  Map<string, Promise<StaticListToolsResult>>
+>();
+
+const inFlightCompletionsBySession = new WeakMap<
+  Map<string, unknown>,
+  Map<string, Promise<readonly string[]>>
+>();
+
+function getOrCreateInFlightMap<K extends object, V>(
+  weakMap: WeakMap<K, Map<string, Promise<V>>>,
+  key: K,
+): Map<string, Promise<V>> {
+  let inFlightMap = weakMap.get(key);
+  if (!inFlightMap) {
+    inFlightMap = new Map<string, Promise<V>>();
+    weakMap.set(key, inFlightMap);
+  }
+  return inFlightMap;
+}
 
 function buildToolCatalogCacheKey(options: {
   readonly toolsets?: readonly string[];
@@ -703,22 +726,61 @@ export function createAzureDevOpsServerFromModules(
     fetcher: () => Promise<readonly string[]>,
     fallback: readonly string[] = [],
   ): Promise<readonly string[]> => {
+    const sessionCache = session.sessionCache;
+    if (!sessionCache) {
+      try {
+        const live = await fetcher();
+        return [...live, ...fallback];
+      } catch {
+        return fallback;
+      }
+    }
+
     const now = Date.now();
-    const rawCached = session.sessionCache?.get(cacheKey);
+    const rawCached = sessionCache.get(cacheKey);
     if (isCompletionCacheEntry(rawCached)) {
       if (isCompletionCacheFresh(rawCached, now)) {
         return rawCached.candidates;
       }
-      session.sessionCache?.delete(cacheKey);
+      sessionCache.delete(cacheKey);
     }
-    try {
+
+    const inFlightMap = getOrCreateInFlightMap(
+      inFlightCompletionsBySession,
+      sessionCache,
+    );
+    const existingInFlight = inFlightMap.get(cacheKey);
+    if (existingInFlight) {
+      try {
+        return await existingInFlight;
+      } catch {
+        return fallback;
+      }
+    }
+
+    const inFlightPromise: Promise<readonly string[]> = (async () => {
       const live = await fetcher();
       const merged = [...live, ...fallback];
-      session.sessionCache?.set(cacheKey, {
+      sessionCache.set(cacheKey, {
         candidates: merged,
-        expiresAtMs: now + COMPLETION_CACHE_TTL_MS,
+        expiresAtMs: Date.now() + COMPLETION_CACHE_TTL_MS,
       } satisfies CompletionCacheEntry);
       return merged;
+    })().finally(() => {
+      if (inFlightMap.get(cacheKey) === inFlightPromise) {
+        inFlightMap.delete(cacheKey);
+      }
+      if (
+        inFlightMap.size === 0 &&
+        inFlightCompletionsBySession.get(sessionCache) === inFlightMap
+      ) {
+        inFlightCompletionsBySession.delete(sessionCache);
+      }
+    });
+
+    inFlightMap.set(cacheKey, inFlightPromise);
+    try {
+      return await inFlightPromise;
     } catch {
       return fallback;
     }
@@ -890,7 +952,11 @@ export function createAzureDevOpsServerFromModules(
     taskStoreState = createTaskStoreState<McpCallToolResult>();
     sessionLogLevels.clear();
     // Clear only request/session-owned state; never clear injected shared caches.
-    session.sessionCache?.clear();
+    if (session.sessionCache) {
+      inFlightDynamicSchemasByCache.delete(session.sessionCache);
+      inFlightCompletionsBySession.delete(session.sessionCache);
+      session.sessionCache.clear();
+    }
     disposeAzureDevOpsSession(session);
     eventEngine?.cleanupSession(sessionId);
     if (ownsEventEngine) {
@@ -917,6 +983,7 @@ export function createAzureDevOpsServerFromModules(
     workspaceHintInFlight = undefined;
     session.sessionCache?.delete(WORKSPACE_HINT_CACHE_KEY);
     if (session.sessionCache) {
+      inFlightDynamicSchemasByCache.delete(session.sessionCache);
       for (const key of Array.from(session.sessionCache.keys())) {
         if (key.startsWith(DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX)) {
           session.sessionCache.delete(key);
@@ -1040,14 +1107,15 @@ export function createAzureDevOpsServerFromModules(
     const dynamicOrgKey =
       session.baseUrls.organization ?? session.baseUrls.collection ?? 'default';
     const cacheKey = `${DYNAMIC_WORK_ITEM_TOOLS_CACHE_PREFIX}${dynamicOrgKey.trim().toLowerCase()}\0${targetProject.trim().toLowerCase()}\0${toolCatalogCacheKey}`;
-    const schemaCache = session.sharedMetadataCache ?? session.sessionCache;
+    const schemaCache: SharedMetadataCacheHandle | undefined =
+      session.sharedMetadataCache ?? session.sessionCache;
     const cached =
       schemaCache?.get(cacheKey) ?? session.sessionCache?.get(cacheKey);
     if (isDynamicWorkItemToolsCacheEntry(cached)) {
       return cached.result;
     }
 
-    try {
+    const loadDynamicSchemas = async (): Promise<StaticListToolsResult> => {
       const enrichedResult = await withStrictTimeout(
         (async () => {
           const connection = await session.getWebApi();
@@ -1111,6 +1179,38 @@ export function createAzureDevOpsServerFromModules(
         } satisfies DynamicWorkItemToolsCacheEntry);
       }
       return enrichedResult;
+    };
+
+    try {
+      if (schemaCache?.runInFlight) {
+        return await schemaCache.runInFlight(cacheKey, loadDynamicSchemas);
+      }
+      if (schemaCache) {
+        const inFlightKey = `${generation}\0${cacheKey}`;
+        const inFlightMap = getOrCreateInFlightMap(
+          inFlightDynamicSchemasByCache,
+          schemaCache,
+        );
+        const existingInFlight = inFlightMap.get(inFlightKey);
+        if (existingInFlight) {
+          return await existingInFlight;
+        }
+        const pending: Promise<StaticListToolsResult> =
+          loadDynamicSchemas().finally(() => {
+            if (inFlightMap.get(inFlightKey) === pending) {
+              inFlightMap.delete(inFlightKey);
+            }
+            if (
+              inFlightMap.size === 0 &&
+              inFlightDynamicSchemasByCache.get(schemaCache) === inFlightMap
+            ) {
+              inFlightDynamicSchemasByCache.delete(schemaCache);
+            }
+          });
+        inFlightMap.set(inFlightKey, pending);
+        return await pending;
+      }
+      return await loadDynamicSchemas();
     } catch {
       if (generation === rootsGeneration) {
         // Cache fallback only in per-request/session state so transient errors

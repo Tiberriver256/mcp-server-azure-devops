@@ -571,4 +571,269 @@ void describe('Dynamic process-aware work item outputSchema in tools/list', () =
       await pair.close();
     }
   });
+
+  void it('coalesces concurrent cold-cache tools/list calls into a single upstream metadata fetch', async () => {
+    let releaseFetch!: () => void;
+    const fetchGate = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+    let startedResolve!: () => void;
+    const fetchStarted = new Promise<void>((resolve) => {
+      startedResolve = resolve;
+    });
+
+    const getWorkItemTypes = mock.fn(async () => {
+      startedResolve();
+      await fetchGate;
+      return [{ name: 'User Story', xmlForm: AGILE_STORY_XML }];
+    });
+    const getFields = mock.fn(() =>
+      Promise.resolve([
+        {
+          referenceName: 'Custom.ReleaseTrack',
+          name: 'Release Track',
+          type: 0,
+        },
+      ]),
+    );
+
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getWorkItemTrackingApi: () =>
+        Promise.resolve({ getWorkItemTypes, getFields }),
+    } as unknown as WebApi;
+
+    const server = createAzureDevOpsServer(baseConfig, {
+      webApiFactory: () => Promise.resolve(mockWebApi),
+    });
+    const pair = await connectPair(server);
+    try {
+      const req1 = pair.client.listTools();
+      await fetchStarted;
+      const req2 = pair.client.listTools();
+      const req3 = pair.client.listTools();
+      await delay(10);
+      releaseFetch();
+
+      const [res1, res2, res3] = await Promise.all([req1, req2, req3]);
+      for (const raw of [res1, res2, res3]) {
+        const listed = ListToolsResultSchema.parse(raw);
+        const gwi = listed.tools.find((t) => t.name === 'get_work_item');
+        assert.ok(gwi?.outputSchema);
+        const props = (
+          gwi.outputSchema as unknown as {
+            properties: { fields: { properties?: Record<string, unknown> } };
+          }
+        ).properties.fields.properties;
+        assert.ok(props && Object.hasOwn(props, 'Custom.ReleaseTrack'));
+      }
+      assert.strictEqual(getWorkItemTypes.mock.callCount(), 1);
+      assert.strictEqual(getFields.mock.callCount(), 1);
+    } finally {
+      await pair.close();
+    }
+  });
+
+  void it('clears in-flight dynamic schema entries on roots/list_changed without clobbering new generation fetches', async () => {
+    let activeRoot = 'file:///workspace/agile-repo';
+    let agileStartedResolve!: () => void;
+    const agileStarted = new Promise<void>((resolve) => {
+      agileStartedResolve = resolve;
+    });
+    let releaseAgile!: () => void;
+    const agileGate = new Promise<void>((resolve) => {
+      releaseAgile = resolve;
+    });
+
+    let scrumStartedResolve!: () => void;
+    const scrumStarted = new Promise<void>((resolve) => {
+      scrumStartedResolve = resolve;
+    });
+    let releaseScrum!: () => void;
+    const scrumGate = new Promise<void>((resolve) => {
+      releaseScrum = resolve;
+    });
+
+    const getWorkItemTypes = mock.fn(async (project: string) => {
+      if (project === 'AgileProject') {
+        agileStartedResolve();
+        await agileGate;
+        return [{ name: 'User Story', xmlForm: AGILE_STORY_XML }];
+      }
+      scrumStartedResolve();
+      await scrumGate;
+      return [{ name: 'Product Backlog Item', xmlForm: SCRUM_PBI_XML }];
+    });
+
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getWorkItemTrackingApi: () => Promise.resolve({ getWorkItemTypes }),
+    } as unknown as WebApi;
+
+    const server = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'test-pat',
+        toolsets: ['work-items'],
+      },
+      {
+        webApiFactory: () => Promise.resolve(mockWebApi),
+        detectGitRemote: (cwd: string) =>
+          cwd.includes('agile-repo')
+            ? {
+                orgUrl: 'https://dev.azure.com/contoso',
+                project: 'AgileProject',
+                repository: 'agile-repo',
+                isCloud: true,
+              }
+            : {
+                orgUrl: 'https://dev.azure.com/contoso',
+                project: 'ScrumProject',
+                repository: 'scrum-repo',
+                isCloud: true,
+              },
+      },
+    );
+
+    const pair = await connectPair(server, { withRoots: true });
+    pair.client.setRequestHandler(ListRootsRequestSchema, () => ({
+      roots: [{ uri: activeRoot }],
+    }));
+
+    try {
+      // Generation 0: two concurrent callers share AgileProject fetch
+      const gen0Req1 = pair.client.listTools();
+      await agileStarted;
+      const gen0Req2 = pair.client.listTools();
+      await delay(10);
+
+      // Switch roots mid-flight
+      activeRoot = 'file:///workspace/scrum-repo';
+      await pair.client.sendRootsListChanged();
+      await delay(20);
+
+      // Generation 1: starts ScrumProject fetch while AgileProject is still pending
+      const gen1Req1 = pair.client.listTools();
+      await scrumStarted;
+
+      // Finish stale generation 0 first; its finally() must not clobber generation 1
+      releaseAgile();
+      await Promise.all([gen0Req1, gen0Req2]);
+
+      // Another generation 1 caller joins the in-flight ScrumProject fetch
+      const gen1Req2 = pair.client.listTools();
+      await delay(10);
+      releaseScrum();
+
+      const [gen1Res1, gen1Res2] = await Promise.all([gen1Req1, gen1Req2]);
+      for (const raw of [gen1Res1, gen1Res2]) {
+        const listed = ListToolsResultSchema.parse(raw);
+        const gwi = listed.tools.find((t) => t.name === 'get_work_item');
+        assert.ok(gwi?.outputSchema);
+        const props = (
+          gwi.outputSchema as unknown as {
+            properties: { fields: { properties?: Record<string, unknown> } };
+          }
+        ).properties.fields.properties;
+        assert.ok(props && Object.hasOwn(props, 'Custom.ScrumRisk'));
+        assert.strictEqual(Object.hasOwn(props, 'Custom.ReleaseTrack'), false);
+      }
+
+      assert.strictEqual(getWorkItemTypes.mock.callCount(), 2);
+    } finally {
+      await pair.close();
+    }
+  });
+
+  void it('recovers cleanly after concurrent cold-cache schema fetch rejection once invalidated', async () => {
+    let attempt = 0;
+    let firstAttemptStartedResolve!: () => void;
+    const firstAttemptStarted = new Promise<void>((resolve) => {
+      firstAttemptStartedResolve = resolve;
+    });
+    let releaseFirstAttempt!: () => void;
+    const firstAttemptGate = new Promise<void>((resolve) => {
+      releaseFirstAttempt = resolve;
+    });
+
+    const getWorkItemTypes = mock.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        firstAttemptStartedResolve();
+        await firstAttemptGate;
+        throw new Error('transient 503');
+      }
+      return [{ name: 'User Story', xmlForm: AGILE_STORY_XML }];
+    });
+
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getWorkItemTrackingApi: () => Promise.resolve({ getWorkItemTypes }),
+    } as unknown as WebApi;
+
+    const server = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'test-pat',
+        toolsets: ['work-items'],
+      },
+      {
+        webApiFactory: () => Promise.resolve(mockWebApi),
+        detectGitRemote: () => ({
+          orgUrl: 'https://dev.azure.com/contoso',
+          project: 'AgileProject',
+          repository: 'agile-repo',
+          isCloud: true,
+        }),
+      },
+    );
+
+    const pair = await connectPair(server, { withRoots: true });
+    pair.client.setRequestHandler(ListRootsRequestSchema, () => ({
+      roots: [{ uri: 'file:///workspace/agile-repo' }],
+    }));
+
+    try {
+      const req1 = pair.client.listTools();
+      await firstAttemptStarted;
+      const req2 = pair.client.listTools();
+      await delay(10);
+      releaseFirstAttempt();
+
+      const [res1, res2] = await Promise.all([req1, req2]);
+      for (const raw of [res1, res2]) {
+        const listed = ListToolsResultSchema.parse(raw);
+        const gwi = listed.tools.find((t) => t.name === 'get_work_item');
+        assert.ok(gwi?.outputSchema);
+        const fieldsSchema = (
+          gwi.outputSchema as unknown as {
+            properties: { fields: Record<string, unknown> };
+          }
+        ).properties.fields;
+        assert.strictEqual(Object.hasOwn(fieldsSchema, 'properties'), false);
+      }
+      assert.strictEqual(getWorkItemTypes.mock.callCount(), 1);
+
+      // Invalidate session cache via roots/list_changed; retry must succeed cleanly
+      await pair.client.sendRootsListChanged();
+      await delay(20);
+
+      const retried = ListToolsResultSchema.parse(
+        await pair.client.listTools(),
+      );
+      const retriedGwi = retried.tools.find((t) => t.name === 'get_work_item');
+      assert.ok(retriedGwi?.outputSchema);
+      const props = (
+        retriedGwi.outputSchema as unknown as {
+          properties: { fields: { properties?: Record<string, unknown> } };
+        }
+      ).properties.fields.properties;
+      assert.ok(props && Object.hasOwn(props, 'Custom.ReleaseTrack'));
+      assert.strictEqual(getWorkItemTypes.mock.callCount(), 2);
+    } finally {
+      await pair.close();
+    }
+  });
 });

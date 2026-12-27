@@ -201,6 +201,7 @@ function disposeWebApiPromise(pending: Promise<WebApi>): void {
 export class HttpCredentialCacheStore {
   private readonly webApiCache: BoundedLruTtlCache<Promise<WebApi>>;
   private readonly metadataCache: BoundedLruTtlCache<unknown>;
+  private readonly inFlightMetadata = new Map<string, Promise<unknown>>();
   private readonly providerIds = new WeakMap<AuthProvider, number>();
   private nextProviderId = 0;
 
@@ -264,6 +265,23 @@ export class HttpCredentialCacheStore {
         this.metadataCache.set(`${keyPrefix}${key}`, value, setOptions);
       },
       delete: (key: string) => this.metadataCache.delete(`${keyPrefix}${key}`),
+      runInFlight: <T>(key: string, load: () => Promise<T>): Promise<T> => {
+        const scopedKey = `${keyPrefix}${key}`;
+        const existing = this.inFlightMetadata.get(scopedKey);
+        if (existing) {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- callers sharing a cache key share the same loader result type
+          return existing as Promise<T>;
+        }
+        const pending: Promise<T> = Promise.resolve()
+          .then(load)
+          .finally(() => {
+            if (this.inFlightMetadata.get(scopedKey) === pending) {
+              this.inFlightMetadata.delete(scopedKey);
+            }
+          });
+        this.inFlightMetadata.set(scopedKey, pending);
+        return pending;
+      },
     };
 
     return {
@@ -276,6 +294,7 @@ export class HttpCredentialCacheStore {
   clear(): void {
     this.webApiCache.clear();
     this.metadataCache.clear();
+    this.inFlightMetadata.clear();
   }
 
   getStats(): HttpCredentialCacheStats {

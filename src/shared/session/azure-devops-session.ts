@@ -115,6 +115,7 @@ export interface SharedMetadataCacheHandle {
   get(key: string): unknown;
   set(key: string, value: unknown): void;
   delete(key: string): boolean | void;
+  runInFlight?<T>(key: string, load: () => Promise<T>): Promise<T>;
 }
 
 export interface ToolContext {

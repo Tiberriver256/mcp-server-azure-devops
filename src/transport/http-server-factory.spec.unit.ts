@@ -1166,4 +1166,563 @@ void describe('createHttpServerFactory credential-scoped shared caches', () => {
       ],
     );
   });
+
+  void it('coalesces concurrent cold-cache stateless HTTP tools/list requests per credential partition while isolating different partitions', async (t) => {
+    const aliceCounters: MockWitCounters = {
+      resourceAreasCalls: 0,
+      workItemTypesCalls: 0,
+      fieldsCalls: 0,
+      getWorkItemCalls: 0,
+    };
+    const bobCounters: MockWitCounters = {
+      resourceAreasCalls: 0,
+      workItemTypesCalls: 0,
+      fieldsCalls: 0,
+      getWorkItemCalls: 0,
+    };
+
+    let aliceStartedResolve!: () => void;
+    const aliceStarted = new Promise<void>((resolve) => {
+      aliceStartedResolve = resolve;
+    });
+    let releaseAlice!: () => void;
+    const aliceGate = new Promise<void>((resolve) => {
+      releaseAlice = resolve;
+    });
+
+    let bobStartedResolve!: () => void;
+    const bobStarted = new Promise<void>((resolve) => {
+      bobStartedResolve = resolve;
+    });
+    let releaseBob!: () => void;
+    const bobGate = new Promise<void>((resolve) => {
+      releaseBob = resolve;
+    });
+
+    const createDelayedWebApi = (
+      counters: MockWitCounters,
+      label: string,
+      onStart: () => void,
+      gate: Promise<void>,
+    ): WebApi =>
+      ({
+        serverUrl: 'https://dev.azure.com/contoso',
+        getWorkItemTrackingApi: () =>
+          Promise.resolve({
+            getWorkItemTypes: async () => {
+              counters.workItemTypesCalls += 1;
+              onStart();
+              await gate;
+              return [
+                {
+                  name: 'Task',
+                  fields: [
+                    { referenceName: 'System.Title', name: 'Title' },
+                    {
+                      referenceName: `Custom.${label}Field`,
+                      name: `${label} Field`,
+                    },
+                  ],
+                },
+              ];
+            },
+            getFields: () => {
+              counters.fieldsCalls += 1;
+              return Promise.resolve([
+                {
+                  referenceName: `Custom.${label}Field`,
+                  name: `${label} Field`,
+                  type: 'string',
+                },
+              ]);
+            },
+          }),
+      }) as unknown as WebApi;
+
+    const aliceWebApi = createDelayedWebApi(
+      aliceCounters,
+      'Alice',
+      aliceStartedResolve,
+      aliceGate,
+    );
+    const bobWebApi = createDelayedWebApi(
+      bobCounters,
+      'Bob',
+      bobStartedResolve,
+      bobGate,
+    );
+    const aliceProvider = fakeEntraProvider('ado-token-alice');
+    const bobProvider = fakeEntraProvider('ado-token-bob');
+    const sharedEventEngine = new EventEngine({
+      bufferSize: 10,
+      pollIntervalMs: 60_000,
+    });
+    t.after(() => sharedEventEngine.close());
+
+    const factory = createHttpServerFactory(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.EntraObo,
+        defaultProject: 'ProjA',
+        toolsets: ['work-items'],
+      },
+      {
+        allowPerRequestPat: false,
+        eventBufferSize: 10,
+        eventPollIntervalMs: 60_000,
+      },
+      sharedEventEngine,
+      (cfg, deps) =>
+        createAzureDevOpsServer(cfg, {
+          ...deps,
+          webApiFactory: () =>
+            Promise.resolve(
+              deps?.authProvider === aliceProvider ? aliceWebApi : bobWebApi,
+            ),
+        }),
+    );
+
+    let aliceAuthCalls = 0;
+    let aliceSecondArrivedResolve!: () => void;
+    const aliceSecondArrived = new Promise<void>((resolve) => {
+      aliceSecondArrivedResolve = resolve;
+    });
+    let bobAuthCalls = 0;
+    let bobSecondArrivedResolve!: () => void;
+    const bobSecondArrived = new Promise<void>((resolve) => {
+      bobSecondArrivedResolve = resolve;
+    });
+
+    const started = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      enableJsonResponse: true,
+      version: '1.0.0',
+      authenticateRequest: (req): Promise<EntraRequestAuthResult> => {
+        const who = req.headers['x-test-user'];
+        if (who === 'bob') {
+          bobAuthCalls += 1;
+          if (bobAuthCalls === 2) {
+            bobSecondArrivedResolve();
+          }
+          return Promise.resolve({
+            ok: true,
+            user: { oid: 'oid-bob', tid: 'tid-1' },
+            authProvider: bobProvider,
+            tokenExpiresAt: Date.now() + 60_000,
+          });
+        }
+        aliceAuthCalls += 1;
+        if (aliceAuthCalls === 2) {
+          aliceSecondArrivedResolve();
+        }
+        return Promise.resolve({
+          ok: true,
+          user: { oid: 'oid-alice', tid: 'tid-1' },
+          authProvider: aliceProvider,
+          tokenExpiresAt: Date.now() + 60_000,
+        });
+      },
+      createServer: factory,
+    });
+    t.after(() => started.close());
+
+    const aliceReq1 = postStatelessRpc(
+      started.url,
+      { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+      { 'x-test-user': 'alice' },
+    );
+    await aliceStarted;
+    const aliceReq2 = postStatelessRpc(
+      started.url,
+      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+      { 'x-test-user': 'alice' },
+    );
+    const bobReq1 = postStatelessRpc(
+      started.url,
+      { jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} },
+      { 'x-test-user': 'bob' },
+    );
+    await bobStarted;
+    const bobReq2 = postStatelessRpc(
+      started.url,
+      { jsonrpc: '2.0', id: 4, method: 'tools/list', params: {} },
+      { 'x-test-user': 'bob' },
+    );
+
+    await Promise.all([aliceSecondArrived, bobSecondArrived]);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    releaseAlice();
+    releaseBob();
+
+    const [aliceRes1, aliceRes2, bobRes1, bobRes2] = await Promise.all([
+      aliceReq1,
+      aliceReq2,
+      bobReq1,
+      bobReq2,
+    ]);
+
+    for (const res of [aliceRes1, aliceRes2]) {
+      assert.equal(res.status, 200);
+      assert.ok(JSON.stringify(res.json).includes('Custom.AliceField'));
+      assert.equal(JSON.stringify(res.json).includes('Custom.BobField'), false);
+    }
+    for (const res of [bobRes1, bobRes2]) {
+      assert.equal(res.status, 200);
+      assert.ok(JSON.stringify(res.json).includes('Custom.BobField'));
+      assert.equal(
+        JSON.stringify(res.json).includes('Custom.AliceField'),
+        false,
+      );
+    }
+
+    assert.equal(aliceCounters.workItemTypesCalls, 1);
+    assert.equal(aliceCounters.fieldsCalls, 1);
+    assert.equal(bobCounters.workItemTypesCalls, 1);
+    assert.equal(bobCounters.fieldsCalls, 1);
+  });
+
+  void it('recovers cleanly on subsequent stateless HTTP tools/list requests after concurrent failure or timeout', async (t) => {
+    let attempt = 0;
+    let failStartedResolve!: () => void;
+    const failStarted = new Promise<void>((resolve) => {
+      failStartedResolve = resolve;
+    });
+    let releaseFail!: () => void;
+    const failGate = new Promise<void>((resolve) => {
+      releaseFail = resolve;
+    });
+
+    const webApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getWorkItemTrackingApi: () =>
+        Promise.resolve({
+          getWorkItemTypes: async () => {
+            attempt += 1;
+            if (attempt === 1) {
+              failStartedResolve();
+              await failGate;
+              throw new Error('transient 503');
+            }
+            return [
+              {
+                name: 'Task',
+                fields: [
+                  { referenceName: 'System.Title', name: 'Title' },
+                  { referenceName: 'Custom.RecoveredField', name: 'Recovered' },
+                ],
+              },
+            ];
+          },
+          getFields: () =>
+            Promise.resolve([
+              {
+                referenceName: 'Custom.RecoveredField',
+                name: 'Recovered',
+                type: 'string',
+              },
+            ]),
+        }),
+    } as unknown as WebApi;
+
+    const aliceProvider = fakeEntraProvider('ado-token-recover');
+    const sharedEventEngine = new EventEngine({
+      bufferSize: 10,
+      pollIntervalMs: 60_000,
+    });
+    t.after(() => sharedEventEngine.close());
+
+    const factory = createHttpServerFactory(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.EntraObo,
+        defaultProject: 'ProjA',
+        toolsets: ['work-items'],
+      },
+      {
+        allowPerRequestPat: false,
+        eventBufferSize: 10,
+        eventPollIntervalMs: 60_000,
+      },
+      sharedEventEngine,
+      (cfg, deps) =>
+        createAzureDevOpsServer(cfg, {
+          ...deps,
+          webApiFactory: () => Promise.resolve(webApi),
+        }),
+    );
+
+    let authCalls = 0;
+    let secondReqArrivedResolve!: () => void;
+    const secondReqArrived = new Promise<void>((resolve) => {
+      secondReqArrivedResolve = resolve;
+    });
+
+    const started = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      enableJsonResponse: true,
+      version: '1.0.0',
+      authenticateRequest: (): Promise<EntraRequestAuthResult> => {
+        authCalls += 1;
+        if (authCalls === 2) {
+          secondReqArrivedResolve();
+        }
+        return Promise.resolve({
+          ok: true,
+          user: { oid: 'oid-recover', tid: 'tid-1' },
+          authProvider: aliceProvider,
+          tokenExpiresAt: Date.now() + 60_000,
+        });
+      },
+      createServer: factory,
+    });
+    t.after(() => started.close());
+
+    // 1. Two concurrent requests join the failing fetch -> both fall back to static schema
+    const req1 = postStatelessRpc(started.url, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/list',
+      params: {},
+    });
+    await failStarted;
+    const req2 = postStatelessRpc(started.url, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/list',
+      params: {},
+    });
+    await secondReqArrived;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    releaseFail();
+
+    const [res1, res2] = await Promise.all([req1, req2]);
+    assert.equal(res1.status, 200);
+    assert.equal(res2.status, 200);
+    assert.equal(
+      JSON.stringify(res1.json).includes('Custom.RecoveredField'),
+      false,
+    );
+    assert.equal(
+      JSON.stringify(res2.json).includes('Custom.RecoveredField'),
+      false,
+    );
+    assert.equal(attempt, 1);
+
+    // 2. Subsequent request retries cleanly (sharedMetadataCache & inFlightMetadata were not poisoned)
+    const res3 = await postStatelessRpc(started.url, {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/list',
+      params: {},
+    });
+    assert.equal(res3.status, 200);
+    assert.ok(JSON.stringify(res3.json).includes('Custom.RecoveredField'));
+    assert.equal(attempt, 2);
+
+    // 3. Subsequent request hits the warm shared cache
+    const res4 = await postStatelessRpc(started.url, {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/list',
+      params: {},
+    });
+    assert.equal(res4.status, 200);
+    assert.ok(JSON.stringify(res4.json).includes('Custom.RecoveredField'));
+    assert.equal(attempt, 2);
+  });
+
+  void it('clears inFlightMetadata in HttpCredentialCacheStore.clear() without letting stale promises evict newer entries', async () => {
+    const store = new HttpCredentialCacheStore();
+    const handle1 = store.createScopedHandles({ personalAccessToken: 'pat-a' });
+    const handle2 = store.createScopedHandles({ personalAccessToken: 'pat-a' });
+
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+
+    let calls = 0;
+    assert.ok(handle1.sharedMetadataCache.runInFlight);
+    assert.ok(handle2.sharedMetadataCache.runInFlight);
+
+    const p1 = handle1.sharedMetadataCache.runInFlight(
+      'schema:key',
+      async () => {
+        calls += 1;
+        await firstGate;
+        return 'first';
+      },
+    );
+
+    // Clear store mid-flight
+    store.clear();
+
+    const p2 = handle2.sharedMetadataCache.runInFlight(
+      'schema:key',
+      async () => {
+        calls += 1;
+        await secondGate;
+        return 'second';
+      },
+    );
+
+    // Settle stale p1 first; its finally() must not delete p2
+    releaseFirst();
+    assert.equal(await p1, 'first');
+
+    // A third caller arriving while p2 is still pending must join p2
+    const p3 = handle1.sharedMetadataCache.runInFlight('schema:key', () => {
+      calls += 1;
+      return Promise.resolve('third');
+    });
+    releaseSecond();
+
+    assert.equal(await p2, 'second');
+    assert.equal(await p3, 'second');
+    assert.equal(calls, 2);
+  });
+
+  void it('recovers cleanly on subsequent stateless HTTP tools/list requests after concurrent schema timeout', async (t) => {
+    let attempt = 0;
+    let releaseHung!: () => void;
+    const hungGate = new Promise<void>((resolve) => {
+      releaseHung = resolve;
+    });
+    t.after(() => releaseHung());
+
+    let hungStartedResolve!: () => void;
+    const hungStarted = new Promise<void>((resolve) => {
+      hungStartedResolve = resolve;
+    });
+
+    const webApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getWorkItemTrackingApi: () =>
+        Promise.resolve({
+          getWorkItemTypes: async () => {
+            attempt += 1;
+            if (attempt === 1) {
+              hungStartedResolve();
+              await hungGate;
+              return [];
+            }
+            return [
+              {
+                name: 'Task',
+                fields: [
+                  { referenceName: 'System.Title', name: 'Title' },
+                  {
+                    referenceName: 'Custom.AfterTimeoutField',
+                    name: 'After Timeout',
+                  },
+                ],
+              },
+            ];
+          },
+          getFields: () =>
+            Promise.resolve([
+              {
+                referenceName: 'Custom.AfterTimeoutField',
+                name: 'After Timeout',
+                type: 'string',
+              },
+            ]),
+        }),
+    } as unknown as WebApi;
+
+    const provider = fakeEntraProvider('ado-token-timeout');
+    const sharedEventEngine = new EventEngine({
+      bufferSize: 10,
+      pollIntervalMs: 60_000,
+    });
+    t.after(() => sharedEventEngine.close());
+
+    const factory = createHttpServerFactory(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.EntraObo,
+        defaultProject: 'ProjA',
+        toolsets: ['work-items'],
+      },
+      {
+        allowPerRequestPat: false,
+        eventBufferSize: 10,
+        eventPollIntervalMs: 60_000,
+      },
+      sharedEventEngine,
+      (cfg, deps) =>
+        createAzureDevOpsServer(cfg, {
+          ...deps,
+          webApiFactory: () => Promise.resolve(webApi),
+        }),
+    );
+
+    const started = await startStreamableHttpServer({
+      host: '127.0.0.1',
+      port: 0,
+      mode: 'stateless',
+      enableJsonResponse: true,
+      version: '1.0.0',
+      authenticateRequest: (): Promise<EntraRequestAuthResult> =>
+        Promise.resolve({
+          ok: true,
+          user: { oid: 'oid-timeout', tid: 'tid-1' },
+          authProvider: provider,
+          tokenExpiresAt: Date.now() + 60_000,
+        }),
+      createServer: factory,
+    });
+    t.after(() => started.close());
+
+    // Two concurrent requests share the hung fetch; both time out and fall back to static schema
+    const req1 = postStatelessRpc(started.url, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/list',
+      params: {},
+    });
+    await hungStarted;
+    const req2 = postStatelessRpc(started.url, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/list',
+      params: {},
+    });
+
+    const [res1, res2] = await Promise.all([req1, req2]);
+    assert.equal(res1.status, 200);
+    assert.equal(res2.status, 200);
+    assert.equal(
+      JSON.stringify(res1.json).includes('Custom.AfterTimeoutField'),
+      false,
+    );
+    assert.equal(
+      JSON.stringify(res2.json).includes('Custom.AfterTimeoutField'),
+      false,
+    );
+    assert.equal(attempt, 1);
+
+    // Subsequent request retries cleanly and caches the enriched schema
+    const res3 = await postStatelessRpc(started.url, {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/list',
+      params: {},
+    });
+    assert.equal(res3.status, 200);
+    assert.ok(JSON.stringify(res3.json).includes('Custom.AfterTimeoutField'));
+    assert.equal(attempt, 2);
+  });
 });

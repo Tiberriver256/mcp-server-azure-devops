@@ -864,4 +864,114 @@ void describe('MCP prompts, argument completions, and stdio roots/list workspace
       await pair.close();
     }
   });
+
+  void it('coalesces concurrent cold-cache completion fetches and retries cleanly after failure', async () => {
+    let projectFetchCount = 0;
+    let shouldFail = true;
+    let firstFetchStartedResolve!: () => void;
+    const firstFetchStarted = new Promise<void>((resolve) => {
+      firstFetchStartedResolve = resolve;
+    });
+    let releaseFirstFetch!: () => void;
+    const firstFetchGate = new Promise<void>((resolve) => {
+      releaseFirstFetch = resolve;
+    });
+
+    let secondFetchStartedResolve!: () => void;
+    const secondFetchStarted = new Promise<void>((resolve) => {
+      secondFetchStartedResolve = resolve;
+    });
+    let releaseSecondFetch!: () => void;
+    const secondFetchGate = new Promise<void>((resolve) => {
+      releaseSecondFetch = resolve;
+    });
+
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getCoreApi: mock.fn(() =>
+        Promise.resolve({
+          getProjects: mock.fn(async () => {
+            projectFetchCount += 1;
+            if (shouldFail) {
+              firstFetchStartedResolve();
+              await firstFetchGate;
+              throw new Error('transient 503');
+            }
+            secondFetchStartedResolve();
+            await secondFetchGate;
+            return [
+              { id: 'p1', name: 'Core' },
+              { id: 'p2', name: 'Commerce' },
+            ];
+          }),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const server = createAzureDevOpsServer(baseConfig, {
+      webApiFactory: mock.fn(() => Promise.resolve(mockWebApi)),
+    });
+    const pair = await connectClient(server);
+    try {
+      // 1. Concurrent cold-cache calls during a failing upstream fetch:
+      // only 1 upstream call, both return fallback ['DemoProject'], cache is not poisoned.
+      const failReq1 = pair.client.complete({
+        ref: { type: 'ref/prompt', name: 'pr-review' },
+        argument: { name: 'projectId', value: 'demo' },
+      });
+      await firstFetchStarted;
+      const failReq2 = pair.client.complete({
+        ref: { type: 'ref/prompt', name: 'pr-review' },
+        argument: { name: 'projectId', value: 'demo' },
+      });
+      releaseFirstFetch();
+
+      const [failRes1, failRes2] = await Promise.all([failReq1, failReq2]);
+      assert.deepStrictEqual(
+        CompleteResultSchema.parse(failRes1).completion.values,
+        ['DemoProject'],
+      );
+      assert.deepStrictEqual(
+        CompleteResultSchema.parse(failRes2).completion.values,
+        ['DemoProject'],
+      );
+      assert.strictEqual(projectFetchCount, 1);
+
+      // 2. Subsequent concurrent calls retry cleanly and coalesce into 1 successful upstream fetch
+      shouldFail = false;
+      const okReq1 = pair.client.complete({
+        ref: { type: 'ref/prompt', name: 'pr-review' },
+        argument: { name: 'projectId', value: 'co' },
+      });
+      await secondFetchStarted;
+      const okReq2 = pair.client.complete({
+        ref: { type: 'ref/prompt', name: 'pr-review' },
+        argument: { name: 'projectId', value: 'co' },
+      });
+      releaseSecondFetch();
+
+      const [okRes1, okRes2] = await Promise.all([okReq1, okReq2]);
+      assert.deepStrictEqual(
+        CompleteResultSchema.parse(okRes1).completion.values,
+        ['Commerce', 'Core'],
+      );
+      assert.deepStrictEqual(
+        CompleteResultSchema.parse(okRes2).completion.values,
+        ['Commerce', 'Core'],
+      );
+      assert.strictEqual(projectFetchCount, 2);
+
+      // 3. Subsequent call hits warm cache without triggering another upstream fetch
+      const cachedRes = CompleteResultSchema.parse(
+        await pair.client.complete({
+          ref: { type: 'ref/prompt', name: 'pr-review' },
+          argument: { name: 'projectId', value: 'co' },
+        }),
+      );
+      assert.deepStrictEqual(cachedRes.completion.values, ['Commerce', 'Core']);
+      assert.strictEqual(projectFetchCount, 2);
+    } finally {
+      await pair.close();
+    }
+  });
 });
