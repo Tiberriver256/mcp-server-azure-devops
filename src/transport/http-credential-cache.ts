@@ -1,6 +1,9 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { AuthProvider, VerifiedEntraUser } from '../shared/auth/index.ts';
-import { disposeWebApiInstance } from '../shared/session/azure-devops-session.ts';
+import {
+  coalesceInFlight,
+  disposeWebApiInstance,
+} from '../shared/session/azure-devops-session.ts';
 import type {
   SharedMetadataCacheHandle,
   WebApiCacheHandle,
@@ -201,6 +204,7 @@ function disposeWebApiPromise(pending: Promise<WebApi>): void {
 export class HttpCredentialCacheStore {
   private readonly webApiCache: BoundedLruTtlCache<Promise<WebApi>>;
   private readonly metadataCache: BoundedLruTtlCache<unknown>;
+  private readonly metadataInFlight = new Map<string, Promise<unknown>>();
   private readonly providerIds = new WeakMap<AuthProvider, number>();
   private nextProviderId = 0;
 
@@ -264,6 +268,8 @@ export class HttpCredentialCacheStore {
         this.metadataCache.set(`${keyPrefix}${key}`, value, setOptions);
       },
       delete: (key: string) => this.metadataCache.delete(`${keyPrefix}${key}`),
+      coalesce: <T>(key: string, loader: () => Promise<T>): Promise<T> =>
+        coalesceInFlight(this.metadataInFlight, `${keyPrefix}${key}`, loader),
     };
 
     return {
@@ -276,6 +282,7 @@ export class HttpCredentialCacheStore {
   clear(): void {
     this.webApiCache.clear();
     this.metadataCache.clear();
+    this.metadataInFlight.clear();
   }
 
   getStats(): HttpCredentialCacheStats {
