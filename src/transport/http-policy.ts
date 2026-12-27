@@ -730,6 +730,7 @@ export function evaluateHealthEndpointResponse(
             mode: state.mode,
             activeSessions: state.activeSessions,
           },
+      headers: { Connection: 'close' },
     };
   }
 

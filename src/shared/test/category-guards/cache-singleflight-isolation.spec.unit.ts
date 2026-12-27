@@ -18,7 +18,11 @@ import {
   getAnalyticsSchema,
 } from '../../../features/analytics/get-analytics-schema/feature.ts';
 import { buildODataBaseUrl } from '../../../features/analytics/odata-guardrails.ts';
-import { buildWorkItemTypeMetadataCacheKey } from '../../../features/work-items/form-layout.ts';
+import {
+  buildFormLayoutCacheKey,
+  buildWorkItemTypeMetadataCacheKey,
+} from '../../../features/work-items/form-layout.ts';
+import { getWorkItem } from '../../../features/work-items/get-work-item/feature.ts';
 import { getWorkItemType } from '../../../features/work-items/get-work-item-type/feature.ts';
 import { HttpCredentialCacheStore } from '../../../transport/http-credential-cache.ts';
 import { AuthenticationMethod } from '../../auth/index.ts';
@@ -599,6 +603,58 @@ void describe('Category 2 Guard 1: Per-request wrapper reference stability & cro
       await pairB.close();
     }
   });
+
+  void it('getWorkItem form-layout lookup coalesces concurrent fetches across distinct sharedMetadataCache wrappers', async () => {
+    const store = new HttpCredentialCacheStore();
+    const pat = 'pat-get-work-item-layout-1';
+    const handlesA = store.createScopedHandles({ personalAccessToken: pat });
+    const handlesB = store.createScopedHandles({ personalAccessToken: pat });
+
+    const deferredWit =
+      createDeferred<ReturnType<typeof makeRawWorkItemType>>();
+    const getWorkItemTypeMock = mock.fn(() => deferredWit.promise);
+    const makeConnection = (): WebApi =>
+      ({
+        serverUrl: 'https://dev.azure.com/contoso',
+        getWorkItemTrackingApi: () =>
+          Promise.resolve({
+            getWorkItem: (id: number) =>
+              Promise.resolve({
+                id,
+                fields: {
+                  'System.TeamProject': 'DemoProject',
+                  'System.WorkItemType': 'User Story',
+                  'System.Title': `Item ${id}`,
+                  'System.State': 'Active',
+                  'Custom.HiddenInternal': 'internal-only',
+                },
+              }),
+            getWorkItemType: getWorkItemTypeMock,
+          }),
+      }) as unknown as WebApi;
+
+    const pA = getWorkItem(makeConnection(), 101, 'all', {
+      sessionCache: handlesA.sharedMetadataCache,
+      organizationKey: 'contoso',
+    });
+    const pB = getWorkItem(makeConnection(), 102, 'all', {
+      sessionCache: handlesB.sharedMetadataCache,
+      organizationKey: 'contoso',
+    });
+
+    deferredWit.resolve(makeRawWorkItemType('User Story'));
+    const [resA, resB] = await Promise.all([pA, pB]);
+
+    assert.strictEqual(
+      getWorkItemTypeMock.mock.callCount(),
+      1,
+      'concurrent getWorkItem calls across distinct wrappers must coalesce to 1 getWorkItemType call',
+    );
+    assert.strictEqual(resA.fields?.['System.Title'], 'Item 101');
+    assert.strictEqual(resB.fields?.['System.Title'], 'Item 102');
+    assert.strictEqual(resA.hiddenFieldCount, 1);
+    assert.strictEqual(resB.hiddenFieldCount, 1);
+  });
 });
 
 void describe('Category 2 Guard 3: Defensive cloning, error non-caching, and corrupt-entry eviction', () => {
@@ -1108,6 +1164,179 @@ void describe('Category 2 Guard 3: Defensive cloning, error non-caching, and cor
     const resolved = await resolveIdentityId(ctx, 'carol@contoso.com');
     assert.strictEqual(resolved.id, '44444444-4444-4444-8444-444444444444');
   });
+
+  void it('corrupt getWorkItem form-layout cache entries are evicted on read even when refetch fails, and recover on retry', async () => {
+    const store = new HttpCredentialCacheStore();
+    const { sharedMetadataCache } = store.createScopedHandles({
+      personalAccessToken: 'pat-corrupt-form-layout',
+    });
+    const cacheKey = buildFormLayoutCacheKey(
+      'contoso',
+      'DemoProject',
+      'User Story',
+    );
+    sharedMetadataCache.set(cacheKey, {
+      visibleFieldNames: null,
+      hiddenControlFieldNames: null,
+      hasXmlForm: true,
+    });
+
+    let witAttempt = 0;
+    const fakeConn = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getWorkItemTrackingApi: () =>
+        Promise.resolve({
+          getWorkItem: () =>
+            Promise.resolve({
+              id: 77,
+              fields: {
+                'System.TeamProject': 'DemoProject',
+                'System.WorkItemType': 'User Story',
+                'System.Title': 'Corrupt cache test',
+                'System.State': 'Active',
+                'Custom.HiddenInternal': 'hidden',
+              },
+            }),
+          getWorkItemType: () => {
+            witAttempt += 1;
+            if (witAttempt === 1) {
+              return Promise.reject(new Error('wit lookup down'));
+            }
+            return Promise.resolve(makeRawWorkItemType('User Story'));
+          },
+        }),
+    } as unknown as WebApi;
+
+    const degraded = await getWorkItem(fakeConn, 77, 'all', {
+      sessionCache: sharedMetadataCache,
+      organizationKey: 'contoso',
+    });
+    assert.strictEqual(degraded.fields?.['System.Title'], 'Corrupt cache test');
+    assert.strictEqual(
+      sharedMetadataCache.get(cacheKey),
+      undefined,
+      'corrupt form-layout cache entry must be evicted on read even when refetch fails',
+    );
+
+    const recovered = await getWorkItem(fakeConn, 77, 'all', {
+      sessionCache: sharedMetadataCache,
+      organizationKey: 'contoso',
+    });
+    assert.strictEqual(recovered.hiddenFieldCount, 1);
+    assert.strictEqual(witAttempt, 2);
+    assert.notStrictEqual(sharedMetadataCache.get(cacheKey), undefined);
+  });
+
+  void it('corrupt dynamic work-item schema cache entries are rejected, evicted even when refetch fails, and recover on retry', async () => {
+    const backingMap = new Map<string, unknown>();
+    const sharedMetadataCache: SharedMetadataCacheHandle = {
+      get: (key) => backingMap.get(key),
+      set: (key, value) => {
+        backingMap.set(key, value);
+      },
+      delete: (key) => backingMap.delete(key),
+    };
+
+    let attempt = 0;
+    const server = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'pat-corrupt-dynamic-schema',
+        defaultProject: 'DemoProject',
+        toolsets: ['work-items'],
+        transport: 'http',
+      },
+      {
+        sharedMetadataCache,
+        webApiFactory: () =>
+          Promise.resolve({
+            getWorkItemTrackingApi: () =>
+              Promise.resolve({
+                getWorkItemTypes: () => {
+                  attempt += 1;
+                  if (attempt === 2) {
+                    return Promise.reject(new Error('dynamic schema outage'));
+                  }
+                  return Promise.resolve([makeRawWorkItemType('User Story')]);
+                },
+                getFields: () => Promise.resolve([]),
+              }),
+          } as unknown as WebApi),
+      },
+    );
+
+    const pair = await connectClientPair(server);
+    try {
+      const initial = ListToolsResultSchema.parse(
+        await pair.client.listTools(),
+      );
+      assert.ok(initial.tools.length > 0);
+      const schemaKey = Array.from(backingMap.keys()).find((k) =>
+        k.startsWith('dynamicWorkItemTools:'),
+      );
+      assert.ok(
+        schemaKey,
+        'expected dynamic work-item schema key to be cached',
+      );
+
+      // Seed corrupt entry where result is not a valid ListToolsResult object
+      backingMap.set(schemaKey, { resolved: true, result: 'garbage' });
+
+      const fallback = ListToolsResultSchema.parse(
+        await pair.client.listTools(),
+      );
+      assert.ok(
+        Array.isArray(fallback.tools) && fallback.tools.length > 0,
+        'corrupt dynamic schema entry must not be returned directly',
+      );
+      assert.strictEqual(
+        backingMap.has(schemaKey),
+        false,
+        'corrupt dynamic schema entry must be evicted from shared cache even when refetch fails',
+      );
+      assert.strictEqual(attempt, 2);
+
+      // Fresh server sharing the same cache recovers cleanly on retry
+      const server2 = createAzureDevOpsServer(
+        {
+          organizationUrl: 'https://dev.azure.com/contoso',
+          authMethod: AuthenticationMethod.PersonalAccessToken,
+          personalAccessToken: 'pat-corrupt-dynamic-schema',
+          defaultProject: 'DemoProject',
+          toolsets: ['work-items'],
+          transport: 'http',
+        },
+        {
+          sharedMetadataCache,
+          webApiFactory: () =>
+            Promise.resolve({
+              getWorkItemTrackingApi: () =>
+                Promise.resolve({
+                  getWorkItemTypes: () => {
+                    attempt += 1;
+                    return Promise.resolve([makeRawWorkItemType('User Story')]);
+                  },
+                  getFields: () => Promise.resolve([]),
+                }),
+            } as unknown as WebApi),
+        },
+      );
+      const pair2 = await connectClientPair(server2);
+      try {
+        const recovered = ListToolsResultSchema.parse(
+          await pair2.client.listTools(),
+        );
+        assert.ok(recovered.tools.length > 0);
+        assert.strictEqual(attempt, 3);
+        assert.strictEqual(backingMap.has(schemaKey), true);
+      } finally {
+        await pair2.close();
+      }
+    } finally {
+      await pair.close();
+    }
+  });
 });
 
 void describe('Category 2 Guard 4: Clear / onclose / roots-changed lifecycle race invariants', () => {
@@ -1207,6 +1436,7 @@ void describe('Category 2 Guard 4: Clear / onclose / roots-changed lifecycle rac
     });
 
     const deferred = createDeferred<Array<{ name: string }>>();
+    const started = createDeferred<void>();
     const server = createAzureDevOpsServer(
       {
         organizationUrl: 'https://dev.azure.com/contoso',
@@ -1220,7 +1450,12 @@ void describe('Category 2 Guard 4: Clear / onclose / roots-changed lifecycle rac
         webApiFactory: () =>
           Promise.resolve({
             getCoreApi: () =>
-              Promise.resolve({ getProjects: () => deferred.promise }),
+              Promise.resolve({
+                getProjects: () => {
+                  started.resolve();
+                  return deferred.promise;
+                },
+              }),
           } as unknown as WebApi),
       },
     );
@@ -1230,9 +1465,7 @@ void describe('Category 2 Guard 4: Clear / onclose / roots-changed lifecycle rac
         ref: { type: 'ref/prompt', name: 'sprint-standup' },
         argument: { name: 'projectId', value: '' },
       });
-      await new Promise<void>((resolve) => {
-        setImmediate(resolve);
-      });
+      await started.promise;
       store.clear();
       deferred.resolve([{ name: 'StaleProject' }]);
       await pending;
@@ -1255,6 +1488,7 @@ void describe('Category 2 Guard 4: Clear / onclose / roots-changed lifecycle rac
 
     const deferredTypes =
       createDeferred<Array<ReturnType<typeof makeRawWorkItemType>>>();
+    const started = createDeferred<void>();
     const server = createAzureDevOpsServer(
       {
         organizationUrl: 'https://dev.azure.com/contoso',
@@ -1270,7 +1504,10 @@ void describe('Category 2 Guard 4: Clear / onclose / roots-changed lifecycle rac
           Promise.resolve({
             getWorkItemTrackingApi: () =>
               Promise.resolve({
-                getWorkItemTypes: () => deferredTypes.promise,
+                getWorkItemTypes: () => {
+                  started.resolve();
+                  return deferredTypes.promise;
+                },
                 getFields: () => Promise.resolve([]),
               }),
           } as unknown as WebApi),
@@ -1279,9 +1516,7 @@ void describe('Category 2 Guard 4: Clear / onclose / roots-changed lifecycle rac
     const pair = await connectClientPair(server);
     try {
       const pending = pair.client.listTools();
-      await new Promise<void>((resolve) => {
-        setImmediate(resolve);
-      });
+      await started.promise;
       store.clear();
       deferredTypes.resolve([makeRawWorkItemType('User Story')]);
       await pending;
@@ -1293,6 +1528,215 @@ void describe('Category 2 Guard 4: Clear / onclose / roots-changed lifecycle rac
       );
     } finally {
       await pair.close();
+    }
+  });
+
+  void it('long-lived HttpCredentialCacheStore handles remain usable after store.clear() and dispose stale in-flight WebApi instances', async () => {
+    const store = new HttpCredentialCacheStore();
+    const handles = store.createScopedHandles({
+      personalAccessToken: 'pat-long-lived-handle',
+    });
+
+    const disposeStale = mock.fn();
+    const disposeFresh = mock.fn();
+    const deferredWebApi = createDeferred<WebApi>();
+    const started = createDeferred<void>();
+    let factoryCalls = 0;
+
+    const session = createAzureDevOpsSession(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'pat-long-lived-handle',
+        defaultProject: 'DemoProject',
+      },
+      {
+        webApiCache: handles.webApiCache,
+        sharedMetadataCache: handles.sharedMetadataCache,
+        webApiFactory: () => {
+          factoryCalls += 1;
+          if (factoryCalls === 1) {
+            started.resolve();
+            return deferredWebApi.promise;
+          }
+          return Promise.resolve({
+            http: { dispose: disposeFresh },
+          } as unknown as WebApi);
+        },
+        httpClient: createMockHttpClient(() =>
+          Promise.resolve({
+            status: 200,
+            headers: {},
+            data: {
+              value: [
+                {
+                  id: '66666666-6666-4666-8666-666666666666',
+                  providerDisplayName: 'PostClearUser',
+                  properties: { Mail: { $value: 'post@contoso.com' } },
+                },
+              ],
+            },
+          }),
+        ),
+      },
+    );
+
+    const stalePending = session.getWebApi();
+    await started.promise;
+    store.clear();
+    deferredWebApi.resolve({
+      http: { dispose: disposeStale },
+    } as unknown as WebApi);
+    await stalePending;
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+
+    assert.strictEqual(
+      disposeStale.mock.callCount(),
+      1,
+      'stale in-flight WebApi evicted by store.clear() must be disposed',
+    );
+    assert.strictEqual(store.getStats().webApiEntries, 0);
+
+    // Post-clear reuse of the same long-lived handle must succeed for direct set(), getWebApi(), and identity resolution
+    handles.sharedMetadataCache.set('direct-key', 'post-clear-value');
+    assert.strictEqual(
+      handles.sharedMetadataCache.get('direct-key'),
+      'post-clear-value',
+    );
+
+    const api1 = await session.getWebApi();
+    const api2 = await session.getWebApi();
+    assert.strictEqual(api1, api2);
+    assert.strictEqual(factoryCalls, 2);
+    assert.strictEqual(store.getStats().webApiEntries, 1);
+    assert.strictEqual(disposeFresh.mock.callCount(), 0);
+
+    const identity = await resolveIdentityId(session, 'post@contoso.com');
+    assert.strictEqual(identity.id, '66666666-6666-4666-8666-666666666666');
+    assert.ok(store.getStats().metadataEntries >= 2);
+  });
+
+  void it('server.onclose() on Server A does not block sharedMetadataCache population when Server B joined the shared coalesce', async () => {
+    const store = new HttpCredentialCacheStore();
+    const pat = 'pat-shared-onclose';
+    const handlesA = store.createScopedHandles({ personalAccessToken: pat });
+    const handlesB = store.createScopedHandles({ personalAccessToken: pat });
+
+    // 1. Completions shared coalesce
+    const deferredProjects = createDeferred<Array<{ name: string }>>();
+    const projectsStarted = createDeferred<void>();
+    const getProjects = mock.fn(() => {
+      projectsStarted.resolve();
+      return deferredProjects.promise;
+    });
+
+    const baseCompConfig = {
+      organizationUrl: 'https://dev.azure.com/contoso',
+      authMethod: AuthenticationMethod.PersonalAccessToken,
+      personalAccessToken: pat,
+      toolsets: ['projects'] as const,
+      transport: 'http' as const,
+    };
+    const compWebApi = {
+      getCoreApi: () => Promise.resolve({ getProjects }),
+    } as unknown as WebApi;
+
+    const compServerA = createAzureDevOpsServer(baseCompConfig, {
+      sharedMetadataCache: handlesA.sharedMetadataCache,
+      webApiFactory: () => Promise.resolve(compWebApi),
+    });
+    const compServerB = createAzureDevOpsServer(baseCompConfig, {
+      sharedMetadataCache: handlesB.sharedMetadataCache,
+      webApiFactory: () => Promise.resolve(compWebApi),
+    });
+    const compPairA = await connectClientPair(compServerA);
+    const compPairB = await connectClientPair(compServerB);
+    try {
+      const req = {
+        ref: { type: 'ref/prompt' as const, name: 'sprint-standup' },
+        argument: { name: 'projectId', value: '' },
+      };
+      const pA = compPairA.client.complete(req).catch(() => undefined);
+      await projectsStarted.promise;
+      const pB = compPairB.client.complete(req);
+
+      await compPairA.close();
+      deferredProjects.resolve([{ name: 'SharedProject' }]);
+      await pA;
+      const resB = CompleteResultSchema.parse(await pB);
+      assert.deepStrictEqual(resB.completion.values, ['SharedProject']);
+      assert.strictEqual(getProjects.mock.callCount(), 1);
+      assert.strictEqual(
+        store.getStats().metadataEntries,
+        1,
+        'closing Server A must not prevent shared completion cache population for Server B',
+      );
+    } finally {
+      await compPairB.close();
+    }
+
+    // 2. Dynamic work-item schemas + formLayouts shared coalesce
+    store.clear();
+    const deferredTypes =
+      createDeferred<Array<ReturnType<typeof makeRawWorkItemType>>>();
+    const typesStarted = createDeferred<void>();
+    const getWorkItemTypes = mock.fn(() => {
+      typesStarted.resolve();
+      return deferredTypes.promise;
+    });
+
+    const baseToolsConfig = {
+      organizationUrl: 'https://dev.azure.com/contoso',
+      authMethod: AuthenticationMethod.PersonalAccessToken,
+      personalAccessToken: pat,
+      defaultProject: 'DemoProject',
+      toolsets: ['work-items'] as const,
+      transport: 'http' as const,
+    };
+    const toolsWebApi = {
+      getWorkItemTrackingApi: () =>
+        Promise.resolve({
+          getWorkItemTypes,
+          getFields: () => Promise.resolve([]),
+        }),
+    } as unknown as WebApi;
+
+    const toolsServerA = createAzureDevOpsServer(baseToolsConfig, {
+      sharedMetadataCache: handlesA.sharedMetadataCache,
+      webApiFactory: () => Promise.resolve(toolsWebApi),
+    });
+    const toolsServerB = createAzureDevOpsServer(baseToolsConfig, {
+      sharedMetadataCache: handlesB.sharedMetadataCache,
+      webApiFactory: () => Promise.resolve(toolsWebApi),
+    });
+    const toolsPairA = await connectClientPair(toolsServerA);
+    const toolsPairB = await connectClientPair(toolsServerB);
+    try {
+      const pA = toolsPairA.client.listTools().catch(() => undefined);
+      await typesStarted.promise;
+      const pB = toolsPairB.client.listTools();
+
+      await toolsPairA.close();
+      deferredTypes.resolve([makeRawWorkItemType('User Story')]);
+      await pA;
+      const resB = ListToolsResultSchema.parse(await pB);
+      assert.ok(resB.tools.length > 0);
+      assert.strictEqual(getWorkItemTypes.mock.callCount(), 1);
+      assert.ok(
+        store.getStats().metadataEntries >= 2,
+        'closing Server A must not prevent shared dynamic schema and form-layout cache population',
+      );
+      assert.notStrictEqual(
+        handlesB.sharedMetadataCache.get(
+          buildFormLayoutCacheKey('contoso', 'DemoProject', 'User Story'),
+        ),
+        undefined,
+        'form layout entry must be cached in sharedMetadataCache after Server A closes',
+      );
+    } finally {
+      await toolsPairB.close();
     }
   });
 
@@ -1425,6 +1869,78 @@ void describe('Category 2 Guard 4: Clear / onclose / roots-changed lifecycle rac
       );
     } finally {
       await pair.close();
+    }
+  });
+
+  void it('resolveWorkspaceHint does not repopulate session cache when server.onclose() fires mid-flight', async () => {
+    const deferredRoots = createDeferred<{ roots: Array<{ uri: string }> }>();
+    const rootsStarted = createDeferred<void>();
+    let listRootsCalls = 0;
+
+    const server = createAzureDevOpsServer(
+      {
+        organizationUrl: 'https://dev.azure.com/contoso',
+        authMethod: AuthenticationMethod.PersonalAccessToken,
+        personalAccessToken: 'pat-workspace-hint-onclose',
+        toolsets: ['projects'],
+      },
+      {
+        detectGitRemote: () => ({
+          orgUrl: 'https://dev.azure.com/contoso',
+          project: 'DetectedProject',
+          isCloud: true,
+        }),
+        webApiFactory: () =>
+          Promise.resolve({
+            getCoreApi: () =>
+              Promise.resolve({
+                getProjects: () => Promise.resolve([]),
+              }),
+          } as unknown as WebApi),
+      },
+    );
+
+    const pair1 = await connectClientPair(server, {
+      rootsHandler: () => {
+        listRootsCalls += 1;
+        rootsStarted.resolve();
+        return deferredRoots.promise;
+      },
+    });
+    const pending = pair1.client
+      .complete({
+        ref: { type: 'ref/prompt', name: 'sprint-standup' },
+        argument: { name: 'projectId', value: '' },
+      })
+      .catch(() => undefined);
+
+    await rootsStarted.promise;
+    await pair1.close();
+    deferredRoots.resolve({
+      roots: [{ uri: 'file:///workspace/stale-project' }],
+    });
+    await pending;
+
+    const pair2 = await connectClientPair(server, {
+      rootsHandler: () => {
+        listRootsCalls += 1;
+        return Promise.resolve({
+          roots: [{ uri: 'file:///workspace/fresh-project' }],
+        });
+      },
+    });
+    try {
+      await pair2.client.complete({
+        ref: { type: 'ref/prompt', name: 'sprint-standup' },
+        argument: { name: 'projectId', value: '' },
+      });
+      assert.strictEqual(
+        listRootsCalls,
+        2,
+        'stale resolveWorkspaceHint resolved after server.onclose() must not repopulate sessionCache',
+      );
+    } finally {
+      await pair2.close();
     }
   });
 });

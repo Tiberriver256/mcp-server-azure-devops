@@ -8,10 +8,13 @@ import type {
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { createTwoFilesPatch } from 'diff';
 import fc from 'fast-check';
+import { createPullRequest } from '../../../features/pull-requests/create-pull-request/feature.ts';
 import { managePullRequestReviewers } from '../../../features/pull-requests/manage-pull-request-reviewers/feature.ts';
+import { updatePullRequest } from '../../../features/pull-requests/update-pull-request/feature.ts';
 import {
   applyStagedChange,
   finalizeStagedChanges,
+  normalizeRepoPathKey,
   planCommitHeadFetches,
   stageCommitChanges,
 } from '../../../features/repositories/create-commit/commit-staging.ts';
@@ -21,6 +24,7 @@ import type {
   StagedFileState,
 } from '../../../features/repositories/create-commit/commit-staging.ts';
 import type { FileChange } from '../../../features/repositories/types.ts';
+import { listWorkItemsForArtifact } from '../../../features/work-items/list-work-items-for-artifact/feature.ts';
 import { resolveAzureDevOpsBaseUrls } from '../../azure-devops-url.ts';
 import { AuthenticationMethod } from '../../auth/index.ts';
 import { coalesceInFlight } from '../../session/azure-devops-session.ts';
@@ -953,6 +957,278 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
         },
       ),
       { numRuns: 50 },
+    );
+  });
+
+  void it('Issue 6: normalizeRepoPathKey is idempotent, removes empty and dot segments, and collapses colliding commit paths', () => {
+    const segmentArb = fc.stringMatching(/^[a-z0-9_-]{1,6}$/);
+    const noisePrefixArb = fc.constantFrom('', '/', '//', './', './/', '.\\');
+    const noiseSepArb = fc.constantFrom(
+      '/',
+      '//',
+      '/./',
+      '\\',
+      '\\\\',
+      '\\.\\',
+    );
+
+    fc.assert(
+      fc.property(
+        fc.array(segmentArb, { minLength: 1, maxLength: 4 }),
+        noisePrefixArb,
+        fc.array(noiseSepArb, { minLength: 3, maxLength: 3 }),
+        (segments, prefix, seps) => {
+          const canonical = segments.join('/');
+          let messy = prefix + segments[0];
+          for (let i = 1; i < segments.length; i += 1) {
+            messy += seps[i - 1] + segments[i];
+          }
+
+          const normalized = normalizeRepoPathKey(messy);
+          assert.strictEqual(normalized, canonical);
+          assert.strictEqual(normalizeRepoPathKey(normalized), normalized);
+          assert.strictEqual(
+            normalized.split('/').some((seg) => seg === '' || seg === '.'),
+            false,
+          );
+
+          const headFiles = new Map<string, HeadFileSnapshot>([
+            [canonical, { content: 'v0\n', exists: true }],
+          ]);
+          const changes: FileChange[] = [
+            { path: canonical, search: 'v0', replace: 'v1' },
+            { path: messy, search: 'v1', replace: 'v2' },
+          ];
+          const plan = planCommitHeadFetches(changes);
+          assert.strictEqual(plan.requiredHeadFetches.length, 1);
+          const staged = stageCommitChanges(changes, headFiles);
+          assert.strictEqual(staged.length, 1);
+          assert.strictEqual(staged[0].kind, 'edit');
+          if (staged[0].kind === 'edit') {
+            assert.strictEqual(staged[0].content, 'v2\n');
+          }
+        },
+      ),
+      { numRuns: 80 },
+    );
+  });
+
+  void it('Issue 3: createPullRequest and listWorkItemsForArtifact enforce max concurrency of 5 across arbitrary fan-out sizes', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 14 }),
+        fc.array(fc.integer({ min: 0, max: 3 }), {
+          minLength: 14,
+          maxLength: 14,
+        }),
+        async (count, tickTable) => {
+          let labelInFlight = 0;
+          let peakLabelInFlight = 0;
+          let repoInFlight = 0;
+          let peakRepoInFlight = 0;
+
+          const webApi = {
+            getGitApi: () =>
+              Promise.resolve({
+                createPullRequest: () =>
+                  Promise.resolve({ pullRequestId: 7, labels: [] }),
+                createPullRequestLabel: async (label: { name: string }) => {
+                  const idx =
+                    Number.parseInt(label.name.replace(/\D/g, ''), 10) || 0;
+                  labelInFlight += 1;
+                  peakLabelInFlight = Math.max(
+                    peakLabelInFlight,
+                    labelInFlight,
+                  );
+                  try {
+                    await yieldMicrotasks(tickTable[idx % tickTable.length]);
+                    return { name: label.name };
+                  } finally {
+                    labelInFlight -= 1;
+                  }
+                },
+                getRepository: async (repositoryId: string) => {
+                  const idx =
+                    Number.parseInt(repositoryId.replace(/\D/g, ''), 10) || 0;
+                  repoInFlight += 1;
+                  peakRepoInFlight = Math.max(peakRepoInFlight, repoInFlight);
+                  try {
+                    await yieldMicrotasks(tickTable[idx % tickTable.length]);
+                    const hex = (idx + 1).toString(16).padStart(12, '0');
+                    return {
+                      id: `22222222-2222-4222-8222-${hex}`,
+                      project: { id: '11111111-1111-4111-8111-111111111111' },
+                    };
+                  } finally {
+                    repoInFlight -= 1;
+                  }
+                },
+              }),
+            getWorkItemTrackingApi: () =>
+              Promise.resolve({
+                queryWorkItemsForArtifactUris: () =>
+                  Promise.resolve({ artifactUrisQueryResult: {} }),
+              }),
+          } as unknown as WebApi;
+
+          const tags = Array.from({ length: count }, (_, i) => `t-${i}`);
+          await createPullRequest(webApi, 'proj', 'repo-1', {
+            title: 'PR',
+            sourceRefName: 'refs/heads/a',
+            targetRefName: 'refs/heads/b',
+            tags,
+          });
+          assert.ok(peakLabelInFlight <= 5);
+
+          const gitArtifacts = Array.from({ length: count }, (_, i) => ({
+            kind: 'pullRequest' as const,
+            repositoryId: `r-${i}`,
+            pullRequestId: i + 1,
+          }));
+          await listWorkItemsForArtifact(webApi, {
+            projectId: 'proj',
+            gitArtifacts,
+          });
+          assert.ok(peakRepoInFlight <= 5);
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  void it('Issue 4: updatePullRequest deduplicates same-GUID aliases so identical entities never race concurrently', async () => {
+    const GUID_POOL = [
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+      '33333333-3333-4333-8333-333333333333',
+    ] as const;
+    const ALIAS_BY_GUID: Readonly<Record<string, string>> = {
+      [GUID_POOL[0]]: 'alice@contoso.com',
+      [GUID_POOL[1]]: 'bob@contoso.com',
+      [GUID_POOL[2]]: 'carol@contoso.com',
+    };
+
+    const entryArb = fc.record({
+      guidIndex: fc.integer({ min: 0, max: GUID_POOL.length - 1 }),
+      form: fc.constantFrom('lower', 'upper', 'alias'),
+      ticks: fc.integer({ min: 0, max: 4 }),
+    });
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(entryArb, { minLength: 2, maxLength: 10 }),
+        async (specs) => {
+          const addReviewers = specs.map((spec) => {
+            const guid = GUID_POOL[spec.guidIndex];
+            return spec.form === 'lower'
+              ? guid.toLowerCase()
+              : spec.form === 'upper'
+                ? guid.toUpperCase()
+                : ALIAS_BY_GUID[guid];
+          });
+
+          const activeByGuid = new Map<string, number>();
+          let maxPerGuidConcurrency = 0;
+          const writtenGuids = new Set<string>();
+
+          const webApi = {
+            getGitApi: () =>
+              Promise.resolve({
+                getPullRequestById: () =>
+                  Promise.resolve({
+                    pullRequestId: 12,
+                    repository: { id: 'repo-1' },
+                  }),
+                updatePullRequest: () => Promise.resolve({ pullRequestId: 12 }),
+                createPullRequestReviewer: async (
+                  _body: IdentityRefWithVote,
+                  _repo: string,
+                  _prId: number,
+                  reviewerId: string,
+                ) => {
+                  const key = reviewerId.toLowerCase();
+                  const active = (activeByGuid.get(key) ?? 0) + 1;
+                  activeByGuid.set(key, active);
+                  maxPerGuidConcurrency = Math.max(
+                    maxPerGuidConcurrency,
+                    active,
+                  );
+                  writtenGuids.add(key);
+                  try {
+                    await yieldMicrotasks(2);
+                    return { id: reviewerId };
+                  } finally {
+                    activeByGuid.set(key, (activeByGuid.get(key) ?? 1) - 1);
+                  }
+                },
+              }),
+          } as unknown as WebApi;
+
+          const baseUrls = resolveAzureDevOpsBaseUrls(
+            'https://dev.azure.com/contoso',
+          );
+          const ctx: ToolContext = {
+            config: {
+              organizationUrl: 'https://dev.azure.com/contoso',
+              authMethod: AuthenticationMethod.PersonalAccessToken,
+              personalAccessToken: 'test-pat',
+              defaultProject: 'proj',
+              apiVersion: '7.1',
+              readOnly: false,
+              spotlighting: false,
+            },
+            baseUrls,
+            http: {} as ToolContext['http'],
+            getWebApi: () => Promise.resolve(webApi),
+            getAuthHeader: () => Promise.resolve('Basic test'),
+            requestAzureDevOps: <T = unknown>(opts: {
+              query?: Record<string, unknown>;
+            }) => {
+              const filterValue = String(opts.query?.filterValue ?? '');
+              const matchedGuid = GUID_POOL.find(
+                (guid) => ALIAS_BY_GUID[guid] === filterValue,
+              );
+              const data = matchedGuid
+                ? {
+                    value: [
+                      {
+                        id: matchedGuid,
+                        providerDisplayName: filterValue,
+                        properties: { Account: { $value: filterValue } },
+                      },
+                    ],
+                  }
+                : { value: [] };
+              return Promise.resolve({
+                status: 200,
+                headers: {},
+                data: data as T,
+              });
+            },
+            resolveBaseUrls: () => baseUrls,
+            resolveProjectId: (id) => id ?? 'proj',
+            resolveOptionalProjectId: (id) => id ?? 'proj',
+          };
+
+          await updatePullRequest(
+            {
+              projectId: 'proj',
+              repositoryId: 'repo-1',
+              pullRequestId: 12,
+              addReviewers,
+            },
+            webApi,
+            ctx,
+          );
+
+          const expectedUniqueGuids = new Set(
+            specs.map((s) => GUID_POOL[s.guidIndex].toLowerCase()),
+          );
+          assert.strictEqual(maxPerGuidConcurrency, 1);
+          assert.deepStrictEqual(writtenGuids, expectedUniqueGuids);
+        },
+      ),
+      { numRuns: 30 },
     );
   });
 });

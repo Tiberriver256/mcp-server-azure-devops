@@ -31,7 +31,9 @@ import { ListMyPipelineRunsOutputSchema } from '../../../features/pipelines/list
 import { listMyPullRequests } from '../../../features/pull-requests/list-my-pull-requests/feature.ts';
 import { mergeMyPullRequests } from '../../../features/pull-requests/list-my-pull-requests/my-pull-requests.ts';
 import { ListMyPullRequestsOutputSchema } from '../../../features/pull-requests/schemas.ts';
+import { createCommit } from '../../../features/repositories/create-commit/feature.ts';
 import { getFileContent } from '../../../features/repositories/get-file-content/feature.ts';
+import { searchCode } from '../../../features/search/search-code/feature.ts';
 import { resolveRefsRequestUrl } from '../../../features/repositories/list-branches/branch-query.ts';
 import { listBranches } from '../../../features/repositories/list-branches/feature.ts';
 import { aggregateMyBranches } from '../../../features/repositories/list-my-branches/my-branches.ts';
@@ -65,7 +67,9 @@ import { buildCreatePatchDocument } from '../../../features/work-items/work-item
 import { createBasicAuthHeader } from '../../auth/auth-factory.ts';
 import { normalizeUniqueStrings } from '../../domain/ado-normalization.ts';
 import {
+  AzureDevOpsAuthenticationError,
   AzureDevOpsError,
+  AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../../errors/index.ts';
@@ -192,6 +196,18 @@ function createReadable(content: string): Readable {
   return stream;
 }
 
+function createHttpReadable(
+  content: string,
+  statusCode: number,
+  statusMessage?: string,
+): Readable & { statusCode: number; statusMessage?: string } {
+  const stream = createReadable(content);
+  return Object.assign(stream, {
+    statusCode,
+    ...(statusMessage !== undefined ? { statusMessage } : {}),
+  });
+}
+
 function assertValidOutputSchema(
   ajv: AjvJsonSchemaValidator,
   schema: Parameters<typeof toJsonSchema>[0],
@@ -227,7 +243,32 @@ void describe('Category 4 Guard 1: HTTP header injection & boundary audit (oxc-p
     'src/shared/http/api-version-client.ts',
     'src/shared/http/http-client.ts',
     'src/shared/session/azure-devops-session.ts',
+    'src/transport/http.ts',
   ]);
+
+  const HEADER_MUTATING_METHODS = new Set<string>([
+    'setHeader',
+    'writeHead',
+    'appendHeader',
+  ]);
+
+  function hasDynamicObjectHeaderValues(objNode: AstNode): boolean {
+    if (!Array.isArray(objNode.properties)) {
+      return false;
+    }
+    for (const prop of objNode.properties) {
+      if (!isAstNode(prop)) {
+        continue;
+      }
+      if (prop.type === 'SpreadElement') {
+        return true;
+      }
+      if (prop.type === 'Property' && !isStaticStringExpression(prop.value)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   void it('audits every dynamic HTTP header-setting site across src/ with oxc-parser', () => {
     const files = collectProductionTsFiles(SRC_ROOT);
@@ -247,30 +288,40 @@ void describe('Category 4 Guard 1: HTTP header injection & boundary audit (oxc-p
         if (
           node.type === 'Property' &&
           getPropertyKeyName(node.key) === 'headers' &&
-          isAstNode(node.value) &&
-          node.value.type === 'ObjectExpression' &&
-          Array.isArray(node.value.properties)
+          isAstNode(node.value)
         ) {
-          for (const prop of node.value.properties) {
-            if (!isAstNode(prop)) {
-              continue;
-            }
-            if (prop.type === 'SpreadElement') {
-              if (!AUDITED_DYNAMIC_HEADER_FILES.has(rel)) {
-                unauditedSites.push(`${rel} (headers object spread)`);
+          if (
+            node.value.type === 'ObjectExpression' &&
+            Array.isArray(node.value.properties)
+          ) {
+            for (const prop of node.value.properties) {
+              if (!isAstNode(prop)) {
+                continue;
               }
-              continue;
-            }
-            if (prop.type === 'Property') {
-              const headerName =
-                getPropertyKeyName(prop.key) ?? '<computed-header>';
-              if (
-                !isStaticStringExpression(prop.value) &&
-                !AUDITED_DYNAMIC_HEADER_FILES.has(rel)
-              ) {
-                unauditedSites.push(`${rel} (headers.${headerName})`);
+              if (prop.type === 'SpreadElement') {
+                if (!AUDITED_DYNAMIC_HEADER_FILES.has(rel)) {
+                  unauditedSites.push(`${rel} (headers object spread)`);
+                }
+                continue;
+              }
+              if (prop.type === 'Property') {
+                const headerName =
+                  getPropertyKeyName(prop.key) ?? '<computed-header>';
+                if (
+                  !isStaticStringExpression(prop.value) &&
+                  !AUDITED_DYNAMIC_HEADER_FILES.has(rel)
+                ) {
+                  unauditedSites.push(`${rel} (headers.${headerName})`);
+                }
               }
             }
+          } else if (
+            node.value.type === 'Identifier' &&
+            !AUDITED_DYNAMIC_HEADER_FILES.has(rel)
+          ) {
+            unauditedSites.push(
+              `${rel} (headers: ${String(node.value.name ?? '<identifier>')})`,
+            );
           }
         }
 
@@ -287,6 +338,48 @@ void describe('Category 4 Guard 1: HTTP header injection & boundary audit (oxc-p
           const propName =
             getPropertyKeyName(node.left.property) ?? '<computed>';
           unauditedSites.push(`${rel} (headers[${propName}] = <dynamic>)`);
+        }
+
+        if (
+          node.type === 'CallExpression' &&
+          isAstNode(node.callee) &&
+          node.callee.type === 'MemberExpression' &&
+          Array.isArray(node.arguments)
+        ) {
+          const methodName = getPropertyKeyName(node.callee.property);
+          if (
+            methodName !== undefined &&
+            HEADER_MUTATING_METHODS.has(methodName)
+          ) {
+            const hasDynamicArg =
+              methodName === 'writeHead'
+                ? node.arguments.slice(1).some((arg) => {
+                    if (!isAstNode(arg)) {
+                      return false;
+                    }
+                    if (arg.type === 'ObjectExpression') {
+                      return hasDynamicObjectHeaderValues(arg);
+                    }
+                    return !isStaticStringExpression(arg);
+                  })
+                : node.arguments.length >= 2 &&
+                  !isStaticStringExpression(node.arguments[1]);
+            if (hasDynamicArg && !AUDITED_DYNAMIC_HEADER_FILES.has(rel)) {
+              unauditedSites.push(`${rel} (.${methodName}(...))`);
+            }
+          } else if (
+            (methodName === 'set' || methodName === 'append') &&
+            isAstNode(node.callee.object) &&
+            node.callee.object.type === 'Identifier' &&
+            /headers/i.test(String(node.callee.object.name ?? '')) &&
+            node.arguments.length >= 2 &&
+            !isStaticStringExpression(node.arguments[1]) &&
+            !AUDITED_DYNAMIC_HEADER_FILES.has(rel)
+          ) {
+            unauditedSites.push(
+              `${rel} (${String(node.callee.object.name)}.${methodName}(...))`,
+            );
+          }
         }
       });
     }
@@ -1005,6 +1098,11 @@ void describe('Category 4 Guard 2: Pagination ceiling, termination, and AJV outp
       top: 50,
     });
     assert.strictEqual(pageAtCeiling.count, 50);
+    assert.strictEqual(
+      pageAtCeiling.hasMore,
+      false,
+      'list_my_pull_requests must report hasMore=false at MAX_COMBINED_MY_PR_FETCH_TOP ceiling',
+    );
     assertValidOutputSchema(
       ajv,
       ListMyPullRequestsOutputSchema,
@@ -1012,25 +1110,54 @@ void describe('Category 4 Guard 2: Pagination ceiling, termination, and AJV outp
       'list_my_pull_requests at ceiling',
     );
 
-    if (pageAtCeiling.hasMore) {
-      const nextPage = await listMyPullRequests(ctx, {
-        projectId: 'Proj',
-        role: 'all',
-        skip: 950 + pageAtCeiling.count,
-        top: 50,
-      });
-      assertValidOutputSchema(
-        ajv,
-        ListMyPullRequestsOutputSchema,
-        nextPage,
-        'list_my_pull_requests beyond ceiling',
-      );
-      assert.strictEqual(
-        nextPage.count === 0 && nextPage.hasMore,
-        false,
-        'Pagination termination violated: list_my_pull_requests returned count=0 with hasMore=true at MAX_COMBINED_FETCH_TOP ceiling',
-      );
-    }
+    const beyondCeiling = await listMyPullRequests(ctx, {
+      projectId: 'Proj',
+      role: 'all',
+      skip: 950 + pageAtCeiling.count,
+      top: 50,
+    });
+    assert.strictEqual(beyondCeiling.count, 0);
+    assert.strictEqual(beyondCeiling.hasMore, false);
+    assertValidOutputSchema(
+      ajv,
+      ListMyPullRequestsOutputSchema,
+      beyondCeiling,
+      'list_my_pull_requests beyond ceiling',
+    );
+  });
+
+  void it('list_my_work_items never returns count=0 with hasMore=true when WIQL returns malformed refs', async () => {
+    const witApi = {
+      queryByWiql: mock.fn(() =>
+        Promise.resolve({
+          workItems: [
+            { id: undefined },
+            { id: Number.NaN },
+            { id: Number.POSITIVE_INFINITY },
+          ],
+        } as unknown as WorkItemQueryResult),
+      ),
+      getWorkItems: mock.fn(() => Promise.resolve([])),
+    } as unknown as IWorkItemTrackingApi;
+
+    const conn = {
+      getWorkItemTrackingApi: mock.fn(() => Promise.resolve(witApi)),
+    } as unknown as WebApi;
+
+    const res = await listMyWorkItems(conn, {
+      mode: 'assigned',
+      projectId: 'Proj',
+      skip: 0,
+      top: 10,
+    });
+    assert.strictEqual(res.count, 0);
+    assert.strictEqual(res.hasMore, false);
+    assertValidOutputSchema(
+      ajv,
+      ListMyWorkItemsOutputSchema,
+      res,
+      'list_my_work_items malformed refs',
+    );
   });
 
   void it('recent_activity and mergeMyPullRequests empty/exact/top=1 outputs pass AJV', () => {
@@ -1161,6 +1288,299 @@ void describe('Category 4 Guard 3: Content-Type, directory vs file, and error-st
       GetFileContentOutputSchema,
       result,
       'get_file_content tricky json file',
+    );
+  });
+
+  void it('classifies an empty repository root / as a directory without calling getItemContent', async () => {
+    const mockGetItemContent = mock.fn(() =>
+      Promise.resolve(createHttpReadable('{"message":"not a file"}', 400)),
+    );
+    const gitApi = {
+      getItems: mock.fn(() => Promise.resolve([])),
+      getItemContent: mockGetItemContent,
+    } as unknown as IGitApi;
+    const conn = {
+      getGitApi: mock.fn(() => Promise.resolve(gitApi)),
+    } as unknown as WebApi;
+
+    const result = await getFileContent(conn, 'Proj', 'Repo', '/');
+    assert.deepStrictEqual(result, { content: '[]', isDirectory: true });
+    assert.strictEqual(mockGetItemContent.mock.callCount(), 0);
+    assertValidOutputSchema(
+      ajv,
+      GetFileContentOutputSchema,
+      result,
+      'get_file_content empty root',
+    );
+  });
+
+  void it('rethrows HTTP 400/401/403/500 from getItems immediately without falling through to getItemContent', async () => {
+    const statusCases = [
+      [400, AzureDevOpsValidationError],
+      [401, AzureDevOpsAuthenticationError],
+      [403, AzureDevOpsPermissionError],
+      [500, AzureDevOpsError],
+    ] as const;
+
+    for (const [statusCode, ExpectedError] of statusCases) {
+      const mockGetItemContent = mock.fn(() =>
+        Promise.resolve(createHttpReadable('should not be called', 200)),
+      );
+      const gitApi = {
+        getItems: mock.fn(() =>
+          Promise.reject(
+            Object.assign(new Error(`Upstream HTTP ${statusCode}`), {
+              statusCode,
+            }),
+          ),
+        ),
+        getItemContent: mockGetItemContent,
+      } as unknown as IGitApi;
+      const conn = {
+        getGitApi: mock.fn(() => Promise.resolve(gitApi)),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () => getFileContent(conn, 'Proj', 'Repo', '/README.md'),
+        (err: unknown) => {
+          assert.ok(
+            err instanceof ExpectedError,
+            `HTTP ${statusCode} from getItems must surface as ${ExpectedError.name}`,
+          );
+          assert.strictEqual(
+            err instanceof AzureDevOpsResourceNotFoundError,
+            false,
+          );
+          return true;
+        },
+      );
+      assert.strictEqual(mockGetItemContent.mock.callCount(), 0);
+    }
+  });
+
+  void it('rejects realistic non-2xx IncomingMessage streams (400/401/403/404/500) from GitApi.getItemContent instead of returning JSON error bodies', async () => {
+    const streamCases = [
+      [
+        400,
+        '{"message":"TF401175: Invalid version descriptor"}',
+        AzureDevOpsValidationError,
+      ],
+      [401, '{"message":"PAT expired"}', AzureDevOpsAuthenticationError],
+      [403, '{"message":"Access denied"}', AzureDevOpsPermissionError],
+      [
+        404,
+        '{"message":"File /missing.ts not found"}',
+        AzureDevOpsResourceNotFoundError,
+      ],
+      [500, '{"message":"Internal server error"}', AzureDevOpsError],
+    ] as const;
+
+    for (const [statusCode, body, ExpectedError] of streamCases) {
+      const gitApi = {
+        getItems: mock.fn(() =>
+          Promise.reject(
+            Object.assign(new Error('Not found'), { statusCode: 404 }),
+          ),
+        ),
+        getItemContent: mock.fn(() =>
+          Promise.resolve(createHttpReadable(body, statusCode)),
+        ),
+      } as unknown as IGitApi;
+      const conn = {
+        getGitApi: mock.fn(() => Promise.resolve(gitApi)),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () => getFileContent(conn, 'Proj', 'Repo', '/README.md'),
+        (err: unknown) => {
+          assert.ok(
+            err instanceof ExpectedError,
+            `HTTP ${statusCode} stream must reject with ${ExpectedError.name}`,
+          );
+          if (statusCode !== 404) {
+            assert.strictEqual(
+              err instanceof AzureDevOpsResourceNotFoundError,
+              false,
+            );
+          }
+          return true;
+        },
+      );
+    }
+  });
+
+  void it('createCommit treats 404 IncomingMessage stream as missing on allowMissing=true, rejects 401/403/500 streams, and honors AbortSignal', async () => {
+    const createPushAdd = mock.fn(() => Promise.resolve({}));
+    const conn404 = {
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getBranch: mock.fn(() =>
+            Promise.resolve({ commit: { commitId: 'base' } }),
+          ),
+          getItemContent: mock.fn(() =>
+            Promise.resolve(
+              createHttpReadable('{"message":"File not found"}', 404),
+            ),
+          ),
+          createPush: createPushAdd,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await createCommit(conn404, {
+      projectId: 'Proj',
+      repositoryId: 'Repo',
+      branchName: 'main',
+      commitMessage: 'add new file',
+      changes: [
+        { path: '/new.ts', search: '', replace: 'export const x = 1;' },
+      ],
+    });
+    assert.strictEqual(createPushAdd.mock.callCount(), 1);
+
+    for (const statusCode of [401, 403, 500] as const) {
+      const createPushErr = mock.fn(() => Promise.resolve({}));
+      const connErr = {
+        getGitApi: mock.fn(() =>
+          Promise.resolve({
+            getBranch: mock.fn(() =>
+              Promise.resolve({ commit: { commitId: 'base' } }),
+            ),
+            getItemContent: mock.fn(() =>
+              Promise.resolve(
+                createHttpReadable(
+                  `{"message":"Upstream HTTP ${statusCode}"}`,
+                  statusCode,
+                ),
+              ),
+            ),
+            createPush: createPushErr,
+          }),
+        ),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          createCommit(connErr, {
+            projectId: 'Proj',
+            repositoryId: 'Repo',
+            branchName: 'main',
+            commitMessage: 'must not mask non-404 as missing',
+            changes: [
+              { path: '/new.ts', search: '', replace: 'export const x = 1;' },
+            ],
+          }),
+        new RegExp(`Upstream HTTP ${statusCode}`),
+      );
+      assert.strictEqual(createPushErr.mock.callCount(), 0);
+    }
+
+    const abortController = new AbortController();
+    abortController.abort();
+    const createPushAbort = mock.fn(() => Promise.resolve({}));
+    await assert.rejects(
+      () =>
+        createCommit(
+          {
+            getGitApi: mock.fn(() =>
+              Promise.resolve({
+                getBranch: mock.fn(() =>
+                  Promise.resolve({ commit: { commitId: 'base' } }),
+                ),
+                createPush: createPushAbort,
+              }),
+            ),
+          } as unknown as WebApi,
+          {
+            projectId: 'Proj',
+            repositoryId: 'Repo',
+            branchName: 'main',
+            commitMessage: 'aborted commit',
+            changes: [{ path: '/a.ts', search: 'a', replace: 'b' }],
+          },
+          { signal: abortController.signal },
+        ),
+      /cancelled/i,
+    );
+    assert.strictEqual(createPushAbort.mock.callCount(), 0);
+  });
+
+  void it('searchCode drops non-2xx getItemContent streams instead of storing error JSON and rethrows on AbortSignal', async () => {
+    const searchPayload = {
+      count: 1,
+      results: [
+        {
+          fileName: 'index.ts',
+          path: '/src/index.ts',
+          project: { name: 'Proj', id: 'p1' },
+          repository: { name: 'Repo', id: 'r1', type: 'git' },
+          versions: [{ branchName: 'main', changeId: 'abc123' }],
+          matches: {},
+        },
+      ],
+      facets: {},
+      infoCode: 0,
+    };
+
+    const makeCtx = (signal?: AbortSignal) =>
+      ({
+        config: {
+          organizationUrl: 'https://tfs.corp.local/DefaultCollection',
+          apiVersion: '7.0',
+        },
+        signal,
+        resolveOptionalProjectId: (p?: string) => p ?? 'Proj',
+        requestAzureDevOps: mock.fn(() =>
+          Promise.resolve({ status: 200, headers: {}, data: searchPayload }),
+        ),
+        http: {
+          request: mock.fn(() =>
+            Promise.resolve({ status: 200, headers: {}, data: { value: [] } }),
+          ),
+        },
+        getAuthHeader: mock.fn(() => Promise.resolve('Basic ZmFrZQ==')),
+        sessionCache: new Map(),
+      }) as unknown as ToolContext;
+
+    const conn404 = {
+      serverUrl: 'https://tfs.corp.local/DefaultCollection',
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getItemContent: mock.fn(() =>
+            Promise.resolve(
+              createHttpReadable('{"message":"File not found"}', 404),
+            ),
+          ),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const res = await searchCode(
+      conn404,
+      { searchText: 'foo', projectId: 'Proj', includeContent: true },
+      makeCtx(),
+    );
+    assert.strictEqual(res.results[0]?.content, undefined);
+
+    const abortController = new AbortController();
+    const connAbort = {
+      serverUrl: 'https://tfs.corp.local/DefaultCollection',
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getItemContent: mock.fn(() => {
+            abortController.abort();
+            return Promise.reject(new Error('aborted'));
+          }),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await assert.rejects(() =>
+      searchCode(
+        connAbort,
+        { searchText: 'foo', projectId: 'Proj', includeContent: true },
+        makeCtx(abortController.signal),
+      ),
     );
   });
 

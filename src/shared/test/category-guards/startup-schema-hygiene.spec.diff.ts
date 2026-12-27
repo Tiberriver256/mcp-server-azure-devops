@@ -15,10 +15,16 @@ import {
   CommentThreadStatus,
   CommentType,
   GitPullRequestMergeStrategy,
+  GitStatusState,
   GitVersionType,
   PullRequestAsyncStatus,
   PullRequestStatus,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import { PolicyEvaluationStatus } from 'azure-devops-node-api/interfaces/PolicyInterfaces.js';
+import {
+  ResultDetails,
+  TestOutcome,
+} from 'azure-devops-node-api/interfaces/TestInterfaces.js';
 import {
   SuiteExpand,
   TestSuiteType,
@@ -30,6 +36,7 @@ import {
 import {
   FieldType,
   QueryType,
+  WorkItemRecentActivityType,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import { BUILD_QUERY_ORDER_QUEUE_TIME_DESCENDING } from '../../../features/pipelines/run-reference.ts';
 import {
@@ -281,6 +288,62 @@ function assertNumberToLabelMirrorMatchesSdk(
       `${label}: mirror must cover every numeric value in the SDK enum`,
     );
   }
+}
+
+function hasTopLevelNumericConstMap(filePath: string, source: string): boolean {
+  const parsed = parseSync(filePath, source, { lang: 'ts' });
+  if (parsed.errors.length > 0 || !isAstNode(parsed.program)) {
+    return false;
+  }
+  const body = Array.isArray(parsed.program.body) ? parsed.program.body : [];
+  for (const stmt of body) {
+    if (!isAstNode(stmt)) {
+      continue;
+    }
+    const decl =
+      stmt.type === 'ExportNamedDeclaration' && isAstNode(stmt.declaration)
+        ? stmt.declaration
+        : stmt;
+    if (
+      decl.type !== 'VariableDeclaration' ||
+      decl.kind !== 'const' ||
+      !Array.isArray(decl.declarations)
+    ) {
+      continue;
+    }
+    for (const declarator of decl.declarations) {
+      if (!isAstNode(declarator) || declarator.type !== 'VariableDeclarator') {
+        continue;
+      }
+      const init = unwrapTsExpression(declarator.init);
+      if (
+        !init ||
+        init.type !== 'ObjectExpression' ||
+        !Array.isArray(init.properties) ||
+        init.properties.length < 2
+      ) {
+        continue;
+      }
+      const props = init.properties.filter(
+        (prop): prop is AstNode => isAstNode(prop) && prop.type === 'Property',
+      );
+      if (props.length !== init.properties.length) {
+        continue;
+      }
+      const allNumericValues = props.every(
+        (prop) => typeof readLiteralPrimitive(prop.value) === 'number',
+      );
+      const allNumericKeysToString = props.every((prop) => {
+        const key = readPropertyKey(prop);
+        const value = readLiteralPrimitive(prop.value);
+        return key !== null && /^-?\d+$/.test(key) && typeof value === 'string';
+      });
+      if (allNumericValues || allNumericKeysToString) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function walkTsFiles(dir: string, out: string[] = []): string[] {
@@ -584,20 +647,67 @@ void describe('Category 1 — Repo-wide SDK Enum Mirror Parity (differential)', 
       TimeFrame,
       true,
     );
+
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/pipelines/get-build-test-results/test-results-aggregator.ts#TEST_OUTCOME',
+      extractConstObjectMap(
+        'src/features/pipelines/get-build-test-results/test-results-aggregator.ts',
+        'TEST_OUTCOME',
+      ),
+      TestOutcome,
+    );
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/pipelines/get-build-test-results/test-results-aggregator.ts#RESULT_DETAILS',
+      extractConstObjectMap(
+        'src/features/pipelines/get-build-test-results/test-results-aggregator.ts',
+        'RESULT_DETAILS',
+      ),
+      ResultDetails,
+    );
+
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/pull-requests/get-pull-request-checks/check-mapper.ts#GIT_STATUS_STATE',
+      extractConstObjectMap(
+        'src/features/pull-requests/get-pull-request-checks/check-mapper.ts',
+        'GIT_STATUS_STATE',
+      ),
+      GitStatusState,
+    );
+    assertNameToNumberMirrorMatchesSdk(
+      'src/features/pull-requests/get-pull-request-checks/check-mapper.ts#POLICY_EVALUATION_STATUS',
+      extractConstObjectMap(
+        'src/features/pull-requests/get-pull-request-checks/check-mapper.ts',
+        'POLICY_EVALUATION_STATUS',
+      ),
+      PolicyEvaluationStatus,
+    );
+
+    assertNumberToLabelMirrorMatchesSdk(
+      'src/features/work-items/list-my-work-items/my-work-items-query.ts#ACTIVITY_TYPE_BY_CODE',
+      extractConstObjectMap(
+        'src/features/work-items/list-my-work-items/my-work-items-query.ts',
+        'ACTIVITY_TYPE_BY_CODE',
+      ),
+      WorkItemRecentActivityType,
+      true,
+    );
   });
 
-  void it('ensures every file in src/ documenting a local SDK enum mirror is registered in this parity suite', () => {
+  void it('ensures every non-test file in src/ with a local SDK enum mirror (by comment or numeric const map alongside azure-devops-node-api/interfaces/ import) is registered in this parity suite', () => {
     const coveredFiles = new Set([
       'src/shared/enums/index.ts',
       'src/server-core.ts',
       'src/features/pipelines/run-reference.ts',
+      'src/features/pipelines/get-build-test-results/test-results-aggregator.ts',
       'src/features/test-plans/helpers.ts',
       'src/features/projects/get-project-details/feature.ts',
       'src/features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts',
       'src/features/pipelines/pipeline-revisions-core.ts',
+      'src/features/pull-requests/get-pull-request-checks/check-mapper.ts',
       'src/features/pull-requests/list-my-pull-requests/my-pull-requests.ts',
       'src/features/pull-requests/pr-comment-core.ts',
       'src/features/pull-requests/pr-commits-core.ts',
+      'src/features/work-items/list-my-work-items/my-work-items-query.ts',
       'src/features/work-items/saved-query-core.ts',
       'src/features/work/backlog-core.ts',
       'src/features/work/iteration-core.ts',
@@ -613,7 +723,14 @@ void describe('Category 1 — Repo-wide SDK Enum Mirror Parity (differential)', 
         continue;
       }
       const source = fs.readFileSync(filePath, 'utf8');
-      if (mirrorCommentPattern.test(source) && !coveredFiles.has(rel)) {
+      const hasMirrorComment = mirrorCommentPattern.test(source);
+      const hasSdkInterfaceNumericMap =
+        source.includes('azure-devops-node-api/interfaces/') &&
+        hasTopLevelNumericConstMap(filePath, source);
+      if (
+        (hasMirrorComment || hasSdkInterfaceNumericMap) &&
+        !coveredFiles.has(rel)
+      ) {
         uncovered.push(rel);
       }
     }
@@ -797,5 +914,125 @@ void describe('Category 1 — Output Defensive-Isolation & Boundary Safety', () 
         undefined,
       );
     }
+  });
+
+  void it('proves toJSON getters are read once, receive the JSON.stringify key argument, and boxed primitives unbox identically to JSON.stringify', () => {
+    const createSingleReadPayload = () => {
+      let rootToJsonReads = 0;
+      let nestedToJsonReads = 0;
+      const nested: Record<string, unknown> = {};
+      Object.defineProperty(nested, 'toJSON', {
+        configurable: true,
+        enumerable: false,
+        get() {
+          nestedToJsonReads += 1;
+          return (key: string) => ({
+            nestedKey: key,
+            readCount: nestedToJsonReads,
+          });
+        },
+      });
+      const root: Record<string, unknown> = {};
+      Object.defineProperty(root, 'toJSON', {
+        configurable: true,
+        enumerable: false,
+        get() {
+          rootToJsonReads += 1;
+          return (key: string) => ({
+            rootKey: key,
+            child: nested,
+          });
+        },
+      });
+      return {
+        root,
+        getReads: () => ({ rootToJsonReads, nestedToJsonReads }),
+      };
+    };
+
+    const jsonCase = createSingleReadPayload();
+    const jsonRes = jsonToolResult(jsonCase.root);
+    assert.deepStrictEqual(jsonCase.getReads(), {
+      rootToJsonReads: 1,
+      nestedToJsonReads: 1,
+    });
+    assert.deepStrictEqual(jsonRes.structuredContent, {
+      rootKey: '',
+      child: { nestedKey: 'child', readCount: 1 },
+    });
+
+    const textCase = createSingleReadPayload();
+    const textRes = textToolResult(textCase.root, 'raw');
+    assert.deepStrictEqual(textCase.getReads(), {
+      rootToJsonReads: 1,
+      nestedToJsonReads: 1,
+    });
+    assert.deepStrictEqual(textRes.structuredContent, {
+      rootKey: '',
+      child: { nestedKey: 'child', readCount: 1 },
+    });
+
+    const formatCase = createSingleReadPayload();
+    const formatRes = formatToolResult(formatCase.root, {
+      includeStructuredContent: true,
+    });
+    assert.deepStrictEqual(formatCase.getReads(), {
+      rootToJsonReads: 1,
+      nestedToJsonReads: 1,
+    });
+    assert.deepStrictEqual(formatRes.structuredContent, {
+      rootKey: '',
+      child: { nestedKey: 'child', readCount: 1 },
+    });
+
+    const keyAwareItem = {
+      toJSON(key: string) {
+        return `key:${key}`;
+      },
+    };
+    const keyPayload: Record<string, unknown> = {
+      namedProp: keyAwareItem,
+      items: [keyAwareItem, keyAwareItem],
+    };
+    const serializedKeyPayload = JSON.stringify(keyPayload);
+    const expectedKeyPayload = JSON.parse(serializedKeyPayload) as Record<
+      string,
+      unknown
+    >;
+    assert.deepStrictEqual(
+      jsonToolResult(keyPayload).structuredContent,
+      expectedKeyPayload,
+    );
+    assert.deepStrictEqual(
+      formatToolResult(keyPayload, { includeStructuredContent: true })
+        .structuredContent,
+      expectedKeyPayload,
+    );
+
+    const boxedPayload: Record<string, unknown> = {
+      str: Object('hi'),
+      num: Object(42),
+      nan: Object(Number.NaN),
+      inf: Object(Number.POSITIVE_INFINITY),
+      yes: Object(true),
+      no: Object(false),
+      arr: [Object('a'), Object(7), Object(false)],
+    };
+    const serializedBoxed = JSON.stringify(boxedPayload);
+    const expectedBoxed = JSON.parse(serializedBoxed) as Record<
+      string,
+      unknown
+    >;
+    for (const res of [
+      jsonToolResult(boxedPayload),
+      textToolResult(boxedPayload, 'raw'),
+      formatToolResult(boxedPayload, { includeStructuredContent: true }),
+    ]) {
+      assert.deepStrictEqual(res.structuredContent, expectedBoxed);
+    }
+    assert.deepStrictEqual(
+      JSON.parse(jsonToolResult(boxedPayload).content[0].text),
+      expectedBoxed,
+    );
   });
 });

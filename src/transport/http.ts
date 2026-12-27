@@ -574,6 +574,7 @@ export async function startStreamableHttpServer(
         503,
         -32000,
         'Service Unavailable: concurrent stateless request limit reached',
+        { Connection: 'close' },
       );
       return;
     }
@@ -881,6 +882,7 @@ export async function startStreamableHttpServer(
           503,
           -32000,
           'Service Unavailable: concurrent stateless request limit reached',
+          { Connection: 'close' },
         );
         return;
       }

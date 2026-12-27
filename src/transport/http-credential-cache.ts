@@ -243,21 +243,21 @@ export class HttpCredentialCacheStore {
   createScopedHandles(input: CredentialPartitionInput): ScopedCredentialCaches {
     const partitionKey = this.buildPartitionKey(input);
     const keyPrefix = `${partitionKey}\0`;
-    const handleGeneration = this.clearGeneration;
     const setOptions: CacheSetOptions | undefined =
       input.authProvider && input.tokenExpiresAt !== undefined
         ? { expiresAt: input.tokenExpiresAt }
         : undefined;
-    const isCurrentGeneration = (): boolean => {
+    const isStaleCoalescedWrite = (): boolean => {
       const activeGen = this.coalesceGeneration.getStore();
-      return (activeGen ?? handleGeneration) === this.clearGeneration;
+      return activeGen !== undefined && activeGen !== this.clearGeneration;
     };
 
     const webApiCache: WebApiCacheHandle = {
       get: (key: string) =>
         this.webApiCache.get(`${keyPrefix}${normalizeWebApiCacheUrl(key)}`),
       set: (key: string, value: Promise<WebApi>) => {
-        if (!isCurrentGeneration()) {
+        if (isStaleCoalescedWrite()) {
+          disposeWebApiPromise(value);
           return;
         }
         this.webApiCache.set(
@@ -271,12 +271,41 @@ export class HttpCredentialCacheStore {
           `${keyPrefix}${normalizeWebApiCacheUrl(key)}`,
           expected,
         ),
+      getOrLoad: (
+        key: string,
+        loader: () => Promise<WebApi>,
+      ): Promise<WebApi> => {
+        const normalizedKey = `${keyPrefix}${normalizeWebApiCacheUrl(key)}`;
+        const existing = this.webApiCache.get(normalizedKey);
+        if (existing) {
+          return existing;
+        }
+        let pending: Promise<WebApi>;
+        try {
+          pending = loader();
+        } catch (error: unknown) {
+          return Promise.reject(error);
+        }
+        const tracked = pending.catch((error: unknown) => {
+          this.webApiCache.delete(normalizedKey, tracked);
+          throw error;
+        });
+        if (isStaleCoalescedWrite()) {
+          disposeWebApiPromise(tracked);
+          return tracked;
+        }
+        this.webApiCache.set(normalizedKey, tracked, setOptions);
+        if (this.webApiCache.get(normalizedKey) !== tracked) {
+          disposeWebApiPromise(tracked);
+        }
+        return tracked;
+      },
     };
 
     const sharedMetadataCache: SharedMetadataCacheHandle = {
       get: (key: string) => this.metadataCache.get(`${keyPrefix}${key}`),
       set: (key: string, value: unknown) => {
-        if (!isCurrentGeneration()) {
+        if (isStaleCoalescedWrite()) {
           return;
         }
         this.metadataCache.set(`${keyPrefix}${key}`, value, setOptions);

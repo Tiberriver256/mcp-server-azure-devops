@@ -359,11 +359,12 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
     // unlike a fixed 5ms setInterval timer).
     let immediateTurns = 0;
     let done = false;
+    let handle: NodeJS.Immediate | undefined;
     const scheduleImmediate = (): void => {
       if (done) {
         return;
       }
-      setImmediate(() => {
+      handle = setImmediate(() => {
         if (!done) {
           immediateTurns += 1;
           scheduleImmediate();
@@ -371,8 +372,8 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       });
     };
 
-    scheduleImmediate();
     try {
+      scheduleImmediate();
       const results = await Promise.all([
         readZipEntryTextAsync(archiveBuf, entry, targetBytes),
         readZipEntryTextAsync(archiveBuf, entry, targetBytes),
@@ -386,6 +387,9 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       );
     } finally {
       done = true;
+      if (handle !== undefined) {
+        clearImmediate(handle);
+      }
     }
   });
 });

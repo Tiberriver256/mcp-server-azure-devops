@@ -106,12 +106,14 @@ export async function listMyWorkItems(
 
     const refs = getQueryWorkItemRefs(queryResult);
     const pageIds = paginateWorkItemIds(refs, { skip, top });
-    const reachedPaginationCeiling = skip + pageIds.length >= MAX_WIQL_TOP;
+    const consumedWindow = Math.min(top, Math.max(0, refs.length - skip));
+    const reachedPaginationCeiling = skip + consumedWindow >= MAX_WIQL_TOP;
     const truncatedByCeiling =
       wiqlTop === MAX_WIQL_TOP && refs.length >= MAX_WIQL_TOP;
     const hasMore =
+      pageIds.length > 0 &&
       !reachedPaginationCeiling &&
-      (refs.length > skip + pageIds.length || truncatedByCeiling);
+      (refs.length > skip + consumedWindow || truncatedByCeiling);
     const totalCount = hasMore || truncatedByCeiling ? undefined : refs.length;
 
     if (pageIds.length === 0) {

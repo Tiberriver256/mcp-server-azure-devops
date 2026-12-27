@@ -60,7 +60,7 @@ List pipelines (build definitions) in an Azure DevOps project.
 
 **Response**
 
-Returns a JSON array of pipeline objects with `id`, `revision`, `name`, `folder`, and `url`.
+Returns a JSON array of pipeline objects with `id`, `revision`, `name`, `folder`, and `url`. In structured output (`structuredContent`), returns `{ items, count, continuationToken? }` and includes `continuationToken` when more pages exist.
 
 ```json
 [

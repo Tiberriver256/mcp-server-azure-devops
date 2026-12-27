@@ -4,6 +4,9 @@ import {
   AzureDevOpsResourceNotFoundError,
   isNotFoundError,
 } from '../../../shared/errors/index.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
+import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
+import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import { fetchWorkItemBatches } from '../../../shared/utils/work-item-batches.ts';
 import {
   BATCH_ERROR_POLICY_VALUES,
@@ -47,6 +50,8 @@ export interface ListWorkItemsForArtifactResult {
   items?: WorkItem[];
 }
 
+const MAX_CONCURRENCY = 5;
+
 /**
  * Find work items linked to raw `vstfs:///` artifact URIs and structured Git
  * artifacts (pull request, commit, branch), optionally hydrating details.
@@ -54,16 +59,22 @@ export interface ListWorkItemsForArtifactResult {
 export async function listWorkItemsForArtifact(
   connection: WebApi,
   options: ListWorkItemsForArtifactOptions,
+  execution?: ToolExecutionOptions,
 ): Promise<ListWorkItemsForArtifactResult> {
   const rawUris = normalizeRawArtifactUris(options.artifactUris);
   const repositoryIds = collectRepositoryIds(options.gitArtifacts);
 
   try {
+    throwIfAborted(execution?.signal);
     const idsByRepository = new Map<string, ResolvedGitIds>();
     if (repositoryIds.length > 0) {
       const gitApi = await connection.getGitApi();
-      await Promise.all(
-        repositoryIds.map(async (repositoryId) => {
+      throwIfAborted(execution?.signal);
+      await mapWithConcurrency(
+        repositoryIds,
+        MAX_CONCURRENCY,
+        async (repositoryId) => {
+          throwIfAborted(execution?.signal);
           const repository = await gitApi.getRepository(
             repositoryId,
             options.projectId,
@@ -72,8 +83,9 @@ export async function listWorkItemsForArtifact(
             repositoryId,
             resolveGitIdsFromRepository(repositoryId, repository),
           );
-        }),
+        },
       );
+      throwIfAborted(execution?.signal);
     }
 
     const builtUris = buildGitArtifactUris(

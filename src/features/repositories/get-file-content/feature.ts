@@ -20,7 +20,7 @@ import {
   AzureDevOpsValidationError,
   extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
-import { streamToString } from '../../../shared/utils/stream.ts';
+import { readHttpStreamToString } from '../../../shared/utils/stream.ts';
 
 /**
  * Response format for file content
@@ -83,19 +83,28 @@ export async function getFileContent(
         gitVersionDescriptor,
       );
 
-      // A path is a directory if multiple items are returned, the raw path ended
-      // with / or \, or the single returned item is explicitly marked as a folder/tree.
+      // A path is a directory if it is the repository root, multiple items are
+      // returned, the raw path ended with / or \, or the single returned item
+      // is explicitly marked as a folder/tree.
       const firstItem = items[0];
       const rawObjectType: unknown = firstItem?.gitObjectType;
       isDirectory =
+        normalizedPath === '/' ||
         items.length > 1 ||
         parsedPath.hasTrailingSlash ||
         firstItem?.isFolder === true ||
         rawObjectType === GitObjectType.Tree ||
         (typeof rawObjectType === 'string' &&
           rawObjectType.toLowerCase() === 'tree');
-    } catch {
-      // If getItems fails, try to get file content directly
+    } catch (err) {
+      const status = extractErrorStatusCode(err);
+      if (
+        status !== undefined &&
+        (status === 400 || status === 401 || status === 403 || status >= 500)
+      ) {
+        throw err;
+      }
+      // If getItems fails with 404 or an untyped error, try to get file content directly
       isDirectory = false;
     }
 
@@ -124,7 +133,7 @@ export async function getFileContent(
 
         // Convert the stream to a string
         if (contentStream) {
-          const content = await streamToString(contentStream);
+          const content = await readHttpStreamToString(contentStream);
           return {
             content,
             isDirectory: false,
@@ -133,11 +142,14 @@ export async function getFileContent(
 
         throw new Error('No content returned from API');
       } catch (error) {
-        // If it's a 404 or similar error, throw a ResourceNotFoundError
+        // If it's a 404 or untyped not-found error, throw a ResourceNotFoundError
+        const status = extractErrorStatusCode(error);
         if (
-          error instanceof Error &&
-          (error.message.includes('not found') ||
-            error.message.includes('does not exist'))
+          status === 404 ||
+          (status === undefined &&
+            error instanceof Error &&
+            (error.message.includes('not found') ||
+              error.message.includes('does not exist')))
         ) {
           throw new AzureDevOpsResourceNotFoundError(
             `Path '${normalizedPath}' not found in repository '${repositoryId}' of project '${projectId}'`,

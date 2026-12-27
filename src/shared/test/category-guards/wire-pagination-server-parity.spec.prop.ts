@@ -9,7 +9,10 @@ import { normalizeMyApprovals } from '../../../features/pipelines/list-my-pendin
 import { ListMyPendingApprovalsOutputSchema } from '../../../features/pipelines/list-my-pending-approvals/schema.ts';
 import { normalizeMyPipelineRuns } from '../../../features/pipelines/list-my-pipeline-runs/my-pipeline-runs.ts';
 import { ListMyPipelineRunsOutputSchema } from '../../../features/pipelines/list-my-pipeline-runs/schema.ts';
-import { mergeMyPullRequests } from '../../../features/pull-requests/list-my-pull-requests/my-pull-requests.ts';
+import {
+  MAX_COMBINED_MY_PR_FETCH_TOP,
+  mergeMyPullRequests,
+} from '../../../features/pull-requests/list-my-pull-requests/my-pull-requests.ts';
 import { ListMyPullRequestsOutputSchema } from '../../../features/pull-requests/schemas.ts';
 import { aggregateMyBranches } from '../../../features/repositories/list-my-branches/my-branches.ts';
 import { ListMyBranchesOutputSchema } from '../../../features/repositories/schemas.ts';
@@ -335,6 +338,65 @@ void describe('Category 4 Property Guard 2: Pagination ceiling & AJV outputSchem
         },
       ),
       { numRuns: 150 },
+    );
+  });
+
+  void it('mergeMyPullRequests never returns count=0 with hasMore=true across all roles, overlaps, invalid IDs, and MAX_COMBINED_MY_PR_FETCH_TOP', () => {
+    const roleArb = fc.constantFrom(
+      'all' as const,
+      'author' as const,
+      'reviewer' as const,
+    );
+    const prEntryArb = fc.oneof(
+      fc
+        .tuple(fc.integer({ min: 1, max: 40 }), fc.integer({ min: 0, max: 60 }))
+        .map(([id, sec]) => ({
+          pullRequestId: id,
+          title: `PR ${id}`,
+          status: 1,
+          creationDate: new Date(Date.UTC(2026, 0, 1, 0, 0, sec)),
+        })),
+      fc.constantFrom(
+        { pullRequestId: undefined, title: 'Missing ID', status: 1 },
+        { pullRequestId: Number.NaN, title: 'NaN ID', status: 1 },
+        { pullRequestId: 1.5, title: 'Non-integer ID', status: 1 },
+      ),
+    );
+
+    fc.assert(
+      fc.property(
+        roleArb,
+        fc.array(prEntryArb, { minLength: 0, maxLength: 30 }),
+        fc.array(prEntryArb, { minLength: 0, maxLength: 30 }),
+        fc.integer({ min: 1, max: 25 }),
+        fc.integer({ min: 0, max: 45 }),
+        fc.oneof(
+          fc.constant(MAX_COMBINED_MY_PR_FETCH_TOP),
+          fc.integer({ min: 1, max: 30 }),
+        ),
+        (role, authored, reviewing, top, skip, fetchedLimitPerQuery) => {
+          const res = mergeMyPullRequests({
+            currentUserId: 'u1',
+            projectId: 'Proj',
+            role,
+            status: 'active',
+            authored,
+            reviewing,
+            top,
+            skip,
+            fetchedLimitPerQuery,
+          });
+          assert.strictEqual(res.count, res.pullRequests.length);
+          assert.ok(res.count <= top);
+          assert.strictEqual(
+            res.count === 0 && res.hasMore,
+            false,
+            `Dead-end pagination for role=${role}, skip=${skip}, top=${top}, limit=${fetchedLimitPerQuery}`,
+          );
+          assert.strictEqual(validateListMyPullRequests(res).valid, true);
+        },
+      ),
+      { numRuns: 200 },
     );
   });
 

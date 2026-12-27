@@ -469,6 +469,9 @@ export async function managePullRequestReviewers(
             };
           }
         } catch (err) {
+          if (ctx.signal?.aborted) {
+            throwIfAborted(ctx.signal);
+          }
           const mapped = mapReviewerError(
             err,
             `Failed to ${options.action} reviewer '${entry.input}' on pull request ${options.pullRequestId}`,
@@ -483,6 +486,7 @@ export async function managePullRequestReviewers(
         }
       }
     });
+    throwIfAborted(ctx.signal);
 
     const rawErrors: AzureDevOpsError[] = [];
     for (const err of orderedErrors) {

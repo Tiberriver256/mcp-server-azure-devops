@@ -382,6 +382,7 @@ function performNodeHttpRequest(targetUrl, opts = {}) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let responseReceived = false;
+    let pendingWriteError = null;
 
     const req = transport.request(
       {
@@ -445,14 +446,20 @@ function performNodeHttpRequest(targetUrl, opts = {}) {
     timer.unref();
 
     req.on('error', (err) => {
-      // Tolerate EPIPE/ECONNRESET if server already sent an early 403/413 response and closed socket
-      if (
-        responseReceived &&
+      // Tolerate EPIPE/ECONNRESET if server sends an early 403/413 response
+      // and closes the socket while a large request body is still flushing.
+      // The write error can fire before the HTTP parser emits 'response' for
+      // bytes already buffered on the socket, so defer rejection until 'close'.
+      const isEarlyWriteAbort =
         err &&
         (err.code === 'EPIPE' ||
           err.code === 'ECONNRESET' ||
-          err.code === 'ERR_STREAM_WRITE_AFTER_END')
-      ) {
+          err.code === 'ERR_STREAM_WRITE_AFTER_END');
+      if (isEarlyWriteAbort && responseReceived) {
+        return;
+      }
+      if (isEarlyWriteAbort && bodyBuf && bodyBuf.length > 0 && !settled) {
+        pendingWriteError = err;
         return;
       }
       if (settled) {
@@ -461,6 +468,20 @@ function performNodeHttpRequest(targetUrl, opts = {}) {
       settled = true;
       clearTimeout(timer);
       reject(err);
+    });
+
+    req.on('close', () => {
+      if (settled || responseReceived || !pendingWriteError) {
+        return;
+      }
+      setImmediate(() => {
+        if (settled || responseReceived) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        reject(pendingWriteError);
+      });
     });
 
     if (bodyBuf && bodyBuf.length > 0) {

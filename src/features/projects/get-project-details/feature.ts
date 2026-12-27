@@ -269,6 +269,7 @@ export async function getProjectDetails(
       teamsPromise,
       workItemTrackingPromise,
     ]);
+    throwIfAborted(execution?.signal);
 
     if (includeTeams) {
       result.teams = teams ?? [];

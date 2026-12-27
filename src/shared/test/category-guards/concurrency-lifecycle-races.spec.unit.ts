@@ -11,10 +11,21 @@ import type {
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { z } from 'zod';
 import { eventsFeature } from '../../../features/events/feature-module.ts';
+import { fetchRunArtifacts } from '../../../features/pipelines/artifacts.ts';
+import { downloadPipelineArtifact } from '../../../features/pipelines/download-pipeline-artifact/feature.ts';
 import { projectsFeature } from '../../../features/projects/feature-module.ts';
+import { createPullRequest } from '../../../features/pull-requests/create-pull-request/feature.ts';
 import { managePullRequestReviewers } from '../../../features/pull-requests/manage-pull-request-reviewers/feature.ts';
+import { updatePullRequest } from '../../../features/pull-requests/update-pull-request/feature.ts';
+import {
+  normalizeRepoPathKey,
+  planCommitHeadFetches,
+  stageCommitChanges,
+} from '../../../features/repositories/create-commit/commit-staging.ts';
+import { listWorkItemsForArtifact } from '../../../features/work-items/list-work-items-for-artifact/feature.ts';
 import { updateWorkItemsBatch } from '../../../features/work-items/update-work-items-batch/feature.ts';
 import { createAzureDevOpsServerFromModules } from '../../../server-core.ts';
+import { evaluateHealthEndpointResponse } from '../../../transport/http-policy.ts';
 import { createHttpServerFactory } from '../../../transport/http-server-factory.ts';
 import { startStreamableHttpServer } from '../../../transport/http.ts';
 import { AuthenticationMethod } from '../../auth/index.ts';
@@ -746,6 +757,609 @@ void describe('Category 3 unit guards: concurrency bounds, abort propagation, an
         releaseCleanup?.();
         await started.close();
         process.off('unhandledRejection', onUnhandled);
+      }
+    });
+  });
+
+  void describe('Iter-2 Category 3 regressions (Issues 1-7)', () => {
+    void it('Issue 1: manage_pull_request_reviewers rethrows mid-flight abort in Phase 2 instead of returning partial success', async () => {
+      const controller = new AbortController();
+      let callCount = 0;
+
+      const webApi = {
+        getGitApi: () =>
+          Promise.resolve({
+            createPullRequestReviewer: async (
+              body: IdentityRefWithVote,
+              _repo: string,
+              _prId: number,
+              reviewerId: string,
+            ): Promise<IdentityRefWithVote> => {
+              callCount += 1;
+              if (callCount === 1) {
+                return { id: reviewerId, isRequired: Boolean(body.isRequired) };
+              }
+              controller.abort(new Error('client aborted phase 2'));
+              await Promise.resolve();
+              throw new Error('aborted during createPullRequestReviewer');
+            },
+          }),
+      } as unknown as WebApi;
+
+      const ctx = createToolContext({ webApi, signal: controller.signal });
+
+      await assert.rejects(
+        () =>
+          managePullRequestReviewers(ctx, {
+            action: 'add',
+            pullRequestId: 42,
+            repositoryId: 'repo-1',
+            projectId: 'proj',
+            reviewers: [{ id: ALICE_GUID }, { id: BOB_GUID }],
+          }),
+        /cancelled/i,
+      );
+    });
+
+    void it('Issue 2: update_work_items_batch rethrows mid-flight abort in per-item catch instead of returning summary', async () => {
+      const controller = new AbortController();
+      let callCount = 0;
+
+      const connection = {
+        getWorkItemTrackingApi: () =>
+          Promise.resolve({
+            updateWorkItem: async (_h: unknown, _d: unknown, id: number) => {
+              callCount += 1;
+              if (callCount === 1) {
+                return { id, rev: 2, fields: {} };
+              }
+              controller.abort(new Error('client aborted item 2'));
+              await Promise.resolve();
+              throw new Error('aborted during per-item updateWorkItem');
+            },
+          }),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          updateWorkItemsBatch(
+            connection,
+            {
+              items: [
+                { workItemId: 101, title: 'First' },
+                { workItemId: 102, title: 'Second' },
+              ],
+            },
+            { signal: controller.signal },
+          ),
+        /aborted during per-item updateWorkItem|cancelled/i,
+      );
+    });
+
+    void it('Issue 3: create_pull_request bounds reviewer resolution and tag creation concurrency to 5 and honors abort', async () => {
+      let reviewerInFlight = 0;
+      let peakReviewerInFlight = 0;
+      let labelInFlight = 0;
+      let peakLabelInFlight = 0;
+
+      const webApi = {
+        getGitApi: () =>
+          Promise.resolve({
+            createPullRequest: () =>
+              Promise.resolve({ pullRequestId: 99, labels: [] }),
+            createPullRequestLabel: async (label: { name: string }) => {
+              labelInFlight += 1;
+              peakLabelInFlight = Math.max(peakLabelInFlight, labelInFlight);
+              try {
+                await delay(5);
+                return { name: label.name };
+              } finally {
+                labelInFlight -= 1;
+              }
+            },
+          }),
+      } as unknown as WebApi;
+
+      const ctx = createToolContext({
+        webApi,
+        requestAzureDevOps: async <T = unknown>(opts: {
+          query?: Record<string, unknown>;
+        }) => {
+          reviewerInFlight += 1;
+          peakReviewerInFlight = Math.max(
+            peakReviewerInFlight,
+            reviewerInFlight,
+          );
+          try {
+            await delay(5);
+            const email = String(opts.query?.filterValue ?? '');
+            const idx = Number.parseInt(email.replace(/\D/g, ''), 10) || 1;
+            const hex = idx.toString(16).padStart(12, '0');
+            return {
+              status: 200,
+              headers: {},
+              data: {
+                value: [
+                  {
+                    id: `11111111-1111-4111-8111-${hex}`,
+                    providerDisplayName: email,
+                    properties: { Account: { $value: email } },
+                  },
+                ],
+              } as T,
+            };
+          } finally {
+            reviewerInFlight -= 1;
+          }
+        },
+      });
+
+      const reviewers = Array.from(
+        { length: 12 },
+        (_, i) => `user${i + 1}@contoso.com`,
+      );
+      const tags = Array.from({ length: 12 }, (_, i) => `tag-${i + 1}`);
+
+      const pr = await createPullRequest(
+        webApi,
+        'proj',
+        'repo-1',
+        {
+          title: 'Bounded PR',
+          sourceRefName: 'refs/heads/feature',
+          targetRefName: 'refs/heads/main',
+          reviewers,
+          tags,
+        },
+        ctx,
+      );
+
+      assert.strictEqual(pr.pullRequestId, 99);
+      assert.ok(
+        peakReviewerInFlight <= 5,
+        `peakReviewerInFlight=${peakReviewerInFlight} exceeded 5`,
+      );
+      assert.ok(
+        peakLabelInFlight <= 5,
+        `peakLabelInFlight=${peakLabelInFlight} exceeded 5`,
+      );
+
+      const abortedController = new AbortController();
+      abortedController.abort(new Error('cancelled'));
+      const abortedCtx = createToolContext({
+        webApi,
+        signal: abortedController.signal,
+      });
+      await assert.rejects(
+        () =>
+          createPullRequest(
+            webApi,
+            'proj',
+            'repo-1',
+            {
+              title: 'Aborted PR',
+              sourceRefName: 'refs/heads/feature',
+              targetRefName: 'refs/heads/main',
+            },
+            abortedCtx,
+          ),
+        /cancelled/i,
+      );
+    });
+
+    void it('Issue 3: list_work_items_for_artifact bounds git repository lookups to 5 and honors abort', async () => {
+      let repoInFlight = 0;
+      let peakRepoInFlight = 0;
+
+      const connection = {
+        getGitApi: () =>
+          Promise.resolve({
+            getRepository: async (repositoryId: string) => {
+              repoInFlight += 1;
+              peakRepoInFlight = Math.max(peakRepoInFlight, repoInFlight);
+              try {
+                await delay(5);
+                const idx =
+                  Number.parseInt(repositoryId.replace(/\D/g, ''), 10) || 1;
+                const hex = idx.toString(16).padStart(12, '0');
+                return {
+                  id: `22222222-2222-4222-8222-${hex}`,
+                  project: { id: '11111111-1111-4111-8111-111111111111' },
+                };
+              } finally {
+                repoInFlight -= 1;
+              }
+            },
+          }),
+        getWorkItemTrackingApi: () =>
+          Promise.resolve({
+            queryWorkItemsForArtifactUris: () =>
+              Promise.resolve({ artifactUrisQueryResult: {} }),
+          }),
+      } as unknown as WebApi;
+
+      const gitArtifacts = Array.from({ length: 12 }, (_, i) => ({
+        kind: 'pullRequest' as const,
+        repositoryId: `repo-${i + 1}`,
+        pullRequestId: i + 1,
+      }));
+
+      await listWorkItemsForArtifact(connection, {
+        projectId: 'proj',
+        gitArtifacts,
+      });
+
+      assert.ok(
+        peakRepoInFlight <= 5,
+        `peakRepoInFlight=${peakRepoInFlight} exceeded 5`,
+      );
+
+      const controller = new AbortController();
+      controller.abort(new Error('cancelled'));
+      await assert.rejects(
+        () =>
+          listWorkItemsForArtifact(
+            connection,
+            { projectId: 'proj', gitArtifacts },
+            { signal: controller.signal },
+          ),
+        /cancelled/i,
+      );
+    });
+
+    void it('Issue 4: update_pull_request deduplicates same-GUID aliases and rethrows aborts in inner catch blocks', async () => {
+      const activeByGuid = new Map<string, number>();
+      let maxPerGuidConcurrency = 0;
+      let createCalls = 0;
+
+      const webApi = {
+        getGitApi: () =>
+          Promise.resolve({
+            getPullRequestById: () =>
+              Promise.resolve({ pullRequestId: 55, repository: { id: 'r1' } }),
+            updatePullRequest: () => Promise.resolve({ pullRequestId: 55 }),
+            createPullRequestReviewer: async (
+              _body: IdentityRefWithVote,
+              _repo: string,
+              _prId: number,
+              reviewerId: string,
+            ) => {
+              createCalls += 1;
+              const key = reviewerId.toLowerCase();
+              const active = (activeByGuid.get(key) ?? 0) + 1;
+              activeByGuid.set(key, active);
+              maxPerGuidConcurrency = Math.max(maxPerGuidConcurrency, active);
+              try {
+                await delay(5);
+                return { id: reviewerId };
+              } finally {
+                activeByGuid.set(key, (activeByGuid.get(key) ?? 1) - 1);
+              }
+            },
+            deletePullRequestReviewer: async () => {
+              await Promise.resolve();
+              throw new Error('delete aborted');
+            },
+          }),
+      } as unknown as WebApi;
+
+      const ctx = createToolContext({
+        webApi,
+        requestAzureDevOps: <T = unknown>(opts: {
+          query?: Record<string, unknown>;
+        }) => {
+          const filterValue = String(opts.query?.filterValue ?? '');
+          return Promise.resolve({
+            status: 200,
+            headers: {},
+            data: (filterValue === 'alice@contoso.com'
+              ? {
+                  value: [
+                    {
+                      id: ALICE_GUID,
+                      providerDisplayName: 'Alice',
+                      properties: { Account: { $value: 'alice@contoso.com' } },
+                    },
+                  ],
+                }
+              : { value: [] }) as T,
+          });
+        },
+      });
+
+      await updatePullRequest(
+        {
+          projectId: 'proj',
+          repositoryId: 'r1',
+          pullRequestId: 55,
+          addReviewers: [
+            'alice@contoso.com',
+            ALICE_GUID,
+            ALICE_GUID.toUpperCase(),
+          ],
+        },
+        webApi,
+        ctx,
+      );
+
+      assert.strictEqual(maxPerGuidConcurrency, 1);
+      assert.strictEqual(createCalls, 1);
+
+      const abortController = new AbortController();
+      const abortWebApi = {
+        getGitApi: () =>
+          Promise.resolve({
+            getPullRequestById: () =>
+              Promise.resolve({ pullRequestId: 55, repository: { id: 'r1' } }),
+            updatePullRequest: () => Promise.resolve({ pullRequestId: 55 }),
+            deletePullRequestReviewer: async () => {
+              abortController.abort(new Error('client aborted remove'));
+              await Promise.resolve();
+              throw new Error('delete aborted in flight');
+            },
+          }),
+      } as unknown as WebApi;
+
+      const abortCtx = createToolContext({
+        webApi: abortWebApi,
+        signal: abortController.signal,
+      });
+
+      await assert.rejects(
+        () =>
+          updatePullRequest(
+            {
+              projectId: 'proj',
+              repositoryId: 'r1',
+              pullRequestId: 55,
+              removeReviewers: [ALICE_GUID],
+            },
+            abortWebApi,
+            abortCtx,
+          ),
+        /delete aborted in flight|cancelled/i,
+      );
+    });
+
+    void it('Issue 5: downloadPipelineArtifact, fetchRunArtifacts, and get_project_details rethrow on abort instead of swallowing', async () => {
+      // 5a: downloadPipelineArtifact container probe catch must not swallow abort
+      const dlController = new AbortController();
+      const dlConnection = {
+        serverUrl: 'https://dev.azure.com/contoso',
+        getBuildApi: () =>
+          Promise.resolve({
+            getArtifacts: () =>
+              Promise.resolve([
+                {
+                  name: 'drop',
+                  resource: {
+                    type: 'Container',
+                    data: '#/12345/drop',
+                  },
+                },
+              ]),
+          }),
+        getFileContainerApi: () =>
+          Promise.resolve({
+            getItem: async () => {
+              dlController.abort(new Error('aborted container probe'));
+              await Promise.resolve();
+              throw new Error('socket closed on abort');
+            },
+          }),
+      } as unknown as WebApi;
+
+      const dlCtx = createToolContext({
+        webApi: dlConnection,
+        signal: dlController.signal,
+      });
+
+      await assert.rejects(
+        () =>
+          downloadPipelineArtifact(
+            dlConnection,
+            {
+              projectId: 'proj',
+              runId: 10,
+              artifactPath: 'drop/file.txt',
+            },
+            dlCtx,
+          ),
+        /cancelled/i,
+      );
+
+      // 5b: fetchRunArtifacts must rethrow abort instead of returning []
+      const artController = new AbortController();
+      const artConnection = {
+        serverUrl: 'https://dev.azure.com/contoso',
+        getBuildApi: () =>
+          Promise.resolve({
+            getArtifacts: () =>
+              Promise.resolve([
+                {
+                  name: 'drop',
+                  resource: {
+                    type: 'Container',
+                    data: '#/12345/drop',
+                  },
+                },
+              ]),
+          }),
+        getFileContainerApi: () =>
+          Promise.resolve({
+            getItems: async () => {
+              artController.abort(new Error('aborted artifact listing'));
+              await Promise.resolve();
+              throw new Error('aborted getItems');
+            },
+          }),
+      } as unknown as WebApi;
+
+      const artCtx = createToolContext({
+        webApi: artConnection,
+        signal: artController.signal,
+      });
+
+      await assert.rejects(
+        () => fetchRunArtifacts(artConnection, 'proj', 10, undefined, artCtx),
+        /cancelled/i,
+      );
+
+      // 5c: get_project_details with includeTeams: true and includeProcess: false checks abort after Promise.all
+      const projController = new AbortController();
+      const tool = projectsFeature.tools.find(
+        (t) => t.name === 'get_project_details',
+      );
+      assert.ok(tool);
+      const projWebApi = {
+        getCoreApi: () =>
+          Promise.resolve({
+            getProject: () =>
+              Promise.resolve({
+                id: 'proj-1',
+                name: 'proj',
+              }),
+            getTeams: async () => {
+              projController.abort(new Error('aborted during getTeams'));
+              await Promise.resolve();
+              return [{ id: 'team-1', name: 'Team 1' }];
+            },
+          }),
+      } as unknown as WebApi;
+
+      const projCtx = createToolContext({
+        webApi: projWebApi,
+        signal: projController.signal,
+      });
+
+      await assert.rejects(
+        () =>
+          tool.execute(projCtx, {
+            projectId: 'proj',
+            includeTeams: true,
+            includeProcess: false,
+          }),
+        /cancelled/i,
+      );
+    });
+
+    void it('Issue 6: normalizeRepoPathKey collapses repeated slashes and strips dot segments so colliding commit paths stage once', () => {
+      assert.strictEqual(normalizeRepoPathKey('src//a.ts'), 'src/a.ts');
+      assert.strictEqual(normalizeRepoPathKey('./src/a.ts'), 'src/a.ts');
+      assert.strictEqual(normalizeRepoPathKey('src/./a.ts'), 'src/a.ts');
+      assert.strictEqual(normalizeRepoPathKey('.\\src\\\\.\\a.ts'), 'src/a.ts');
+
+      const headFiles = new Map([
+        ['src/a.ts', { content: 'const v = 1;\n', exists: true }],
+      ]);
+      const changes = [
+        { path: 'src/a.ts', search: 'v = 1', replace: 'v = 2' },
+        { path: 'src//a.ts', search: 'v = 2', replace: 'v = 3' },
+        { path: './src/./a.ts', search: 'v = 3', replace: 'v = 4' },
+      ];
+
+      const plan = planCommitHeadFetches(changes);
+      assert.strictEqual(plan.requiredHeadFetches.length, 1);
+      assert.strictEqual(plan.requiredHeadFetches[0].key, 'src/a.ts');
+
+      const staged = stageCommitChanges(changes, headFiles);
+      assert.strictEqual(staged.length, 1);
+      assert.deepStrictEqual(staged[0], {
+        kind: 'edit',
+        path: 'src/a.ts',
+        content: 'const v = 4;\n',
+      });
+    });
+
+    void it('Issue 7: draining /readyz and stateless capacity 503 responses include Connection: close', async () => {
+      const anonDraining = evaluateHealthEndpointResponse('readyz', 'GET', {
+        anonymous: true,
+        version: '1.0.0',
+        mode: 'stateful',
+        activeSessions: 2,
+        draining: true,
+      });
+      assert.strictEqual(anonDraining.status, 503);
+      assert.deepStrictEqual(anonDraining.headers, { Connection: 'close' });
+
+      const fullDraining = evaluateHealthEndpointResponse('readyz', 'GET', {
+        anonymous: false,
+        version: '1.0.0',
+        mode: 'stateless',
+        activeSessions: 0,
+        draining: true,
+      });
+      assert.strictEqual(fullDraining.status, 503);
+      assert.deepStrictEqual(fullDraining.headers, { Connection: 'close' });
+
+      let startedFirstResolve: (() => void) | undefined;
+      const startedFirst = new Promise<void>((resolve) => {
+        startedFirstResolve = resolve;
+      });
+      let releaseFirst: (() => void) | undefined;
+      const firstGate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+
+      const started = await startStreamableHttpServer({
+        host: '127.0.0.1',
+        port: 0,
+        mode: 'stateless',
+        maxConcurrentStatelessRequests: 1,
+        enableJsonResponse: true,
+        version: '0.0.0-test',
+        createServer: async () => {
+          startedFirstResolve?.();
+          await firstGate;
+          return {
+            server: createAzureDevOpsServerFromModules(createBaseConfig(), [
+              eventsFeature,
+            ]),
+          };
+        },
+      });
+
+      try {
+        const initBody = JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-03-26',
+            capabilities: {},
+            clientInfo: { name: 'stateless-cap', version: '1.0.0' },
+          },
+        });
+        const headers = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        };
+
+        const firstPromise = fetch(started.url, {
+          method: 'POST',
+          headers,
+          body: initBody,
+        });
+        await startedFirst;
+
+        const secondRes = await fetch(started.url, {
+          method: 'POST',
+          headers,
+          body: initBody,
+        });
+        assert.strictEqual(secondRes.status, 503);
+        assert.strictEqual(
+          secondRes.headers.get('connection')?.toLowerCase(),
+          'close',
+        );
+        await secondRes.text();
+
+        releaseFirst?.();
+        const firstRes = await firstPromise;
+        await firstRes.text();
+      } finally {
+        releaseFirst?.();
+        await started.close();
       }
     });
   });

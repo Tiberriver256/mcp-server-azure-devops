@@ -17,6 +17,7 @@ export const PipelineOutputSchema = z.looseObject({
 export const ListPipelinesOutputSchema = z.object({
   items: z.array(PipelineOutputSchema),
   count: z.number().int().nonnegative(),
+  continuationToken: z.string().optional(),
 });
 
 export const ListPipelineRunsOutputSchema = z.looseObject({
