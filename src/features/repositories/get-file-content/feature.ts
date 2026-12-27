@@ -13,11 +13,13 @@ import {
   normalizeGitBranchName,
   parseGitRepoPath,
 } from '../../../shared/domain/ado-identifiers.ts';
+import type { ApiErrorResponse } from '../../../shared/errors/index.ts';
 import {
   AzureDevOpsAuthenticationError,
   AzureDevOpsError,
   AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
+  AzureDevOpsValidationError,
   extractErrorStatusCode,
   isNotFoundError,
 } from '../../../shared/errors/index.ts';
@@ -31,6 +33,9 @@ export interface FileContentResponse {
   isDirectory: boolean;
 }
 
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+const MAX_RAW_ERROR_SNIPPET_LENGTH = 500;
+
 type HttpResponseStream = NodeJS.ReadableStream & {
   statusCode?: number;
   statusMessage?: string;
@@ -38,6 +43,11 @@ type HttpResponseStream = NodeJS.ReadableStream & {
   destroy?: () => void;
   resume?: () => void;
 };
+
+interface HttpErrorBody {
+  parsedBody: ApiErrorResponse | undefined;
+  upstreamMessage: string | undefined;
+}
 
 function discardStream(stream: HttpResponseStream): void {
   if (typeof stream.destroy === 'function') {
@@ -70,27 +80,196 @@ function getContentTypeHeader(stream: HttpResponseStream): string | undefined {
   return undefined;
 }
 
-function isJsonContentType(contentType: string | undefined): boolean {
+function getMediaType(contentType: string | undefined): string | undefined {
   if (!contentType) {
-    return false;
+    return undefined;
   }
-  const mediaType = contentType.split(';', 1)[0]?.trim().toLowerCase();
-  return mediaType === 'application/json';
+  return contentType.split(';', 1)[0]?.trim().toLowerCase();
+}
+
+function isJsonContentType(contentType: string | undefined): boolean {
+  return getMediaType(contentType) === 'application/json';
+}
+
+function isHtmlContentType(contentType: string | undefined): boolean {
+  const mediaType = getMediaType(contentType);
+  return mediaType === 'text/html' || mediaType === 'application/xhtml+xml';
+}
+
+function getNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function toApiErrorResponse(value: unknown): ApiErrorResponse | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const record: ApiErrorResponse = {};
+  for (const [key, entry] of Object.entries(value)) {
+    record[key] = entry;
+  }
+  return record;
+}
+
+function extractUpstreamErrorMessage(
+  parsedBody: ApiErrorResponse | undefined,
+  rawBody: string,
+  contentType: string | undefined,
+): string | undefined {
+  if (parsedBody) {
+    const directMessage =
+      getNonEmptyString(parsedBody.message) ??
+      getNonEmptyString(parsedBody.Message);
+    if (directMessage) {
+      return directMessage;
+    }
+
+    if (isRecord(parsedBody.value)) {
+      const nestedValueMessage =
+        getNonEmptyString(parsedBody.value.Message) ??
+        getNonEmptyString(parsedBody.value.message);
+      if (nestedValueMessage) {
+        return nestedValueMessage;
+      }
+    }
+
+    if (isRecord(parsedBody.error)) {
+      const nestedErrorMessage =
+        getNonEmptyString(parsedBody.error.message) ??
+        getNonEmptyString(parsedBody.error.Message);
+      if (nestedErrorMessage) {
+        return nestedErrorMessage;
+      }
+    }
+
+    return rawBody.slice(0, MAX_RAW_ERROR_SNIPPET_LENGTH);
+  }
+
+  if (!isHtmlContentType(contentType) && rawBody.length > 0) {
+    return rawBody.slice(0, MAX_RAW_ERROR_SNIPPET_LENGTH);
+  }
+
+  return undefined;
+}
+
+async function readHttpErrorBody(
+  stream: HttpResponseStream,
+): Promise<HttpErrorBody> {
+  let rawBody: string;
+  try {
+    rawBody = await streamToString(stream, MAX_ERROR_BODY_BYTES);
+  } catch {
+    discardStream(stream);
+    return {
+      parsedBody: undefined,
+      upstreamMessage: undefined,
+    };
+  }
+
+  const trimmed = rawBody.trim();
+  if (!trimmed) {
+    return {
+      parsedBody: undefined,
+      upstreamMessage: undefined,
+    };
+  }
+
+  let parsedBody: ApiErrorResponse | undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    parsedBody = toApiErrorResponse(parsed);
+  } catch {
+    // Non-JSON response body
+  }
+
+  return {
+    parsedBody,
+    upstreamMessage: extractUpstreamErrorMessage(
+      parsedBody,
+      trimmed,
+      getContentTypeHeader(stream),
+    ),
+  };
 }
 
 function isFolderGitItem(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     return false;
   }
-  const item = value as {
-    isFolder?: unknown;
-    gitObjectType?: unknown;
-  };
   return (
-    item.isFolder === true ||
-    item.gitObjectType === GitObjectType.Tree ||
-    (typeof item.gitObjectType === 'string' &&
-      item.gitObjectType.toLowerCase() === 'tree')
+    value.isFolder === true ||
+    value.gitObjectType === GitObjectType.Tree ||
+    (typeof value.gitObjectType === 'string' &&
+      value.gitObjectType.toLowerCase() === 'tree')
+  );
+}
+
+function isFolderGitItemMetadata(
+  value: unknown,
+  normalizedPath: string,
+): boolean {
+  if (!isRecord(value) || !isFolderGitItem(value)) {
+    return false;
+  }
+  if (typeof value.path !== 'string' || value.path.trim().length === 0) {
+    return false;
+  }
+  return parseGitRepoPath(value.path).path === normalizedPath;
+}
+
+function isChildItemPath(
+  itemPath: string | undefined,
+  normalizedPath: string,
+): boolean {
+  if (!itemPath) {
+    return false;
+  }
+  const normalizedItemPath = parseGitRepoPath(itemPath).path;
+  const dirPrefix = normalizedPath === '/' ? '/' : `${normalizedPath}/`;
+  return (
+    normalizedItemPath !== normalizedPath &&
+    normalizedItemPath.startsWith(dirPrefix)
+  );
+}
+
+function isDirectoryListing(
+  items: GitItem[] | null | undefined,
+  normalizedPath: string,
+): items is GitItem[] {
+  return (
+    Array.isArray(items) &&
+    (items.length > 1 ||
+      items.some(isFolderGitItem) ||
+      items.some((item) => isChildItemPath(item.path, normalizedPath)))
+  );
+}
+
+function isFolderMessage(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    /\b(folder|directory|not a file|not a blob|is a tree)\b/.test(lower) ||
+    lower.includes('cannot be downloaded')
+  );
+}
+
+function isInvalidVersionOrBranchMessage(message: string | undefined): boolean {
+  if (!message || isFolderMessage(message)) {
+    return false;
+  }
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('tf401175') ||
+    lower.includes('version descriptor') ||
+    lower.includes('could not be resolved to a version') ||
+    /\b(invalid|unknown|missing)\s+(branch|commit|tag|version)\b/.test(lower)
   );
 }
 
@@ -107,26 +286,42 @@ function isNotFoundErrorOrMessage(error: unknown): boolean {
 
 function isFolderError(error: unknown): boolean {
   const statusCode = extractErrorStatusCode(error);
+  const message = error instanceof Error ? error.message : undefined;
+  if (statusCode === 400 && isInvalidVersionOrBranchMessage(message)) {
+    return false;
+  }
   if (statusCode === 400 || statusCode === 406) {
     return true;
   }
-  if (error instanceof Error) {
-    const lower = error.message.toLowerCase();
-    return (
-      /\b(folder|directory|not a file|not a blob|is a tree)\b/.test(lower) ||
-      lower.includes('cannot be downloaded')
-    );
+  return message !== undefined && isFolderMessage(message);
+}
+
+function formatDetailSuffix(
+  statusMessage: string | undefined,
+  upstreamMessage: string | undefined,
+): string {
+  const detail = getNonEmptyString(upstreamMessage);
+  if (!detail) {
+    return '';
   }
-  return false;
+  if (
+    statusMessage &&
+    detail.toLowerCase() === statusMessage.trim().toLowerCase()
+  ) {
+    return '';
+  }
+  return `: ${detail}`;
 }
 
 function createNotFoundError(
   normalizedPath: string,
   repositoryId: string,
   projectId: string,
+  upstreamMessage?: string,
 ): AzureDevOpsResourceNotFoundError {
+  const detail = getNonEmptyString(upstreamMessage);
   return new AzureDevOpsResourceNotFoundError(
-    `Path '${normalizedPath}' not found in repository '${repositoryId}' of project '${projectId}'`,
+    `Path '${normalizedPath}' not found in repository '${repositoryId}' of project '${projectId}'${detail ? `: ${detail}` : ''}`,
   );
 }
 
@@ -136,23 +331,37 @@ function createHttpStatusError(
   normalizedPath: string,
   repositoryId: string,
   projectId: string,
+  upstreamMessage?: string,
+  parsedBody?: ApiErrorResponse,
 ): AzureDevOpsError {
   const statusSuffix = statusMessage ? ` ${statusMessage}` : '';
+  const detailSuffix = formatDetailSuffix(statusMessage, upstreamMessage);
   if (statusCode === 404) {
-    return createNotFoundError(normalizedPath, repositoryId, projectId);
+    return createNotFoundError(
+      normalizedPath,
+      repositoryId,
+      projectId,
+      upstreamMessage,
+    );
   }
-  if (statusCode === 401) {
+  if (statusCode === 400 || statusCode === 412) {
+    return new AzureDevOpsValidationError(
+      `Invalid request (HTTP ${statusCode}${statusSuffix}) while fetching path '${normalizedPath}' in repository '${repositoryId}' of project '${projectId}'${detailSuffix}`,
+      parsedBody,
+    );
+  }
+  if (statusCode === 401 || statusCode === 203) {
     return new AzureDevOpsAuthenticationError(
-      `Authentication failed (HTTP 401${statusSuffix}) while fetching path '${normalizedPath}' in repository '${repositoryId}' of project '${projectId}'`,
+      `Authentication failed (HTTP ${statusCode}${statusSuffix}) while fetching path '${normalizedPath}' in repository '${repositoryId}' of project '${projectId}'${detailSuffix}`,
     );
   }
   if (statusCode === 403) {
     return new AzureDevOpsPermissionError(
-      `Permission denied (HTTP 403${statusSuffix}) while fetching path '${normalizedPath}' in repository '${repositoryId}' of project '${projectId}'`,
+      `Permission denied (HTTP 403${statusSuffix}) while fetching path '${normalizedPath}' in repository '${repositoryId}' of project '${projectId}'${detailSuffix}`,
     );
   }
   return new AzureDevOpsError(
-    `Failed to get content for path '${normalizedPath}' in repository '${repositoryId}' of project '${projectId}': HTTP ${statusCode}${statusSuffix}`,
+    `Failed to get content for path '${normalizedPath}' in repository '${repositoryId}' of project '${projectId}': HTTP ${statusCode}${statusSuffix}${detailSuffix}`,
   );
 }
 
@@ -176,13 +385,13 @@ async function fetchDirectoryItems(
   );
 }
 
-async function fetchDirectoryFallback(
+async function tryDirectoryFallback(
   gitApi: IGitApi,
   repositoryId: string,
   projectId: string,
   normalizedPath: string,
   gitVersionDescriptor: GitVersionDescriptor | undefined,
-): Promise<FileContentResponse> {
+): Promise<FileContentResponse | undefined> {
   const items = await fetchDirectoryItems(
     gitApi,
     repositoryId,
@@ -191,17 +400,14 @@ async function fetchDirectoryFallback(
     gitVersionDescriptor,
   );
 
-  if (
-    Array.isArray(items) &&
-    (items.length > 1 || items.some(isFolderGitItem))
-  ) {
+  if (isDirectoryListing(items, normalizedPath)) {
     return {
       content: JSON.stringify(items, null, 2),
       isDirectory: true,
     };
   }
 
-  throw createNotFoundError(normalizedPath, repositoryId, projectId);
+  return undefined;
 }
 
 /**
@@ -292,14 +498,21 @@ export async function getFileContent(
             parsed = undefined;
           }
 
-          if (isFolderGitItem(parsed)) {
-            return await fetchDirectoryFallback(
-              gitApi,
-              repositoryId,
-              projectId,
-              normalizedPath,
-              gitVersionDescriptor,
-            );
+          if (isFolderGitItemMetadata(parsed, normalizedPath)) {
+            try {
+              const directoryResult = await tryDirectoryFallback(
+                gitApi,
+                repositoryId,
+                projectId,
+                normalizedPath,
+                gitVersionDescriptor,
+              );
+              if (directoryResult) {
+                return directoryResult;
+              }
+            } catch {
+              // We already received an HTTP 200 file body; preserve it if getItems fails
+            }
           }
         }
 
@@ -309,20 +522,51 @@ export async function getFileContent(
         };
       }
 
-      discardStream(contentStream);
+      const { parsedBody, upstreamMessage } =
+        await readHttpErrorBody(contentStream);
 
       if (statusCode === 404) {
-        throw createNotFoundError(normalizedPath, repositoryId, projectId);
-      }
-
-      if (statusCode === 400 || statusCode === 406) {
-        return await fetchDirectoryFallback(
-          gitApi,
+        throw createNotFoundError(
+          normalizedPath,
           repositoryId,
           projectId,
-          normalizedPath,
-          gitVersionDescriptor,
+          upstreamMessage,
         );
+      }
+
+      if (
+        (statusCode === 400 &&
+          !isInvalidVersionOrBranchMessage(upstreamMessage)) ||
+        statusCode === 406
+      ) {
+        const originalHttpError = createHttpStatusError(
+          statusCode,
+          contentStream.statusMessage,
+          normalizedPath,
+          repositoryId,
+          projectId,
+          upstreamMessage,
+          parsedBody,
+        );
+
+        let directoryResult: FileContentResponse | undefined;
+        try {
+          directoryResult = await tryDirectoryFallback(
+            gitApi,
+            repositoryId,
+            projectId,
+            normalizedPath,
+            gitVersionDescriptor,
+          );
+        } catch {
+          throw originalHttpError;
+        }
+
+        if (directoryResult) {
+          return directoryResult;
+        }
+
+        throw originalHttpError;
       }
 
       throw createHttpStatusError(
@@ -331,34 +575,81 @@ export async function getFileContent(
         normalizedPath,
         repositoryId,
         projectId,
+        upstreamMessage,
+        parsedBody,
       );
     } catch (error) {
       if (error instanceof AzureDevOpsError) {
         throw error;
       }
 
-      if (isNotFoundErrorOrMessage(error)) {
-        throw createNotFoundError(normalizedPath, repositoryId, projectId);
-      }
+      const statusCode = extractErrorStatusCode(error);
+      const errorMessage = error instanceof Error ? error.message : undefined;
 
-      if (isFolderError(error)) {
-        return await fetchDirectoryFallback(
-          gitApi,
+      if (statusCode === 404) {
+        throw createNotFoundError(
+          normalizedPath,
           repositoryId,
           projectId,
-          normalizedPath,
-          gitVersionDescriptor,
+          errorMessage,
         );
       }
 
-      const statusCode = extractErrorStatusCode(error);
+      if (isFolderError(error)) {
+        const fallbackError =
+          statusCode !== undefined
+            ? createHttpStatusError(
+                statusCode,
+                undefined,
+                normalizedPath,
+                repositoryId,
+                projectId,
+                errorMessage,
+              )
+            : createNotFoundError(
+                normalizedPath,
+                repositoryId,
+                projectId,
+                errorMessage,
+              );
+
+        let directoryResult: FileContentResponse | undefined;
+        try {
+          directoryResult = await tryDirectoryFallback(
+            gitApi,
+            repositoryId,
+            projectId,
+            normalizedPath,
+            gitVersionDescriptor,
+          );
+        } catch {
+          throw fallbackError;
+        }
+
+        if (directoryResult) {
+          return directoryResult;
+        }
+
+        throw fallbackError;
+      }
+
       if (statusCode !== undefined) {
         throw createHttpStatusError(
           statusCode,
-          error instanceof Error ? error.message : undefined,
+          undefined,
           normalizedPath,
           repositoryId,
           projectId,
+          errorMessage,
+        );
+      }
+
+      if (isNotFoundErrorOrMessage(error)) {
+        throw createNotFoundError(
+          normalizedPath,
+          repositoryId,
+          projectId,
+          errorMessage,
         );
       }
 
@@ -369,8 +660,25 @@ export async function getFileContent(
       throw error;
     }
 
+    const statusCode = extractErrorStatusCode(error);
+    if (statusCode !== undefined) {
+      throw createHttpStatusError(
+        statusCode,
+        undefined,
+        normalizedPath,
+        repositoryId,
+        projectId,
+        error instanceof Error ? error.message : undefined,
+      );
+    }
+
     if (isNotFoundErrorOrMessage(error)) {
-      throw createNotFoundError(normalizedPath, repositoryId, projectId);
+      throw createNotFoundError(
+        normalizedPath,
+        repositoryId,
+        projectId,
+        error instanceof Error ? error.message : undefined,
+      );
     }
 
     throw new AzureDevOpsError(

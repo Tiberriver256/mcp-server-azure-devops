@@ -4662,6 +4662,15 @@ export async function createMockAdoServer(options = {}) {
             const target = itemPath || scopePath || '/README.md';
             const normalized = target.startsWith('/') ? target : `/${target}`;
             const file = getOwn(state.repoFiles, normalized);
+            const dirPrefix = normalized === '/' ? '/' : `${normalized}/`;
+            const hasDirectoryChildren = Object.keys(state.repoFiles).some(
+              (p) => p.startsWith(dirPrefix),
+            );
+            if (file?.isFolder || (!file && hasDirectoryChildren)) {
+              return sendJson(res, 400, {
+                message: `The requested item '${normalized}' is a folder and cannot be downloaded.`,
+              });
+            }
             if (!file) {
               return sendJson(res, 404, {
                 message: `File '${normalized}' not found.`,

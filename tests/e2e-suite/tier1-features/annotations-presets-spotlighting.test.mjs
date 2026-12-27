@@ -777,6 +777,22 @@ describe('Tier 1 — Area 3: Prompt-Injection Spotlighting (F7)', () => {
       'Expected seeded repository file content inside spotlighted block',
     );
 
+    const dirRes = await client.callTool('get_file_content', {
+      projectId: 'DemoProject',
+      repositoryId: 'DemoRepo',
+      path: '/src',
+    });
+    assertSpotlighted(extractTextContent(dirRes), {
+      checkNotDoubleWrapped: true,
+    });
+    const dirText = unwrapToolResultText(dirRes, {
+      expectSpotlighted: true,
+    }).text;
+    assert.ok(
+      dirText.includes('/src/app.ts'),
+      'Expected trailing-slashless directory listing for /src inside spotlighted block',
+    );
+
     assert.ok(
       mockAdo.requests.some((req) =>
         /\/pullrequests\/42\/threads/i.test(req.relPath),
