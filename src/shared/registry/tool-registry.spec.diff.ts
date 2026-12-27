@@ -894,4 +894,193 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       areaPaths: null,
     });
   });
+
+  void it('preserves object and array references on plain JSON-safe payloads and clones only modified branches without mutating inputs', () => {
+    const cleanChild = { id: 1, title: 'Clean item', active: true, note: null };
+    const cleanArray = [cleanChild, { id: 2, tags: ['a', 'b'] }];
+    const cleanPayload: Record<string, unknown> = {
+      count: 2,
+      items: cleanArray,
+      meta: { continuationToken: null, nested: cleanChild },
+    };
+
+    const jsonClean = jsonToolResult(cleanPayload);
+    assert.strictEqual(jsonClean.structuredContent, cleanPayload);
+    assert.strictEqual(jsonClean.structuredContent.items, cleanArray);
+    assert.strictEqual(
+      (jsonClean.structuredContent.items as unknown[])[0],
+      cleanChild,
+    );
+    assert.strictEqual(
+      jsonClean.content[0].text,
+      JSON.stringify(cleanPayload, null, 2),
+    );
+
+    const textClean = textToolResult(cleanPayload, 'verbatim');
+    assert.strictEqual(textClean.structuredContent, cleanPayload);
+    assert.strictEqual(textClean.content[0].text, 'verbatim');
+
+    const formatClean = formatToolResult(cleanPayload, {
+      includeStructuredContent: true,
+    });
+    assert.strictEqual(formatClean.structuredContent, cleanPayload);
+    assert.strictEqual(formatClean.structuredContent?.items, cleanArray);
+    assert.strictEqual(
+      formatClean.content[0].text,
+      JSON.stringify(cleanPayload, null, 2),
+    );
+
+    // 1. Omitted undefined field clones only the affected branch
+    const dirtyUndefBranch = { keep: 'yes', drop: undefined };
+    const withUndef = { clean: cleanChild, dirty: dirtyUndefBranch };
+    const resUndef = jsonToolResult(withUndef);
+    assert.notStrictEqual(resUndef.structuredContent, withUndef);
+    assert.strictEqual(resUndef.structuredContent?.clean, cleanChild);
+    assert.notStrictEqual(resUndef.structuredContent?.dirty, dirtyUndefBranch);
+    assert.deepStrictEqual(resUndef.structuredContent?.dirty, { keep: 'yes' });
+    assert.strictEqual(Object.hasOwn(dirtyUndefBranch, 'drop'), true);
+
+    // 2. Date instance clones only the affected branch without mutating input
+    const createdAt = new Date('2026-12-27T00:00:00.000Z');
+    const dateBranch = { createdAt, untouched: cleanChild };
+    const withDate = { clean: cleanArray, branch: dateBranch };
+    const resDate = formatToolResult(withDate, {
+      includeStructuredContent: true,
+    });
+    assert.ok(resDate.structuredContent !== undefined);
+    assert.notStrictEqual(resDate.structuredContent, withDate);
+    assert.strictEqual(resDate.structuredContent.clean, cleanArray);
+    const outDateBranch = resDate.structuredContent.branch as Record<
+      string,
+      unknown
+    >;
+    assert.notStrictEqual(outDateBranch, dateBranch);
+    assert.strictEqual(outDateBranch.untouched, cleanChild);
+    assert.strictEqual(outDateBranch.createdAt, '2026-12-27T00:00:00.000Z');
+    assert.strictEqual(dateBranch.createdAt, createdAt);
+
+    // 3. NaN and Infinity clone only the affected branch without mutating input
+    const numberBranch = {
+      ok: 1,
+      bad: Number.NaN,
+      inf: Number.POSITIVE_INFINITY,
+    };
+    const withNan = { clean: cleanChild, nums: numberBranch };
+    const resNan = jsonToolResult(withNan);
+    assert.notStrictEqual(resNan.structuredContent, withNan);
+    assert.strictEqual(resNan.structuredContent?.clean, cleanChild);
+    assert.notStrictEqual(resNan.structuredContent?.nums, numberBranch);
+    assert.deepStrictEqual(resNan.structuredContent?.nums, {
+      ok: 1,
+      bad: null,
+      inf: null,
+    });
+    assert.ok(Number.isNaN(numberBranch.bad));
+
+    // 4. Sparse array clones into a dense array with null holes without mutating input
+    const sparseArr: unknown[] = [cleanChild];
+    sparseArr.length = 3;
+    sparseArr[2] = 'tail';
+    const withSparse = { clean: cleanChild, arr: sparseArr };
+    const resSparse = jsonToolResult(withSparse);
+    assert.notStrictEqual(resSparse.structuredContent, withSparse);
+    assert.strictEqual(resSparse.structuredContent?.clean, cleanChild);
+    const outSparse = resSparse.structuredContent?.arr as unknown[];
+    assert.notStrictEqual(outSparse, sparseArr);
+    assert.strictEqual(outSparse[0], cleanChild);
+    assert.strictEqual(1 in outSparse, true);
+    assert.strictEqual(outSparse[1], null);
+    assert.strictEqual(outSparse[2], 'tail');
+    assert.strictEqual(1 in sparseArr, false);
+
+    // 5. Custom prototypes (null-prototype, class instance, Array subclass) clone into plain containers
+    const nullProto = Object.create(null) as Record<string, unknown>;
+    nullProto.nested = cleanChild;
+    nullProto.count = 3;
+
+    class CustomBox {
+      label = 'box';
+      child = cleanChild;
+    }
+    class CustomArray extends Array<unknown> {}
+    const customArr = new CustomArray(cleanChild, 42);
+
+    const withProtos = {
+      clean: cleanChild,
+      nullProto,
+      box: new CustomBox(),
+      customArr,
+    };
+    const resProtos = jsonToolResult(withProtos);
+    assert.notStrictEqual(resProtos.structuredContent, withProtos);
+    assert.strictEqual(resProtos.structuredContent?.clean, cleanChild);
+
+    const outNullProto = resProtos.structuredContent?.nullProto as Record<
+      string,
+      unknown
+    >;
+    assert.notStrictEqual(outNullProto, nullProto);
+    assert.strictEqual(Object.getPrototypeOf(outNullProto), Object.prototype);
+    assert.strictEqual(outNullProto.nested, cleanChild);
+    assert.strictEqual(Object.getPrototypeOf(nullProto), null);
+
+    const outBox = resProtos.structuredContent?.box as Record<string, unknown>;
+    assert.notStrictEqual(outBox, withProtos.box);
+    assert.strictEqual(Object.getPrototypeOf(outBox), Object.prototype);
+    assert.strictEqual(outBox.child, cleanChild);
+    assert.strictEqual(outBox.label, 'box');
+
+    const outCustomArr = resProtos.structuredContent?.customArr as unknown[];
+    assert.notStrictEqual(outCustomArr, customArr);
+    assert.strictEqual(Object.getPrototypeOf(outCustomArr), Array.prototype);
+    assert.strictEqual(outCustomArr[0], cleanChild);
+    assert.strictEqual(outCustomArr[1], 42);
+
+    // 6. Own __proto__ key clones container safely while keeping clean siblings by reference
+    const protoBranch: Record<string, unknown> = { clean: cleanChild };
+    Object.defineProperty(protoBranch, '__proto__', {
+      value: { safe: true },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    const withOwnProto = { clean: cleanArray, protoBranch };
+    const resProto = jsonToolResult(withOwnProto);
+    assert.notStrictEqual(resProto.structuredContent, withOwnProto);
+    assert.strictEqual(resProto.structuredContent?.clean, cleanArray);
+    const outProtoBranch = resProto.structuredContent?.protoBranch as Record<
+      string,
+      unknown
+    >;
+    assert.notStrictEqual(outProtoBranch, protoBranch);
+    assert.strictEqual(Object.getPrototypeOf(outProtoBranch), Object.prototype);
+    assert.strictEqual(outProtoBranch.clean, cleanChild);
+    assert.deepStrictEqual(
+      Object.getOwnPropertyDescriptor(outProtoBranch, '__proto__')?.value,
+      { safe: true },
+    );
+
+    // 7. Non-enumerable toJSON() returning this clones cleanly without retaining toJSON
+    const nonEnumSelfToJson: Record<string, unknown> = {
+      ok: true,
+      nested: cleanChild,
+    };
+    Object.defineProperty(nonEnumSelfToJson, 'toJSON', {
+      value() {
+        return this;
+      },
+      enumerable: false,
+      configurable: true,
+    });
+    const resNonEnumToJson = jsonToolResult(nonEnumSelfToJson);
+    assert.notStrictEqual(
+      resNonEnumToJson.structuredContent,
+      nonEnumSelfToJson,
+    );
+    assert.strictEqual(
+      Object.hasOwn(resNonEnumToJson.structuredContent!, 'toJSON'),
+      false,
+    );
+    assert.strictEqual(resNonEnumToJson.structuredContent?.nested, cleanChild);
+  });
 });

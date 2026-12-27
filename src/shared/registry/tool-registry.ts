@@ -118,10 +118,28 @@ function hasToJsonMethod(value: object): value is { toJSON(): unknown } {
   return 'toJSON' in value && typeof value.toJSON === 'function';
 }
 
+function clonePrefixKeys(
+  source: Record<string, unknown>,
+  stopKey: string,
+): Record<string, unknown> {
+  const copy: Record<string, unknown> = {};
+  for (const prevKey in source) {
+    if (!Object.hasOwn(source, prevKey)) {
+      continue;
+    }
+    if (prevKey === stopKey) {
+      break;
+    }
+    copy[prevKey] = source[prevKey];
+  }
+  return copy;
+}
+
 function normalizeJsonValue(
   value: unknown,
-  seen: Set<object> = new Set(),
+  seen?: Set<object>,
   skipToJson = false,
+  forceClone = false,
 ): unknown {
   if (value === null) {
     return null;
@@ -140,46 +158,90 @@ function normalizeJsonValue(
   }
 
   if (!skipToJson && hasToJsonMethod(value)) {
-    return normalizeJsonValue(value.toJSON(), seen, true);
+    const converted = value.toJSON();
+    return normalizeJsonValue(converted, seen, true, converted === value);
   }
 
-  if (seen.has(value)) {
+  const activeSeen = seen ?? new Set<object>();
+  if (activeSeen.has(value)) {
     throw new TypeError('Converting circular structure to JSON');
   }
 
-  seen.add(value);
+  activeSeen.add(value);
   try {
     if (Array.isArray(value)) {
-      const out = new Array<unknown>(value.length);
-      for (let i = 0; i < value.length; i += 1) {
-        const normalized = normalizeJsonValue(value[i], seen);
-        out[i] = normalized === OMIT_JSON_VALUE ? null : normalized;
+      const arr: readonly unknown[] = value;
+      const len = arr.length;
+      const isPlainArray =
+        !forceClone && Object.getPrototypeOf(arr) === Array.prototype;
+      let out: unknown[] | null = isPlainArray ? null : new Array<unknown>(len);
+
+      for (let i = 0; i < len; i += 1) {
+        const isHole = !(i in arr);
+        const rawElement: unknown = isHole ? undefined : arr[i];
+        const normalized = isHole
+          ? OMIT_JSON_VALUE
+          : normalizeJsonValue(rawElement, activeSeen);
+        const finalElement = normalized === OMIT_JSON_VALUE ? null : normalized;
+
+        if (out === null) {
+          if (isHole || finalElement !== rawElement) {
+            out = new Array<unknown>(len);
+            for (let j = 0; j < i; j += 1) {
+              out[j] = arr[j];
+            }
+            out[i] = finalElement;
+          }
+        } else {
+          out[i] = finalElement;
+        }
       }
-      return out;
+      return out ?? arr;
     }
 
-    const out: Record<string, unknown> = {};
-    const entries: Array<[string, unknown]> = Object.entries(value);
-    for (let i = 0; i < entries.length; i += 1) {
-      const [key, propValue] = entries[i];
-      const normalized = normalizeJsonValue(propValue, seen);
+    if (!isPlainRecord(value)) {
+      return OMIT_JSON_VALUE;
+    }
+    const isPlainProto =
+      !forceClone && Object.getPrototypeOf(value) === Object.prototype;
+    let out: Record<string, unknown> | null = isPlainProto ? null : {};
+
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) {
+        continue;
+      }
+      const propValue = value[key];
+      const normalized = normalizeJsonValue(propValue, activeSeen);
       if (normalized === OMIT_JSON_VALUE) {
+        if (out === null) {
+          out = clonePrefixKeys(value, key);
+        }
         continue;
       }
       if (key === '__proto__') {
+        if (out === null) {
+          out = clonePrefixKeys(value, key);
+        }
         Object.defineProperty(out, key, {
           value: normalized,
           enumerable: true,
           writable: true,
           configurable: true,
         });
+        continue;
+      }
+      if (out === null) {
+        if (normalized !== propValue) {
+          out = clonePrefixKeys(value, key);
+          out[key] = normalized;
+        }
       } else {
         out[key] = normalized;
       }
     }
-    return out;
+    return out ?? value;
   } finally {
-    seen.delete(value);
+    activeSeen.delete(value);
   }
 }
 
@@ -234,6 +296,10 @@ function isMcpToolResult(value: unknown): value is McpToolResult {
  * `content[0].text` block. Pass `textPayload` when `content[0].text` must
  * preserve a legacy wire representation (such as a top-level JSON array)
  * while `structuredContent` emits an object wrapper.
+ *
+ * Note: `structuredContent` uses copy-on-write normalization and may share
+ * object or array references with `data` when no normalization is needed;
+ * callers must not mutate payloads after returning them.
  */
 export function jsonToolResult(
   data: Record<string, unknown>,
@@ -253,6 +319,10 @@ export function jsonToolResult(
  * Construct a spec-compliant MCP tool result carrying both an object-rooted
  * `structuredContent` payload and an exact verbatim raw text `content[0].text`
  * block (for example, file contents, wiki markdown, or pipeline logs).
+ *
+ * Note: `structuredContent` uses copy-on-write normalization and may share
+ * object or array references with `data` when no normalization is needed;
+ * callers must not mutate payloads after returning them.
  */
 export function textToolResult(
   data: Record<string, unknown>,
@@ -270,6 +340,10 @@ export function textToolResult(
  * Strings are returned verbatim; undefined becomes ''; objects/arrays are pretty-printed JSON.
  * When `includeStructuredContent` is true and `value` is a plain object,
  * `structuredContent` is populated with its JSON-normalized object payload.
+ *
+ * Note: `structuredContent` uses copy-on-write normalization and may share
+ * object or array references with `value` when no normalization is needed;
+ * callers must not mutate payloads after returning them.
  */
 export function formatToolResult(
   value: unknown,
