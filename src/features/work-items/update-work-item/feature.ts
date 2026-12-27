@@ -10,8 +10,14 @@ import {
   requiresCurrentTags,
 } from '../work-item-patch-core.ts';
 
-export interface UpdateWorkItemExecutionOptions {
-  expand?: WorkItemExpand;
+export type PrefetchedTagStatus =
+  | { readonly found: true; readonly rawTags: unknown }
+  | { readonly found: false };
+
+export interface UpdateWorkItemExecutionContext {
+  readonly witApi?: Awaited<ReturnType<WebApi['getWorkItemTrackingApi']>>;
+  readonly prefetchedTags?: PrefetchedTagStatus;
+  readonly expand?: WorkItemExpand;
 }
 
 /**
@@ -20,7 +26,7 @@ export interface UpdateWorkItemExecutionOptions {
  * @param connection The Azure DevOps WebApi connection
  * @param workItemId The ID of the work item to update
  * @param options Options for updating the work item
- * @param execution Optional internal execution overrides (for example, expand level)
+ * @param context Optional preloaded client, prefetched tag status, and expand level for batch callers
  * @returns The updated work item
  * @throws {AzureDevOpsResourceNotFoundError} If the work item is not found
  */
@@ -28,22 +34,32 @@ export async function updateWorkItem(
   connection: WebApi,
   workItemId: number,
   options: UpdateWorkItemOptions,
-  execution?: UpdateWorkItemExecutionOptions,
+  context?: UpdateWorkItemExecutionContext,
 ): Promise<WorkItem> {
   try {
-    const witApi = await connection.getWorkItemTrackingApi();
+    const witApi =
+      context?.witApi ?? (await connection.getWorkItemTrackingApi());
 
     let currentTags: unknown;
     if (requiresCurrentTags(options)) {
-      const currentWorkItem = await witApi.getWorkItem(workItemId, [
-        'System.Tags',
-      ]);
-      if (!currentWorkItem) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `Work item '${workItemId}' not found`,
-        );
+      if (context?.prefetchedTags !== undefined) {
+        if (!context.prefetchedTags.found) {
+          throw new AzureDevOpsResourceNotFoundError(
+            `Work item '${workItemId}' not found`,
+          );
+        }
+        currentTags = context.prefetchedTags.rawTags;
+      } else {
+        const currentWorkItem = await witApi.getWorkItem(workItemId, [
+          'System.Tags',
+        ]);
+        if (!currentWorkItem) {
+          throw new AzureDevOpsResourceNotFoundError(
+            `Work item '${workItemId}' not found`,
+          );
+        }
+        currentTags = currentWorkItem.fields?.['System.Tags'];
       }
-      currentTags = currentWorkItem.fields?.['System.Tags'];
     }
 
     const document = buildUpdatePatchDocument(options, currentTags);
@@ -53,7 +69,7 @@ export async function updateWorkItem(
       throw new Error('At least one field must be provided for update');
     }
 
-    const expand = execution?.expand ?? WorkItemExpand.All;
+    const expand = context?.expand ?? WorkItemExpand.All;
 
     // Update the work item
     const updatedWorkItem = await witApi.updateWorkItem(
