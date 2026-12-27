@@ -95,6 +95,15 @@ export const UpdateWikiPageSchema = z.object({
     .optional()
     .nullable()
     .describe('Optional comment for the update'),
+  eTag: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .nullable()
+    .describe(
+      'Optional ETag version from a previous get_wiki_page or write response for optimistic concurrency (skips the pre-write metadata lookup)',
+    ),
 });
 
 export const ListWikiPagesSchema = z.object({
@@ -141,4 +150,13 @@ export const CreateWikiPageSchema = z.object({
     .string()
     .optional()
     .describe('Optional comment for the creation or update'),
+  eTag: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .nullable()
+    .describe(
+      'Optional ETag version from a previous get_wiki_page or write response for optimistic concurrency (skips the pre-write metadata lookup)',
+    ),
 });

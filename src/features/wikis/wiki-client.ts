@@ -142,17 +142,20 @@ export function buildGetWikiPageRequest(params: {
   readonly wikiId: string;
   readonly pagePath: string;
   readonly apiVersion: string;
+  readonly includeContent?: boolean;
 }) {
   const normalizedPath = normalizeWikiPagePath(params.pagePath);
+  const isMetadataOnly = params.includeContent === false;
   return {
     method: 'GET' as const,
     url: `${params.baseUrl}/${encodeURIComponent(params.project)}/_apis/wiki/wikis/${encodeURIComponent(params.wikiId)}/pages`,
     query: {
       'api-version': params.apiVersion,
       path: normalizedPath,
+      ...(isMetadataOnly ? { includeContent: false } : {}),
     },
     headers: {
-      Accept: 'text/plain',
+      Accept: isMetadataOnly ? 'application/json' : 'text/plain',
     },
   };
 }
@@ -171,7 +174,9 @@ export function buildUpdateWikiPageRequest(params: {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  const effectiveETag = params.options?.eTag ?? params.currentETag;
+  const optionsETag = params.options?.eTag?.trim();
+  const effectiveETag =
+    optionsETag && optionsETag.length > 0 ? optionsETag : params.currentETag;
   if (effectiveETag) {
     const trimmedETag = effectiveETag.trim();
     if (trimmedETag.length > 0) {
@@ -288,6 +293,45 @@ export class WikiClient {
     return response.data;
   }
 
+  private async getPageETag(
+    projectId: string,
+    wikiId: string,
+    pagePath: string,
+  ): Promise<{ eTag?: string; rawETag?: string }> {
+    const project = this.session.resolveProjectId(projectId);
+    const normalizedPath = normalizeWikiPagePath(pagePath);
+    const apiVersion = await negotiateWikiApiVersion(
+      this.session,
+      this.baseUrl,
+      {
+        area: WIKI_AREA,
+        locationId: WIKI_PAGES_LOCATION_ID,
+        resourceName: 'pages',
+      },
+    );
+    const req = buildGetWikiPageRequest({
+      baseUrl: this.baseUrl,
+      project,
+      wikiId,
+      pagePath: normalizedPath,
+      apiVersion,
+      includeContent: false,
+    });
+
+    const response = await this.session.requestAzureDevOps<
+      Record<string, unknown>
+    >({
+      ...req,
+      responseType: 'json',
+      context: `getting wiki page metadata for '${normalizedPath}' in wiki '${wikiId}'`,
+    });
+
+    return {
+      eTag: extractETag(response.headers),
+      rawETag: extractRawETag(response.headers),
+    };
+  }
+
   private async getPageWithRawETag(
     projectId: string,
     wikiId: string,
@@ -348,10 +392,12 @@ export class WikiClient {
     const normalizedPath = normalizeWikiPagePath(pagePath);
 
     // Fetch current ETag when page already exists unless caller supplied an expected ETag; 404 means new page
-    let currentETag: string | undefined = options?.eTag;
+    const suppliedETag = options?.eTag?.trim();
+    let currentETag: string | undefined =
+      suppliedETag && suppliedETag.length > 0 ? suppliedETag : undefined;
     if (currentETag === undefined) {
       try {
-        const currentPage = await this.getPageWithRawETag(
+        const currentPage = await this.getPageETag(
           project,
           wikiId,
           normalizedPath,

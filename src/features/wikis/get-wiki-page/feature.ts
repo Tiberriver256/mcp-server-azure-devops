@@ -9,13 +9,18 @@ export interface GetWikiPageOptions {
   pagePath: string;
 }
 
+export interface GetWikiPageResult {
+  content: string;
+  eTag?: string;
+}
+
 /**
- * Get a wiki page's content as plain text.
+ * Get a wiki page's content as plain text along with its HTTP ETag when present.
  */
-export async function getWikiPage(
+export async function getWikiPageWithETag(
   options: GetWikiPageOptions,
   ctx?: ToolContext,
-): Promise<string> {
+): Promise<GetWikiPageResult> {
   const { organizationId, wikiId, pagePath } = options;
   const projectId = ctx
     ? ctx.resolveProjectId(options.projectId)
@@ -27,7 +32,7 @@ export async function getWikiPage(
       projectId,
     });
 
-    return (await client.getPage(projectId, wikiId, pagePath)).content;
+    return await client.getPage(projectId, wikiId, pagePath);
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;
@@ -36,4 +41,14 @@ export async function getWikiPage(
       `Failed to get wiki page: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+}
+
+/**
+ * Get a wiki page's content as plain text.
+ */
+export async function getWikiPage(
+  options: GetWikiPageOptions,
+  ctx?: ToolContext,
+): Promise<string> {
+  return (await getWikiPageWithETag(options, ctx)).content;
 }

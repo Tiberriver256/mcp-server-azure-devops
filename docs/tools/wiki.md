@@ -79,7 +79,7 @@ Get the markdown content of a specific wiki page as plain text.
 
 **Response**
 
-Returns the raw markdown text of the requested wiki page retrieved with `Accept: text/plain`.
+Returns the raw markdown text of the requested wiki page retrieved with `Accept: text/plain`. Structured output includes `wikiId`, `pagePath`, `content`, and optional `eTag` when the server returns an `ETag` header.
 
 ```markdown
 # Welcome to the Wiki
@@ -156,6 +156,7 @@ Update the markdown content of a wiki page using ETag optimistic concurrency (`I
 | `pagePath` | string | Yes | Path of the page to update or create, such as `/Home` or `/Docs/Guide`. |
 | `content` | string | Yes | New markdown content for the wiki page. |
 | `comment` | string | No | Optional commit comment for the update. |
+| `eTag` | string | No | Optional ETag version from a previous `get_wiki_page` or write response for optimistic concurrency. Skips the pre-write metadata lookup when supplied. |
 | `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
 | `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
 
@@ -255,6 +256,7 @@ Create a new page at the target path in a wiki. When a page already exists at th
 | `content` | string | Yes | Markdown content for the new or updated page. |
 | `pagePath` | string | No | Path for the page inside the wiki, such as `/Runbooks/Deploy`. Defaults to `/`. |
 | `comment` | string | No | Optional commit comment for the page change. |
+| `eTag` | string | No | Optional ETag version from a previous `get_wiki_page` or write response for optimistic concurrency. Skips the pre-write metadata lookup when supplied. |
 | `projectId` | string | Conditional | Project ID or name. Required unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
 | `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
 

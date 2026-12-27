@@ -14,10 +14,20 @@ import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
 import { clearWikiApiVersionCache } from './api-version.ts';
 import { createWiki } from './create-wiki/feature.ts';
 import { createWikiPage } from './create-wiki-page/feature.ts';
+import { getWikiPage } from './get-wiki-page/feature.ts';
 import { wikisFeature } from './index.ts';
 import { listWikiPagesPage } from './list-wiki-pages/feature.ts';
-import { ListWikiPagesOutputSchema } from './output-schemas.ts';
-import { ListWikiPagesSchema, WikiType } from './schemas.ts';
+import {
+  GetWikiPageOutputSchema,
+  ListWikiPagesOutputSchema,
+} from './output-schemas.ts';
+import {
+  CreateWikiPageSchema,
+  ListWikiPagesSchema,
+  UpdateWikiPageSchema,
+  WikiType,
+} from './schemas.ts';
+import { updateWikiPage } from './update-wiki-page/feature.ts';
 import { WikiClient } from './wiki-client.ts';
 
 function createFakeContext(
@@ -603,5 +613,370 @@ void describe('WikiClient & Wiki feature operations', () => {
     assert.strictEqual(firstPage.items.length, 100);
     assert.strictEqual(firstPage.hasMore, true);
     assert.strictEqual(firstPage.continuationToken, '100');
+  });
+
+  void it('uses metadata-only GET (includeContent=false, Accept: application/json) during pre-write ETag resolution', async () => {
+    const captured: HttpRequestOptions[] = [];
+    const ctx = createFakeContext(async (req) => {
+      captured.push(req);
+      if (req.method === 'GET') {
+        assert.strictEqual(
+          req.query?.includeContent,
+          false,
+          'Pre-write ETag lookup must send includeContent=false',
+        );
+        assert.notStrictEqual(
+          req.headers?.Accept,
+          'text/plain',
+          'Pre-write ETag lookup must not request text/plain markdown body',
+        );
+        assert.strictEqual(req.headers?.Accept, 'application/json');
+        return {
+          status: 200,
+          headers: { etag: 'W/"meta-etag-7"' },
+          data: { id: 12, path: '/Architecture' },
+        };
+      }
+      return {
+        status: 200,
+        headers: { etag: '"meta-etag-8"' },
+        data: { path: '/Architecture', content: '# Updated' },
+      };
+    });
+
+    const client = new WikiClient(ctx);
+    const result = await client.updatePage(
+      { content: '# Updated' },
+      'test-proj',
+      'my-wiki',
+      '/Architecture',
+    );
+
+    assert.strictEqual(captured.length, 2);
+    assert.strictEqual(captured[0].method, 'GET');
+    assert.strictEqual(captured[0].query?.includeContent, false);
+    assert.strictEqual(captured[0].headers?.Accept, 'application/json');
+    assert.strictEqual(captured[1].method, 'PUT');
+    assert.strictEqual(captured[1].headers?.['If-Match'], 'W/"meta-etag-7"');
+    assert.partialDeepStrictEqual(result, {
+      version: 'meta-etag-8',
+      message: 'Page updated successfully',
+    });
+  });
+
+  void it('skips pre-write GET when eTag is supplied to WikiClient.updatePage, updateWikiPage, and createWikiPage', async () => {
+    const captured: HttpRequestOptions[] = [];
+    const ctx = createFakeContext(async (req) => {
+      captured.push(req);
+      assert.notStrictEqual(
+        req.method,
+        'GET',
+        'Supplying eTag must skip the pre-write GET request',
+      );
+      return {
+        status: 200,
+        headers: { etag: '"next-etag"' },
+        data: { path: req.query?.path, content: '# Body' },
+      };
+    });
+
+    // 1. Direct WikiClient.updatePage with unquoted eTag
+    const client = new WikiClient(ctx);
+    await client.updatePage(
+      { content: '# Body 1' },
+      'test-proj',
+      'my-wiki',
+      '/Direct',
+      { eTag: 'etag-direct-1' },
+    );
+
+    // 2. updateWikiPage feature helper with already-quoted eTag
+    await updateWikiPage(
+      {
+        projectId: 'test-proj',
+        wikiId: 'my-wiki',
+        pagePath: '/Updated',
+        content: '# Body 2',
+        comment: 'With ETag',
+        eTag: '"etag-update-2"',
+      },
+      ctx,
+    );
+
+    // 3. createWikiPage feature helper with weak eTag
+    await createWikiPage(
+      {
+        projectId: 'test-proj',
+        wikiId: 'my-wiki',
+        pagePath: '/Created',
+        content: '# Body 3',
+        comment: 'With weak ETag',
+        eTag: 'W/"etag-create-3"',
+      },
+      ctx,
+    );
+
+    assert.strictEqual(captured.length, 3);
+    assert.strictEqual(captured.filter((r) => r.method === 'GET').length, 0);
+    assert.strictEqual(captured[0].headers?.['If-Match'], '"etag-direct-1"');
+    assert.strictEqual(captured[1].headers?.['If-Match'], '"etag-update-2"');
+    assert.strictEqual(captured[2].headers?.['If-Match'], 'W/"etag-create-3"');
+
+    // Schemas reject empty/whitespace-only eTag values while keeping eTag optional
+    assert.strictEqual(
+      UpdateWikiPageSchema.safeParse({
+        wikiId: 'my-wiki',
+        pagePath: '/Home',
+        content: '# Hi',
+      }).success,
+      true,
+    );
+    assert.strictEqual(
+      UpdateWikiPageSchema.safeParse({
+        wikiId: 'my-wiki',
+        pagePath: '/Home',
+        content: '# Hi',
+        eTag: '   ',
+      }).success,
+      false,
+    );
+    assert.strictEqual(
+      CreateWikiPageSchema.safeParse({
+        wikiId: 'my-wiki',
+        content: '# Hi',
+      }).success,
+      true,
+    );
+    assert.strictEqual(
+      CreateWikiPageSchema.safeParse({
+        wikiId: 'my-wiki',
+        content: '# Hi',
+        eTag: '',
+      }).success,
+      false,
+    );
+  });
+
+  void it('returns eTag in get_wiki_page structuredContent while keeping plain-text content and getWikiPage unchanged', async () => {
+    const getTool = wikisFeature.tools.find((t) => t.name === 'get_wiki_page');
+    const updateTool = wikisFeature.tools.find(
+      (t) => t.name === 'update_wiki_page',
+    );
+    assert.notStrictEqual(getTool, undefined);
+    assert.notStrictEqual(updateTool, undefined);
+
+    const captured: HttpRequestOptions[] = [];
+    const ctxWithETag = createFakeContext(async (req) => {
+      captured.push(req);
+      if (req.method === 'GET') {
+        assert.strictEqual(req.headers?.Accept, 'text/plain');
+        assert.strictEqual(req.query?.includeContent, undefined);
+        return {
+          status: 200,
+          headers: { etag: '"page-v5"' },
+          data: '# Wiki Home\n\nFull markdown body.',
+        };
+      }
+      return {
+        status: 200,
+        headers: { etag: '"page-v6"' },
+        data: { path: '/Home', content: '# Wiki Home\n\nEdited body.' },
+      };
+    });
+
+    // Direct TypeScript helper remains backward compatible (returns plain string)
+    const plainText = await getWikiPage(
+      { projectId: 'test-proj', wikiId: 'my-wiki', pagePath: '/Home' },
+      ctxWithETag,
+    );
+    assert.strictEqual(plainText, '# Wiki Home\n\nFull markdown body.');
+
+    // MCP tool returns plain-text content and structuredContent with eTag
+    const toolRes = await getTool!.execute(ctxWithETag, {
+      projectId: 'test-proj',
+      wikiId: 'my-wiki',
+      pagePath: '/Home',
+    });
+    assert.strictEqual(
+      toolRes.content[0].text,
+      '# Wiki Home\n\nFull markdown body.',
+    );
+    const parsedOutput = GetWikiPageOutputSchema.parse(
+      toolRes.structuredContent,
+    );
+    assert.deepStrictEqual(parsedOutput, {
+      wikiId: 'my-wiki',
+      pagePath: '/Home',
+      content: '# Wiki Home\n\nFull markdown body.',
+      eTag: 'page-v5',
+    });
+
+    // Passing returned eTag to update_wiki_page skips pre-write GET (1 PUT only)
+    captured.length = 0;
+    await updateTool!.execute(ctxWithETag, {
+      projectId: 'test-proj',
+      wikiId: 'my-wiki',
+      pagePath: '/Home',
+      content: '# Wiki Home\n\nEdited body.',
+      eTag: parsedOutput.eTag,
+    });
+    assert.strictEqual(captured.length, 1);
+    assert.strictEqual(captured[0].method, 'PUT');
+    assert.strictEqual(captured[0].headers?.['If-Match'], '"page-v5"');
+
+    // When server omits ETag header, structuredContent omits eTag cleanly
+    const ctxWithoutETag = createFakeContext(async () => ({
+      status: 200,
+      headers: {},
+      data: '# No ETag Page',
+    }));
+    const noETagRes = await getTool!.execute(ctxWithoutETag, {
+      projectId: 'test-proj',
+      wikiId: 'my-wiki',
+      pagePath: '/NoETag',
+    });
+    assert.strictEqual(noETagRes.content[0].text, '# No ETag Page');
+    const parsedNoETag = GetWikiPageOutputSchema.parse(
+      noETagRes.structuredContent,
+    );
+    assert.strictEqual(parsedNoETag.eTag, undefined);
+    assert.strictEqual(
+      Object.hasOwn(noETagRes.structuredContent!, 'eTag'),
+      false,
+    );
+  });
+
+  void it('propagates non-404 metadata lookup errors and maps HTTP 412 precondition failures', async () => {
+    const forbiddenCtx = createFakeContext(async (req) => {
+      throw new HttpError({
+        message: 'Forbidden',
+        status: 403,
+        statusText: 'Forbidden',
+        url: req.url,
+      });
+    });
+    const forbiddenClient = new WikiClient(forbiddenCtx);
+    await assert.rejects(
+      () =>
+        forbiddenClient.updatePage(
+          { content: '# Blocked' },
+          'test-proj',
+          'my-wiki',
+          '/Secret',
+        ),
+      AzureDevOpsPermissionError,
+    );
+
+    const conflictCtx = createFakeContext(async (req) => {
+      throw new HttpError({
+        message: 'The version does not match the current version of the page.',
+        status: 412,
+        statusText: 'Precondition Failed',
+        url: req.url,
+      });
+    });
+    const conflictClient = new WikiClient(conflictCtx);
+    await assert.rejects(
+      () =>
+        conflictClient.updatePage(
+          { content: '# Stale write' },
+          'test-proj',
+          'my-wiki',
+          '/Home',
+          { eTag: 'stale-etag' },
+        ),
+      AzureDevOpsValidationError,
+    );
+  });
+
+  void it('benchmarks 100 KiB page pre-write transfer: metadata-only cuts bytes >95% and supplied eTag cuts HTTP calls from 2 to 1', async () => {
+    const fullMarkdownBody = `# Large Page\n\n${'A'.repeat(100 * 1024)}`;
+    const metadataJsonPayload = JSON.stringify({
+      id: 42,
+      path: '/Large-Page',
+      order: 1,
+      gitItemPath: '/Large-Page.md',
+      url: 'https://dev.azure.com/test-org/test-proj/_apis/wiki/wikis/my-wiki/pages/42',
+    });
+
+    const createSizedWikiContext = () => {
+      let httpCalls = 0;
+      let preWriteBytesTransferred = 0;
+      const ctx = createFakeContext(async (req) => {
+        httpCalls += 1;
+        if (req.method === 'GET') {
+          if (
+            req.query?.includeContent === false &&
+            req.headers?.Accept === 'application/json'
+          ) {
+            preWriteBytesTransferred += Buffer.byteLength(
+              metadataJsonPayload,
+              'utf8',
+            );
+            return {
+              status: 200,
+              headers: { etag: '"v100"' },
+              data: JSON.parse(metadataJsonPayload),
+            };
+          }
+          preWriteBytesTransferred += Buffer.byteLength(
+            fullMarkdownBody,
+            'utf8',
+          );
+          return {
+            status: 200,
+            headers: { etag: '"v100"' },
+            data: fullMarkdownBody,
+          };
+        }
+        return {
+          status: 200,
+          headers: { etag: '"v101"' },
+          data: { path: '/Large-Page', content: '# Updated' },
+        };
+      });
+      return {
+        ctx,
+        getHttpCalls: () => httpCalls,
+        getPreWriteBytes: () => preWriteBytesTransferred,
+      };
+    };
+
+    // Baseline (full-body GET as previously executed before every updatePage)
+    const baseline = createSizedWikiContext();
+    const baselineClient = new WikiClient(baseline.ctx);
+    await baselineClient.getPage('test-proj', 'my-wiki', '/Large-Page');
+    const baselineBytes = baseline.getPreWriteBytes();
+    assert.ok(baselineBytes > 100 * 1024);
+
+    // After (metadata-only pre-write GET when eTag is omitted): >95% fewer bytes
+    const metadataOnly = createSizedWikiContext();
+    const metadataClient = new WikiClient(metadataOnly.ctx);
+    await metadataClient.updatePage(
+      { content: '# Updated' },
+      'test-proj',
+      'my-wiki',
+      '/Large-Page',
+    );
+    const metadataBytes = metadataOnly.getPreWriteBytes();
+    const byteReductionRatio = 1 - metadataBytes / baselineBytes;
+    assert.strictEqual(metadataOnly.getHttpCalls(), 2);
+    assert.ok(
+      byteReductionRatio > 0.95,
+      `Expected >95% pre-write byte reduction, got ${(byteReductionRatio * 100).toFixed(2)}% (${baselineBytes} -> ${metadataBytes} bytes)`,
+    );
+
+    // After (caller-supplied eTag): 1 HTTP request and 0 pre-write bytes
+    const withETag = createSizedWikiContext();
+    const withETagClient = new WikiClient(withETag.ctx);
+    await withETagClient.updatePage(
+      { content: '# Updated' },
+      'test-proj',
+      'my-wiki',
+      '/Large-Page',
+      { eTag: 'v100' },
+    );
+    assert.strictEqual(withETag.getHttpCalls(), 1);
+    assert.strictEqual(withETag.getPreWriteBytes(), 0);
   });
 });
