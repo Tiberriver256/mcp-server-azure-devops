@@ -1,26 +1,17 @@
 import { z } from 'zod';
 import {
   buildNumberField,
+  pipelineIdField,
   pipelineNameField,
+  projectIdField,
   refineRunReference,
+  runIdField,
 } from '../run-reference.ts';
 
 export const GetPipelineLogSchema = z
   .object({
-    projectId: z
-      .string()
-      .optional()
-      .describe(
-        'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)',
-      ),
-    runId: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe(
-        'Pipeline run (build) ID. Alternatively provide buildNumber together with pipelineName or pipelineId',
-      ),
+    projectId: projectIdField,
+    runId: runIdField,
     buildNumber: buildNumberField,
     logId: z
       .number()
@@ -43,12 +34,7 @@ export const GetPipelineLogSchema = z
       .min(0)
       .optional()
       .describe('Optional ending line number for the log segment'),
-    pipelineId: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe('Optional pipeline numeric ID that scopes buildNumber lookups'),
+    pipelineId: pipelineIdField,
     pipelineName: pipelineNameField,
   })
   .superRefine(refineRunReference);
