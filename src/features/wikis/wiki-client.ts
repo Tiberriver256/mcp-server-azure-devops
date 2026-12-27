@@ -179,6 +179,9 @@ export function buildGetWikiPageMetadataRequest(params: {
   };
 }
 
+// oxlint-disable-next-line no-control-regex
+const SAFE_ETAG_PATTERN = /^[^\r\n\u0000-\u001f\u007f]+$/;
+
 export function buildUpdateWikiPageRequest(params: {
   readonly baseUrl: string;
   readonly project: string;
@@ -199,6 +202,11 @@ export function buildUpdateWikiPageRequest(params: {
       ? rawOptionETag
       : params.currentETag?.trim();
   if (effectiveETag && effectiveETag.length > 0) {
+    if (!SAFE_ETAG_PATTERN.test(effectiveETag)) {
+      throw new AzureDevOpsValidationError(
+        'Invalid eTag: CR, LF, and control characters are not allowed',
+      );
+    }
     headers['If-Match'] =
       effectiveETag.startsWith('W/"') ||
       (effectiveETag.startsWith('"') && effectiveETag.endsWith('"'))
@@ -388,6 +396,7 @@ export class WikiClient {
       Record<string, unknown>
     >({
       ...req,
+      responseType: 'json',
       context: `getting wiki page metadata for '${normalizedPath}' in wiki '${wikiId}'`,
     });
 

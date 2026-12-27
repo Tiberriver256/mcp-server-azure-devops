@@ -53,7 +53,7 @@ export const ListMyWorkItemsOutputSchema = z.object({
   mode: z.enum(['assigned', 'created', 'recent_activity']),
   projectId: z.string().optional(),
   count: z.number().int().nonnegative(),
-  totalCount: z.number().int().nonnegative(),
+  totalCount: z.number().int().nonnegative().optional(),
   hasMore: z.boolean(),
   items: z.array(MyWorkItemSummaryOutputSchema),
 });

@@ -571,4 +571,94 @@ void describe('Dynamic process-aware work item outputSchema in tools/list', () =
       await pair.close();
     }
   });
+
+  void it('coalesces N = 10 concurrent cold-cache tools/list requests into one getWorkItemTypes and one getFields call', async () => {
+    const CONCURRENCY = 10;
+    let releaseUpstream!: () => void;
+    const upstreamGate = new Promise<void>((resolve) => {
+      releaseUpstream = resolve;
+    });
+    let witStartedResolve!: () => void;
+    const witStarted = new Promise<void>((resolve) => {
+      witStartedResolve = resolve;
+    });
+
+    const getWorkItemTypes = mock.fn(async () => {
+      witStartedResolve();
+      await upstreamGate;
+      return [
+        {
+          name: 'User Story',
+          xmlForm: AGILE_STORY_XML,
+          fieldInstances: [
+            {
+              referenceName: 'Custom.ReleaseTrack',
+              name: 'Release Track',
+              allowedValues: ['Alpha', 'Beta', 'GA'],
+            },
+          ],
+        },
+      ];
+    });
+    const getFields = mock.fn(async () => {
+      await upstreamGate;
+      return [
+        { referenceName: 'System.Title', name: 'Title', type: 0 },
+        {
+          referenceName: 'Custom.ReleaseTrack',
+          name: 'Release Track',
+          type: 11,
+        },
+      ];
+    });
+
+    const mockWebApi = {
+      serverUrl: 'https://dev.azure.com/contoso',
+      getWorkItemTrackingApi: () =>
+        Promise.resolve({ getWorkItemTypes, getFields }),
+    } as unknown as WebApi;
+
+    // Also verifies backward compatibility with a custom SharedMetadataCacheHandle that omits `coalesce`.
+    const backingStore = new Map<string, unknown>();
+    const customSharedCache = {
+      get: (key: string) => backingStore.get(key),
+      set: (key: string, value: unknown) => {
+        backingStore.set(key, value);
+      },
+      delete: (key: string) => backingStore.delete(key),
+    };
+
+    const server = createAzureDevOpsServer(baseConfig, {
+      sharedMetadataCache: customSharedCache,
+      webApiFactory: () => Promise.resolve(mockWebApi),
+    });
+    const pair = await connectPair(server);
+    try {
+      const pendingRequests = Array.from({ length: CONCURRENCY }, () =>
+        pair.client.listTools(),
+      );
+      await witStarted;
+      releaseUpstream();
+
+      const results = (await Promise.all(pendingRequests)).map((res) =>
+        ListToolsResultSchema.parse(res),
+      );
+
+      assert.strictEqual(getWorkItemTypes.mock.callCount(), 1);
+      assert.strictEqual(getFields.mock.callCount(), 1);
+      for (const listed of results) {
+        assert.deepStrictEqual(listed, results[0]);
+        const gwi = listed.tools.find((t) => t.name === 'get_work_item');
+        assert.ok(gwi?.outputSchema);
+        const props = (
+          gwi.outputSchema as unknown as {
+            properties: { fields: { properties?: Record<string, unknown> } };
+          }
+        ).properties.fields.properties;
+        assert.ok(props && Object.hasOwn(props, 'Custom.ReleaseTrack'));
+      }
+    } finally {
+      await pair.close();
+    }
+  });
 });

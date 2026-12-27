@@ -294,13 +294,25 @@ export function buildContainerPathCandidates(
   relativePath: string,
 ): string[] {
   const normalizedRelative = relativePath.replace(/^[\\/]+/, '');
+  const normalizedRoot = joinPaths(rootPath);
+  const normalizedArtifact = joinPaths(artifactName);
   const candidates = new Set<string>();
 
+  if (normalizedRoot.length > 0) {
+    candidates.add(joinPaths(normalizedRoot, normalizedRelative));
+  }
+  if (normalizedArtifact.length > 0) {
+    candidates.add(joinPaths(normalizedArtifact, normalizedRelative));
+  }
+  if (normalizedRoot.length > 0 && normalizedArtifact.length > 0) {
+    candidates.add(
+      joinPaths(normalizedRoot, normalizedArtifact, normalizedRelative),
+    );
+    candidates.add(
+      joinPaths(normalizedArtifact, normalizedRoot, normalizedRelative),
+    );
+  }
   candidates.add(normalizedRelative);
-  candidates.add(joinPaths(rootPath, normalizedRelative));
-  candidates.add(joinPaths(artifactName, normalizedRelative));
-  candidates.add(joinPaths(rootPath, artifactName, normalizedRelative));
-  candidates.add(joinPaths(artifactName, rootPath, normalizedRelative));
 
   return Array.from(candidates).filter((candidate) => candidate.length > 0);
 }

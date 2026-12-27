@@ -42,6 +42,11 @@ const eTagField = z
   .string()
   .trim()
   .min(1)
+  .regex(
+    // oxlint-disable-next-line no-control-regex
+    /^[^\r\n\u0000-\u001f\u007f]+$/,
+    'eTag must not contain CR, LF, or control characters',
+  )
   .optional()
   .nullable()
   .describe(

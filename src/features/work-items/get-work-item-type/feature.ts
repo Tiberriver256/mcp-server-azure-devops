@@ -8,19 +8,123 @@ import {
 import type { SharedMetadataCacheHandle } from '../../../shared/session/azure-devops-session.ts';
 import {
   buildFormLayoutCacheKey,
+  buildWorkItemTypeMetadataCacheKey,
   extractWorkItemTypeMetadata,
   parseXmlFormLayout,
 } from '../form-layout.ts';
 import type {
   ParsedWorkItemFormLayout,
+  WorkItemTypeFieldMetadata,
   WorkItemTypeMetadata,
 } from '../form-layout.ts';
+
+export const DEFAULT_WORK_ITEM_TYPE_METADATA_CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CachedWorkItemTypeMetadataEntry {
+  readonly metadata: WorkItemTypeMetadata;
+  readonly expiresAtMs: number;
+}
 
 export interface GetWorkItemTypeOptions {
   readonly projectId: string;
   readonly workItemType: string;
   readonly sessionCache?: SharedMetadataCacheHandle;
   readonly organizationKey?: string;
+  readonly cacheTtlMs?: number;
+  readonly now?: () => number;
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) && value.every((item) => typeof item === 'string')
+  );
+}
+
+function isWorkItemTypeFieldMetadata(
+  value: unknown,
+): value is WorkItemTypeFieldMetadata {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const field = value as Partial<WorkItemTypeFieldMetadata>;
+  return (
+    typeof field.referenceName === 'string' &&
+    typeof field.name === 'string' &&
+    typeof field.alwaysRequired === 'boolean' &&
+    typeof field.visibleOnForm === 'boolean' &&
+    (field.helpText === undefined || typeof field.helpText === 'string') &&
+    (field.allowedValues === undefined || isStringArray(field.allowedValues))
+  );
+}
+
+function isWorkItemTypeMetadata(value: unknown): value is WorkItemTypeMetadata {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const metadata = value as Partial<WorkItemTypeMetadata>;
+  return (
+    typeof metadata.name === 'string' &&
+    (metadata.referenceName === undefined ||
+      typeof metadata.referenceName === 'string') &&
+    (metadata.description === undefined ||
+      typeof metadata.description === 'string') &&
+    isStringArray(metadata.visibleFields) &&
+    isStringArray(metadata.requiredFields) &&
+    isStringArray(metadata.hiddenFields) &&
+    Array.isArray(metadata.fields) &&
+    metadata.fields.every(isWorkItemTypeFieldMetadata)
+  );
+}
+
+function isCachedWorkItemTypeMetadataEntry(
+  value: unknown,
+): value is CachedWorkItemTypeMetadataEntry {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const entry = value as Partial<CachedWorkItemTypeMetadataEntry>;
+  return (
+    typeof entry.expiresAtMs === 'number' &&
+    Number.isFinite(entry.expiresAtMs) &&
+    isWorkItemTypeMetadata(entry.metadata)
+  );
+}
+
+function cloneDefaultValue(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  return structuredClone(value);
+}
+
+function cloneWorkItemTypeMetadata(
+  metadata: WorkItemTypeMetadata,
+): WorkItemTypeMetadata {
+  return {
+    name: metadata.name,
+    ...(metadata.referenceName !== undefined
+      ? { referenceName: metadata.referenceName }
+      : {}),
+    ...(metadata.description !== undefined
+      ? { description: metadata.description }
+      : {}),
+    visibleFields: [...metadata.visibleFields],
+    requiredFields: [...metadata.requiredFields],
+    hiddenFields: [...metadata.hiddenFields],
+    fields: metadata.fields.map((field) => ({
+      referenceName: field.referenceName,
+      name: field.name,
+      alwaysRequired: field.alwaysRequired,
+      visibleOnForm: field.visibleOnForm,
+      ...(field.helpText !== undefined ? { helpText: field.helpText } : {}),
+      ...(field.defaultValue !== undefined
+        ? { defaultValue: cloneDefaultValue(field.defaultValue) }
+        : {}),
+      ...(field.allowedValues !== undefined
+        ? { allowedValues: [...field.allowedValues] }
+        : {}),
+    })),
+  };
 }
 
 /**
@@ -42,6 +146,35 @@ export async function getWorkItemType(
     throw new AzureDevOpsValidationError('workItemType is required');
   }
 
+  const now = options.now ?? Date.now;
+  const ttlMs =
+    typeof options.cacheTtlMs === 'number' &&
+    Number.isFinite(options.cacheTtlMs)
+      ? options.cacheTtlMs
+      : DEFAULT_WORK_ITEM_TYPE_METADATA_CACHE_TTL_MS;
+  const organizationKey =
+    options.organizationKey ?? connection.serverUrl ?? 'default';
+  const metadataCacheKey = options.sessionCache
+    ? buildWorkItemTypeMetadataCacheKey(
+        organizationKey,
+        projectId,
+        workItemType,
+      )
+    : undefined;
+
+  if (options.sessionCache && metadataCacheKey) {
+    const cached = options.sessionCache.get(metadataCacheKey);
+    if (cached !== undefined) {
+      if (
+        isCachedWorkItemTypeMetadataEntry(cached) &&
+        now() < cached.expiresAtMs
+      ) {
+        return cloneWorkItemTypeMetadata(cached.metadata);
+      }
+      options.sessionCache.delete(metadataCacheKey);
+    }
+  }
+
   try {
     const witApi = await connection.getWorkItemTrackingApi();
     const rawType = await witApi.getWorkItemType(projectId, workItemType);
@@ -52,19 +185,27 @@ export async function getWorkItemType(
       );
     }
 
+    const layout: ParsedWorkItemFormLayout = parseXmlFormLayout(
+      rawType.xmlForm,
+    );
+    const metadata = extractWorkItemTypeMetadata(rawType, workItemType, layout);
+
     if (options.sessionCache) {
-      const cacheKey = buildFormLayoutCacheKey(
-        options.organizationKey ?? connection.serverUrl ?? 'default',
+      const layoutCacheKey = buildFormLayoutCacheKey(
+        organizationKey,
         projectId,
         workItemType,
       );
-      const layout: ParsedWorkItemFormLayout = parseXmlFormLayout(
-        rawType.xmlForm,
-      );
-      options.sessionCache.set(cacheKey, layout);
+      options.sessionCache.set(layoutCacheKey, layout);
+      if (metadataCacheKey && ttlMs > 0) {
+        options.sessionCache.set(metadataCacheKey, {
+          metadata: cloneWorkItemTypeMetadata(metadata),
+          expiresAtMs: now() + ttlMs,
+        });
+      }
     }
 
-    return extractWorkItemTypeMetadata(rawType, workItemType);
+    return metadata;
   } catch (error) {
     if (error instanceof AzureDevOpsError) {
       throw error;

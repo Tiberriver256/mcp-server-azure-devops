@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 import type { Mock } from 'node:test';
 import type { WebApi } from 'azure-devops-node-api';
+import { WorkItemExpand } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
 import { updateWorkItem } from './feature.ts';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
 
@@ -474,5 +475,64 @@ void describe('updateWorkItem unit', () => {
         value: '<p>Updated</p>',
       },
     ]);
+  });
+
+  void test('should pass WorkItemExpand.All by default when execution options are omitted', async () => {
+    const mockUpdateWorkItem = mock.fn<AsyncMockFn>(() =>
+      Promise.resolve({ id: 123 }),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          updateWorkItem: mockUpdateWorkItem,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await updateWorkItem(mockConnection, 123, { title: 'Default Expand' });
+
+    assertUpdateWorkItemCall(mockUpdateWorkItem, [
+      {
+        op: 'add',
+        path: '/fields/System.Title',
+        value: 'Default Expand',
+      },
+    ]);
+    assert.strictEqual(
+      mockUpdateWorkItem.mock.calls[0]?.arguments[7],
+      WorkItemExpand.All,
+    );
+  });
+
+  void test('should forward explicit WorkItemExpand.None override when supplied', async () => {
+    const mockUpdateWorkItem = mock.fn<AsyncMockFn>(() =>
+      Promise.resolve({ id: 123 }),
+    );
+    const mockConnection = {
+      getWorkItemTrackingApi: mock.fn(() =>
+        Promise.resolve({
+          updateWorkItem: mockUpdateWorkItem,
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await updateWorkItem(
+      mockConnection,
+      123,
+      { title: 'Unexpanded Update' },
+      { expand: WorkItemExpand.None },
+    );
+
+    assertUpdateWorkItemCall(mockUpdateWorkItem, [
+      {
+        op: 'add',
+        path: '/fields/System.Title',
+        value: 'Unexpanded Update',
+      },
+    ]);
+    assert.strictEqual(
+      mockUpdateWorkItem.mock.calls[0]?.arguments[7],
+      WorkItemExpand.None,
+    );
   });
 });

@@ -117,7 +117,20 @@ void describe('my-work-items-query differential tests and AJV outputSchema valid
     const validate = ajv.getValidator(def.outputSchema);
 
     const mockWitApi = {
-      queryByWiql: mock.fn(() => Promise.resolve({ workItems: [{ id: 101 }] })),
+      queryByWiql: mock.fn(
+        (
+          _wiql: unknown,
+          _teamContext?: unknown,
+          _timePrecision?: boolean,
+          top?: number,
+        ) =>
+          Promise.resolve({
+            workItems:
+              top !== undefined && top <= 2
+                ? [{ id: 101 }, { id: 102 }]
+                : [{ id: 101 }],
+          }),
+      ),
       getWorkItems: mock.fn(() =>
         Promise.resolve([
           {
@@ -171,11 +184,34 @@ void describe('my-work-items-query differential tests and AJV outputSchema valid
     ]) {
       const result = await tool.execute(ctx, args);
       assert.ok(result.structuredContent !== undefined);
+      assert.strictEqual(
+        typeof (result.structuredContent as { totalCount?: number }).totalCount,
+        'number',
+      );
       const checked = validate(result.structuredContent);
       assert.strictEqual(
         checked.valid,
         true,
-        `AJV failed for mode=${args.mode}: ${checked.errorMessage ?? ''}`,
+        `AJV failed for complete response mode=${args.mode}: ${checked.errorMessage ?? ''}`,
+      );
+    }
+
+    // Truncated lookahead response (top: 1, wiqlTop: 2, 2 refs returned -> hasMore: true, totalCount omitted)
+    for (const mode of ['assigned', 'created'] as const) {
+      const truncated = await tool.execute(ctx, { mode, top: 1 });
+      assert.ok(truncated.structuredContent !== undefined);
+      const payload = truncated.structuredContent as {
+        hasMore: boolean;
+        totalCount?: number;
+      };
+      assert.strictEqual(payload.hasMore, true);
+      assert.strictEqual(payload.totalCount, undefined);
+      assert.strictEqual('totalCount' in payload, false);
+      const checked = validate(truncated.structuredContent);
+      assert.strictEqual(
+        checked.valid,
+        true,
+        `AJV failed for truncated response mode=${mode}: ${checked.errorMessage ?? ''}`,
       );
     }
 
