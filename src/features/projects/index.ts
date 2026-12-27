@@ -79,6 +79,15 @@ export const projectsFeature: FeatureModule = {
           includeFields: args.includeFields,
           includeTeams: args.includeTeams,
           expandTeamIdentity: args.expandTeamIdentity,
+          sessionCache: ctx.sharedMetadataCache ?? ctx.sessionCache,
+          organizationKey: (
+            args.organizationId?.trim() ||
+            ctx.baseUrls.organization ||
+            ctx.baseUrls.collection ||
+            'default'
+          )
+            .trim()
+            .toLowerCase(),
         });
       },
     }),

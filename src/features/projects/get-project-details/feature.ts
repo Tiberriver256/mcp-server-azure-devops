@@ -1,9 +1,11 @@
 import type { WebApi } from 'azure-devops-node-api';
+import type { IWorkItemTrackingApi } from 'azure-devops-node-api/WorkItemTrackingApi.js';
 import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsError,
 } from '../../../shared/errors/index.ts';
 import { logError } from '../../../shared/logging.ts';
+import type { SharedMetadataCacheHandle } from '../../../shared/session/azure-devops-session.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
 import {
   PROJECT_TEAMS_LOCATION_ID,
@@ -14,6 +16,8 @@ import type {
   WebApiTeam,
 } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
 import type { WorkItemField } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
+
+export const PROJECT_DETAILS_METADATA_CACHE_TTL_MS = 5 * 60 * 1_000;
 
 // Type for work item type field with additional properties
 interface WorkItemTypeField extends WorkItemField {
@@ -32,6 +36,8 @@ export interface GetProjectDetailsOptions {
   includeFields?: boolean;
   includeTeams?: boolean;
   expandTeamIdentity?: boolean;
+  sessionCache?: SharedMetadataCacheHandle;
+  organizationKey?: string;
 }
 
 /**
@@ -60,6 +66,16 @@ interface ProcessInfo {
   };
 }
 
+interface WorkItemTypeFieldInfo {
+  name: string;
+  referenceName: string;
+  type: string;
+  required?: boolean;
+  isIdentity?: boolean;
+  isPicklist?: boolean;
+  description?: string;
+}
+
 /**
  * Work item type information with states and fields
  */
@@ -73,15 +89,7 @@ interface WorkItemTypeInfo {
     color?: string;
     stateCategory: string;
   }[];
-  fields?: {
-    name: string;
-    referenceName: string;
-    type: string;
-    required?: boolean;
-    isIdentity?: boolean;
-    isPicklist?: boolean;
-    description?: string;
-  }[];
+  fields?: WorkItemTypeFieldInfo[];
 }
 
 /**
@@ -90,6 +98,168 @@ interface WorkItemTypeInfo {
 interface ProjectDetails extends TeamProject {
   process?: ProcessInfo;
   teams?: WebApiTeam[];
+}
+
+interface CachedWorkItemTypeSummary {
+  readonly name?: string;
+  readonly referenceName?: string;
+  readonly description?: string;
+}
+
+interface TtlCacheEntry<T> {
+  readonly value: T;
+  readonly expiresAtMs: number;
+}
+
+function normalizeCacheSegment(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function buildExpandIdentityCacheKey(
+  organizationKey: string,
+  projectId: string,
+): string {
+  return `projectDetails:expandIdentity:${normalizeCacheSegment(organizationKey)}\0${normalizeCacheSegment(projectId)}\0${PROJECT_TEAMS_LOCATION_ID}`;
+}
+
+function buildWorkItemTypesCacheKey(
+  organizationKey: string,
+  projectId: string,
+): string {
+  return `projectDetails:workItemTypes:${normalizeCacheSegment(organizationKey)}\0${normalizeCacheSegment(projectId)}`;
+}
+
+function buildWorkItemTypeFieldsCacheKey(
+  organizationKey: string,
+  projectId: string,
+  workItemTypeName: string,
+): string {
+  return `projectDetails:workItemTypeFields:${normalizeCacheSegment(organizationKey)}\0${normalizeCacheSegment(projectId)}\0${normalizeCacheSegment(workItemTypeName)}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === 'string';
+}
+
+function isOptionalBoolean(value: unknown): value is boolean | undefined {
+  return value === undefined || typeof value === 'boolean';
+}
+
+function isValidTtlEntry(
+  raw: unknown,
+  nowMs: number,
+): raw is { readonly value: unknown; readonly expiresAtMs: number } {
+  return (
+    isRecord(raw) &&
+    'value' in raw &&
+    typeof raw.expiresAtMs === 'number' &&
+    Number.isFinite(raw.expiresAtMs) &&
+    raw.expiresAtMs > nowMs
+  );
+}
+
+function isCachedWorkItemTypeSummary(
+  value: unknown,
+): value is CachedWorkItemTypeSummary {
+  return (
+    isRecord(value) &&
+    isOptionalString(value.name) &&
+    isOptionalString(value.referenceName) &&
+    isOptionalString(value.description)
+  );
+}
+
+function isWorkItemTypeFieldInfo(
+  value: unknown,
+): value is WorkItemTypeFieldInfo {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    typeof value.referenceName === 'string' &&
+    typeof value.type === 'string' &&
+    isOptionalBoolean(value.required) &&
+    isOptionalBoolean(value.isIdentity) &&
+    isOptionalBoolean(value.isPicklist) &&
+    isOptionalString(value.description)
+  );
+}
+
+function readCachedValue<T>(
+  sessionCache: SharedMetadataCacheHandle | undefined,
+  key: string,
+  isValidValue: (value: unknown) => value is T,
+): T | undefined {
+  if (!sessionCache) {
+    return undefined;
+  }
+  const raw = sessionCache.get(key);
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!isValidTtlEntry(raw, Date.now())) {
+    sessionCache.delete(key);
+    return undefined;
+  }
+  if (!isValidValue(raw.value)) {
+    return undefined;
+  }
+  return raw.value;
+}
+
+function writeCachedValue<T>(
+  sessionCache: SharedMetadataCacheHandle | undefined,
+  key: string,
+  value: T,
+): void {
+  if (!sessionCache) {
+    return;
+  }
+  const entry: TtlCacheEntry<T> = {
+    value,
+    expiresAtMs: Date.now() + PROJECT_DETAILS_METADATA_CACHE_TTL_MS,
+  };
+  sessionCache.set(key, entry);
+}
+
+function cloneWorkItemTypeSummaries(
+  items: readonly CachedWorkItemTypeSummary[],
+): CachedWorkItemTypeSummary[] {
+  return items.map((item) => ({
+    ...(item.name !== undefined ? { name: item.name } : {}),
+    ...(item.referenceName !== undefined
+      ? { referenceName: item.referenceName }
+      : {}),
+    ...(item.description !== undefined
+      ? { description: item.description }
+      : {}),
+  }));
+}
+
+function cloneWorkItemTypeFields(
+  fields: readonly WorkItemTypeFieldInfo[],
+): WorkItemTypeFieldInfo[] {
+  return fields.map((field) => ({ ...field }));
+}
+
+function createFallbackFields(): WorkItemTypeFieldInfo[] {
+  return [
+    {
+      name: 'Title',
+      referenceName: 'System.Title',
+      type: 'string',
+      required: true,
+    },
+    {
+      name: 'Description',
+      referenceName: 'System.Description',
+      type: 'html',
+      required: false,
+    },
+  ];
 }
 
 /**
@@ -112,7 +282,13 @@ export async function getProjectDetails(
       includeFields = false,
       includeTeams = false,
       expandTeamIdentity = false,
+      sessionCache,
+      organizationKey,
     } = options;
+
+    const resolvedOrganizationKey = normalizeCacheSegment(
+      organizationKey?.trim() || connection.serverUrl || 'default',
+    );
 
     // Get the core API
     const coreApi = await connection.getCoreApi();
@@ -136,13 +312,34 @@ export async function getProjectDetails(
       },
     };
 
-    // If teams are requested, pass $expandIdentity in the 5th argument slot (not $mine)
-    if (includeTeams) {
-      const expandIdentityParam = await resolveExpandIdentityParam(
-        coreApi,
-        expandTeamIdentity,
-        PROJECT_TEAMS_LOCATION_ID,
-      );
+    const fetchTeams = async (): Promise<WebApiTeam[]> => {
+      let expandIdentityParam: boolean | undefined;
+      if (expandTeamIdentity) {
+        const expandKey = buildExpandIdentityCacheKey(
+          resolvedOrganizationKey,
+          projectId,
+        );
+        const cachedExpand = readCachedValue(
+          sessionCache,
+          expandKey,
+          (value): value is boolean => typeof value === 'boolean',
+        );
+        if (cachedExpand !== undefined) {
+          expandIdentityParam = cachedExpand ? true : undefined;
+        } else {
+          expandIdentityParam = await resolveExpandIdentityParam(
+            coreApi,
+            expandTeamIdentity,
+            PROJECT_TEAMS_LOCATION_ID,
+          );
+          writeCachedValue(
+            sessionCache,
+            expandKey,
+            expandIdentityParam === true,
+          );
+        }
+      }
+
       const teams = await coreApi.getTeams(
         projectId,
         undefined,
@@ -150,20 +347,13 @@ export async function getProjectDetails(
         undefined,
         expandIdentityParam,
       );
-      result.teams = teams ?? [];
-    }
+      return teams ?? [];
+    };
 
-    // If process information is requested, get it
-    if (includeProcess) {
+    const fetchProcess = async (): Promise<ProcessInfo> => {
       // Get the process template ID from the project capabilities
       const processTemplateId =
         project.capabilities?.processTemplate?.templateTypeId || 'unknown';
-
-      // Always create a process object, even if we don't have a template ID
-      // In a real implementation, we would use the Process API
-      // Since it's not directly available in the WebApi type, we'll simulate it
-      // This is a simplified version for the implementation
-      // In a real implementation, you would need to use the appropriate API
 
       // Create the process info object directly
       const processInfo: ProcessInfo = {
@@ -176,15 +366,46 @@ export async function getProjectDetails(
 
       // If work item types are requested, get them
       if (includeWorkItemTypes) {
-        // In a real implementation, we would get work item types from the API
-        // For now, we'll use the work item tracking API to get basic types
-        const workItemTrackingApi = await connection.getWorkItemTrackingApi();
-        const workItemTypes =
-          await workItemTrackingApi.getWorkItemTypes(projectId);
+        let workItemTrackingApiPromise:
+          | Promise<IWorkItemTrackingApi>
+          | undefined;
+        const getWorkItemTrackingApi = (): Promise<IWorkItemTrackingApi> => {
+          if (!workItemTrackingApiPromise) {
+            workItemTrackingApiPromise = connection.getWorkItemTrackingApi();
+          }
+          return workItemTrackingApiPromise;
+        };
+
+        const workItemTypesCacheKey = buildWorkItemTypesCacheKey(
+          resolvedOrganizationKey,
+          projectId,
+        );
+        const cachedWorkItemTypes = readCachedValue(
+          sessionCache,
+          workItemTypesCacheKey,
+          (value): value is CachedWorkItemTypeSummary[] =>
+            Array.isArray(value) && value.every(isCachedWorkItemTypeSummary),
+        );
+
+        let workItemTypeSummaries: CachedWorkItemTypeSummary[];
+        if (cachedWorkItemTypes) {
+          workItemTypeSummaries =
+            cloneWorkItemTypeSummaries(cachedWorkItemTypes);
+        } else {
+          const workItemTrackingApi = await getWorkItemTrackingApi();
+          const workItemTypes =
+            await workItemTrackingApi.getWorkItemTypes(projectId);
+          workItemTypeSummaries = cloneWorkItemTypeSummaries(workItemTypes);
+          writeCachedValue(
+            sessionCache,
+            workItemTypesCacheKey,
+            cloneWorkItemTypeSummaries(workItemTypeSummaries),
+          );
+        }
 
         // Map the work item types to our format
-        const processWorkItemTypes: WorkItemTypeInfo[] = workItemTypes.map(
-          (wit) => {
+        const processWorkItemTypes: WorkItemTypeInfo[] =
+          workItemTypeSummaries.map((wit) => {
             // Create the work item type info object
             const workItemTypeInfo: WorkItemTypeInfo = {
               name: wit.name || 'Unknown',
@@ -202,37 +423,38 @@ export async function getProjectDetails(
 
             // If fields are requested, don't add fields here - we'll add them after fetching from API
             return workItemTypeInfo;
-          },
-        );
+          });
 
         // If fields are requested, get the field definitions from the API
         if (includeFields) {
-          const fallbackFields = [
-            {
-              name: 'Title',
-              referenceName: 'System.Title',
-              type: 'string',
-              required: true,
-            },
-            {
-              name: 'Description',
-              referenceName: 'System.Description',
-              type: 'html',
-              required: false,
-            },
-          ];
-
           try {
             await mapWithConcurrency(processWorkItemTypes, 6, async (wit) => {
+              const fieldsCacheKey = buildWorkItemTypeFieldsCacheKey(
+                resolvedOrganizationKey,
+                projectId,
+                wit.name,
+              );
+              const cachedFields = readCachedValue(
+                sessionCache,
+                fieldsCacheKey,
+                (value): value is WorkItemTypeFieldInfo[] =>
+                  Array.isArray(value) && value.every(isWorkItemTypeFieldInfo),
+              );
+              if (cachedFields) {
+                wit.fields = cloneWorkItemTypeFields(cachedFields);
+                return;
+              }
+
               try {
+                const workItemTrackingApi = await getWorkItemTrackingApi();
                 const typeSpecificFields =
                   await workItemTrackingApi.getWorkItemTypeFieldsWithReferences(
                     projectId,
                     wit.name,
                   );
 
-                wit.fields = typeSpecificFields.map(
-                  (field: WorkItemTypeField) => ({
+                const mappedFields: WorkItemTypeFieldInfo[] =
+                  typeSpecificFields.map((field: WorkItemTypeField) => ({
                     name: field.name || 'Unknown',
                     referenceName: field.referenceName || 'Unknown',
                     type: field.type?.toString().toLowerCase() || 'string',
@@ -240,8 +462,14 @@ export async function getProjectDetails(
                     isIdentity: field.isIdentity || false,
                     isPicklist: field.isPicklist || false,
                     description: field.description,
-                  }),
+                  }));
+
+                writeCachedValue(
+                  sessionCache,
+                  fieldsCacheKey,
+                  cloneWorkItemTypeFields(mappedFields),
                 );
+                wit.fields = mappedFields;
               } catch (typeFieldError) {
                 logError(
                   `Error fetching fields for work item type ${wit.name}: ${
@@ -250,7 +478,7 @@ export async function getProjectDetails(
                       : String(typeFieldError)
                   }`,
                 );
-                wit.fields = fallbackFields.map((field) => ({ ...field }));
+                wit.fields = createFallbackFields();
               }
             });
           } catch (fieldError) {
@@ -263,7 +491,7 @@ export async function getProjectDetails(
             );
 
             processWorkItemTypes.forEach((wit) => {
-              wit.fields = fallbackFields.map((field) => ({ ...field }));
+              wit.fields = createFallbackFields();
             });
           }
         }
@@ -314,7 +542,19 @@ export async function getProjectDetails(
         };
       }
 
-      // Always set the process on the result
+      return processInfo;
+    };
+
+    const [teams, processInfo] = await Promise.all([
+      includeTeams ? fetchTeams() : Promise.resolve(undefined),
+      includeProcess ? fetchProcess() : Promise.resolve(undefined),
+    ]);
+
+    if (teams !== undefined) {
+      result.teams = teams;
+    }
+
+    if (processInfo !== undefined) {
       result.process = processInfo;
     }
 
