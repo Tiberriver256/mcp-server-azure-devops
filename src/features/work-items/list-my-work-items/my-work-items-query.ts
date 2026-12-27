@@ -114,7 +114,7 @@ export interface ListMyWorkItemsResult {
   readonly mode: MyWorkItemMode;
   readonly projectId?: string;
   readonly count: number;
-  readonly totalCount: number;
+  readonly totalCount?: number;
   readonly hasMore: boolean;
   readonly items: MyWorkItemSummary[];
 }
@@ -318,7 +318,7 @@ export function sortMyWorkItems(
 export function buildRecentActivityResponse(
   rawItems: readonly AccountRecentActivityWorkItemModel2[],
   options: FilterRecentActivityOptions = {},
-): ListMyWorkItemsResult {
+): ListMyWorkItemsResult & { readonly totalCount: number } {
   const { top, skip } = validateMyWorkItemsPagination(
     options.top,
     options.skip,
