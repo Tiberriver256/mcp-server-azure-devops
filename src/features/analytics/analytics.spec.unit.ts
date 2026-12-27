@@ -1095,6 +1095,145 @@ void describe('Analytics feature module & handlers', () => {
     );
   });
 
+  void it('compileAnalyticsMetricPreset emits exact $apply filter clauses for all 6 presets across date windows, escaped strings, and empty filters', () => {
+    const fixedNow = new Date('2026-11-25T12:00:00.500Z');
+    const sharedFilters = {
+      scope: 'project' as const,
+      version: 'v3.0-preview' as const,
+      days: 14,
+      startDate: '2026-11-01T00:00:00Z',
+      endDate: '2026-11-25T23:59:59Z',
+      pipelineName: "CI'Main",
+      branchName: "refs/heads/feat'1",
+      workflow: 'Build' as const,
+      workItemType: "User's Story",
+      areaPath: "DemoProject\\Team'A",
+      iterationPath: "DemoProject\\Sprint'2",
+    };
+
+    const fullExpected = {
+      pipeline_pass_rate:
+        "filter(CompletedDateSK ge 20261111 and CompletedDate ge 2026-11-01T00:00:00Z and CompletedDate le 2026-11-25T23:59:59Z and Pipeline/PipelineName eq 'CI''Main' and Branch/BranchName eq 'refs/heads/feat''1')/" +
+        'groupby((Pipeline/PipelineId,Pipeline/PipelineName),' +
+        'aggregate($count as TotalRuns,SucceededCount with sum as SucceededRuns,FailedCount with sum as FailedRuns,PartiallySucceededCount with sum as PartiallySucceededRuns,CanceledCount with sum as CanceledRuns))',
+      pipeline_duration_percentiles:
+        "filter(CompletedDateSK ge 20261111 and CompletedDate ge 2026-11-01T00:00:00Z and CompletedDate le 2026-11-25T23:59:59Z and Pipeline/PipelineName eq 'CI''Main' and Branch/BranchName eq 'refs/heads/feat''1')/" +
+        'groupby((Pipeline/PipelineId,Pipeline/PipelineName),' +
+        'aggregate($count as TotalRuns,TotalDurationSeconds with average as AvgTotalDurationSeconds,TotalDurationSeconds with min as MinTotalDurationSeconds,TotalDurationSeconds with max as MaxTotalDurationSeconds,QueueDurationSeconds with average as AvgQueueDurationSeconds,RunDurationSeconds with average as AvgRunDurationSeconds))',
+      flaky_tests:
+        "filter(DateSK ge 20261111 and Date/Date ge 2026-11-01T00:00:00Z and Date/Date le 2026-11-25T23:59:59Z and Workflow eq 'Build' and Pipeline/PipelineName eq 'CI''Main' and Branch/BranchName eq 'refs/heads/feat''1')/" +
+        'groupby((Test/TestName),' +
+        'aggregate(ResultFlakyCount with sum as FlakyCount,ResultCount with sum as TotalResults,ResultFailCount with sum as FailedCount,ResultPassCount with sum as PassedCount))' +
+        '/filter(FlakyCount gt 0)',
+      failed_tests:
+        "filter(DateSK ge 20261111 and Date/Date ge 2026-11-01T00:00:00Z and Date/Date le 2026-11-25T23:59:59Z and Workflow eq 'Build' and Pipeline/PipelineName eq 'CI''Main' and Branch/BranchName eq 'refs/heads/feat''1')/" +
+        'groupby((Test/TestName),' +
+        'aggregate(ResultFailCount with sum as FailedCount,ResultCount with sum as TotalResults,ResultPassCount with sum as PassedCount,ResultFlakyCount with sum as FlakyCount))' +
+        '/filter(FailedCount gt 0)',
+      work_item_cycle_time:
+        "filter(StateCategory eq 'Completed' and CompletedDateSK ge 20261111 and CompletedDate ge 2026-11-01T00:00:00Z and CompletedDate le 2026-11-25T23:59:59Z and WorkItemType eq 'User''s Story' and Area/AreaPath eq 'DemoProject\\Team''A' and Iteration/IterationPath eq 'DemoProject\\Sprint''2')/" +
+        'groupby((WorkItemType),' +
+        'aggregate($count as CompletedCount,CycleTimeDays with average as AvgCycleTimeDays,LeadTimeDays with average as AvgLeadTimeDays,CycleTimeDays with min as MinCycleTimeDays,CycleTimeDays with max as MaxCycleTimeDays))',
+      work_item_counts:
+        "filter(ChangedDate ge 2026-11-11T12:00:00Z and ChangedDate ge 2026-11-01T00:00:00Z and ChangedDate le 2026-11-25T23:59:59Z and WorkItemType eq 'User''s Story' and Area/AreaPath eq 'DemoProject\\Team''A' and Iteration/IterationPath eq 'DemoProject\\Sprint''2')/" +
+        'groupby((WorkItemType,State,StateCategory),' +
+        'aggregate($count as Count,StoryPoints with sum as TotalStoryPoints))',
+    } as const;
+
+    const presets = [
+      'pipeline_pass_rate',
+      'pipeline_duration_percentiles',
+      'flaky_tests',
+      'failed_tests',
+      'work_item_cycle_time',
+      'work_item_counts',
+    ] as const;
+
+    for (const metric of presets) {
+      const compiled = compileAnalyticsMetricPreset(
+        {
+          metric,
+          ...sharedFilters,
+        },
+        fixedNow,
+      );
+      assert.equal(compiled.apply, fullExpected[metric]);
+    }
+
+    // Empty / omitted optional filters: empty strings omitted, only work_item_cycle_time keeps StateCategory filter
+    const emptyExpected = {
+      pipeline_pass_rate:
+        'groupby((Pipeline/PipelineId,Pipeline/PipelineName),' +
+        'aggregate($count as TotalRuns,SucceededCount with sum as SucceededRuns,FailedCount with sum as FailedRuns,PartiallySucceededCount with sum as PartiallySucceededRuns,CanceledCount with sum as CanceledRuns))',
+      pipeline_duration_percentiles:
+        'groupby((Pipeline/PipelineId,Pipeline/PipelineName),' +
+        'aggregate($count as TotalRuns,TotalDurationSeconds with average as AvgTotalDurationSeconds,TotalDurationSeconds with min as MinTotalDurationSeconds,TotalDurationSeconds with max as MaxTotalDurationSeconds,QueueDurationSeconds with average as AvgQueueDurationSeconds,RunDurationSeconds with average as AvgRunDurationSeconds))',
+      flaky_tests:
+        'groupby((Test/TestName),' +
+        'aggregate(ResultFlakyCount with sum as FlakyCount,ResultCount with sum as TotalResults,ResultFailCount with sum as FailedCount,ResultPassCount with sum as PassedCount))' +
+        '/filter(FlakyCount gt 0)',
+      failed_tests:
+        'groupby((Test/TestName),' +
+        'aggregate(ResultFailCount with sum as FailedCount,ResultCount with sum as TotalResults,ResultPassCount with sum as PassedCount,ResultFlakyCount with sum as FlakyCount))' +
+        '/filter(FailedCount gt 0)',
+      work_item_cycle_time:
+        "filter(StateCategory eq 'Completed')/" +
+        'groupby((WorkItemType),' +
+        'aggregate($count as CompletedCount,CycleTimeDays with average as AvgCycleTimeDays,LeadTimeDays with average as AvgLeadTimeDays,CycleTimeDays with min as MinCycleTimeDays,CycleTimeDays with max as MaxCycleTimeDays))',
+      work_item_counts:
+        'groupby((WorkItemType,State,StateCategory),' +
+        'aggregate($count as Count,StoryPoints with sum as TotalStoryPoints))',
+    } as const;
+
+    for (const metric of presets) {
+      const compiled = compileAnalyticsMetricPreset(
+        {
+          metric,
+          scope: 'project',
+          version: 'v3.0-preview',
+          startDate: '',
+          endDate: '',
+          pipelineName: '',
+          branchName: '',
+          workItemType: '',
+          areaPath: '',
+          iterationPath: '',
+        },
+        fixedNow,
+      );
+      assert.equal(compiled.apply, emptyExpected[metric]);
+    }
+
+    // days: 0 must still emit the lookback clause (checked via !== undefined, not truthiness)
+    const zeroDaysPipeline = compileAnalyticsMetricPreset(
+      {
+        metric: 'pipeline_pass_rate',
+        scope: 'project',
+        version: 'v3.0-preview',
+        days: 0,
+      },
+      fixedNow,
+    );
+    assert.ok(
+      zeroDaysPipeline.apply.startsWith('filter(CompletedDateSK ge 20261125)/'),
+    );
+
+    const zeroDaysCounts = compileAnalyticsMetricPreset(
+      {
+        metric: 'work_item_counts',
+        scope: 'project',
+        version: 'v3.0-preview',
+        days: 0,
+      },
+      fixedNow,
+    );
+    assert.ok(
+      zeroDaysCounts.apply.startsWith(
+        'filter(ChangedDate ge 2026-11-25T12:00:00Z)/',
+      ),
+    );
+  });
+
   void it('executes RegisteredTool end-to-end via createHttpClient and percent-encodes +08:00 as %2B08 on wire', async () => {
     const fetchedUrls: string[] = [];
     const fetchedAuthHeaders: string[] = [];
