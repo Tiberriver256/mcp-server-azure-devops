@@ -116,9 +116,8 @@ void describe(
     });
 
     void test('should reject or surface an error for a non-existent attachment', async () => {
-      // Azure DevOps often returns an HTML/JSON error body for invalid GUIDs
-      // instead of a hard HTTP failure. Accept either a thrown error or a
-      // written error payload that is not valid attachment content.
+      // Azure DevOps returns HTTP 400 for Guid.Empty and HTTP 404 for unknown
+      // attachment UUIDs; assertHttpStreamOk rejects before writing to disk.
       const tempDir = os.tmpdir();
       const nonExistentDownloadPath = path.join(
         tempDir,
@@ -131,31 +130,11 @@ void describe(
       };
 
       try {
-        let threw = false;
-        try {
-          await getWorkItemAttachment(connection, options);
-        } catch (error) {
-          threw = true;
-          assert.match(
-            String(error),
-            /Failed to get attachment|not found|404/i,
-          );
-        }
-
-        if (!threw) {
-          assert.strictEqual(fs.existsSync(nonExistentDownloadPath), true);
-          const body = fs
-            .readFileSync(nonExistentDownloadPath, 'utf-8')
-            .toLowerCase();
-          assert.strictEqual(
-            body.includes('<html') ||
-              body.includes('<!doctype') ||
-              body.includes('exception') ||
-              body.includes('not found') ||
-              body.includes('tf401232'),
-            true,
-          );
-        }
+        await assert.rejects(
+          () => getWorkItemAttachment(connection, options),
+          /Invalid attachment request|Failed to (?:get|download) attachment|not found|404|400|id parameter/i,
+        );
+        assert.strictEqual(fs.existsSync(nonExistentDownloadPath), false);
       } finally {
         if (fs.existsSync(nonExistentDownloadPath)) {
           fs.unlinkSync(nonExistentDownloadPath);

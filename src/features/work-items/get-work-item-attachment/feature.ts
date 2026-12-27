@@ -8,6 +8,7 @@ import {
   AzureDevOpsError,
   AzureDevOpsPermissionError,
   AzureDevOpsResourceNotFoundError,
+  AzureDevOpsValidationError,
   extractErrorStatusCode,
 } from '../../../shared/errors/index.ts';
 import { assertHttpStreamOk } from '../../../shared/utils/stream.ts';
@@ -100,6 +101,11 @@ export async function getWorkItemAttachment(
         httpStreamError instanceof Error
           ? httpStreamError.message
           : String(httpStreamError);
+      if (statusCode === 400) {
+        throw new AzureDevOpsValidationError(
+          `Invalid attachment request (${options.attachmentId}): ${message}`,
+        );
+      }
       if (statusCode === 401) {
         throw new AzureDevOpsAuthenticationError(
           `Authentication failed downloading attachment (${options.attachmentId}): ${message}`,
