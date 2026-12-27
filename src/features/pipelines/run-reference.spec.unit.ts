@@ -7,8 +7,14 @@ import {
   AzureDevOpsResourceNotFoundError,
   AzureDevOpsValidationError,
 } from '../../shared/errors/index.ts';
+import { toJsonSchema } from '../../shared/utils/to-json-schema.ts';
+import { DownloadPipelineArtifactSchema } from './download-pipeline-artifact/schema.ts';
+import { GetBuildTestResultsSchema } from './get-build-test-results/schema.ts';
+import { GetPipelineLogSchema } from './get-pipeline-log/schema.ts';
 import { GetPipelineRunSchema } from './get-pipeline-run/schema.ts';
 import { ListPipelineRunsSchema } from './list-pipeline-runs/schema.ts';
+import { GetPipelineTimelineSchema } from './pipeline-timeline/schema.ts';
+import { RetryPipelineStageSchema } from './retry-pipeline-stage/schema.ts';
 import {
   parsePipelineName,
   resolvePipelineIdByName,
@@ -359,6 +365,259 @@ void describe('run-reference', () => {
         ListPipelineRunsSchema.safeParse({ pipelineName: 'CI' }).success,
         true,
       );
+    });
+
+    const PROJECT_ID_DESCRIPTION =
+      'The ID or name of the project (defaults to AZURE_DEVOPS_DEFAULT_PROJECT)';
+    const RUN_ID_DESCRIPTION =
+      'Pipeline run (build) ID. Alternatively provide buildNumber together with pipelineName or pipelineId';
+    const BUILD_NUMBER_DESCRIPTION =
+      'Build number or run name as shown in the Azure DevOps UI (for example, "20240115.3"). Alternative to runId. ' +
+      'Combine with pipelineName or pipelineId to make it unambiguous.';
+    const PIPELINE_NAME_DESCRIPTION =
+      'Pipeline (build definition) name, as shown in the Azure DevOps UI. Alternative to pipelineId. ' +
+      'Prefix it with its folder path to disambiguate pipelines that share a name (for example, "Backend/Deploy" or "/Deploy" for the root folder).';
+    const SCOPED_PIPELINE_ID_DESCRIPTION =
+      'Optional pipeline numeric ID that scopes buildNumber lookups';
+    const VALIDATED_PIPELINE_ID_DESCRIPTION =
+      'Optional pipeline numeric ID that scopes buildNumber lookups and validates the run belongs to this pipeline';
+
+    const RUN_REFERENCE_SCHEMAS = [
+      {
+        name: 'GetBuildTestResultsSchema',
+        schema: GetBuildTestResultsSchema,
+        requiredExtra: {},
+        pipelineIdDescription: SCOPED_PIPELINE_ID_DESCRIPTION,
+        propertyOrder: [
+          'projectId',
+          'runId',
+          'buildNumber',
+          'pipelineId',
+          'pipelineName',
+          'outcomes',
+          'detailsToInclude',
+          'maxResults',
+          'skip',
+          'topRuns',
+        ],
+      },
+      {
+        name: 'RetryPipelineStageSchema',
+        schema: RetryPipelineStageSchema,
+        requiredExtra: { stageRefName: 'Build' },
+        pipelineIdDescription: SCOPED_PIPELINE_ID_DESCRIPTION,
+        propertyOrder: [
+          'projectId',
+          'runId',
+          'buildNumber',
+          'pipelineId',
+          'pipelineName',
+          'stageRefName',
+          'state',
+          'forceRetryAllJobs',
+          'retryDependencies',
+        ],
+      },
+      {
+        name: 'GetPipelineLogSchema',
+        schema: GetPipelineLogSchema,
+        requiredExtra: { logId: 1 },
+        pipelineIdDescription: SCOPED_PIPELINE_ID_DESCRIPTION,
+        propertyOrder: [
+          'projectId',
+          'runId',
+          'buildNumber',
+          'logId',
+          'format',
+          'startLine',
+          'endLine',
+          'pipelineId',
+          'pipelineName',
+        ],
+      },
+      {
+        name: 'GetPipelineTimelineSchema',
+        schema: GetPipelineTimelineSchema,
+        requiredExtra: {},
+        pipelineIdDescription: SCOPED_PIPELINE_ID_DESCRIPTION,
+        propertyOrder: [
+          'projectId',
+          'runId',
+          'buildNumber',
+          'timelineId',
+          'pipelineId',
+          'pipelineName',
+          'state',
+          'result',
+        ],
+      },
+      {
+        name: 'GetPipelineRunSchema',
+        schema: GetPipelineRunSchema,
+        requiredExtra: {},
+        pipelineIdDescription: VALIDATED_PIPELINE_ID_DESCRIPTION,
+        propertyOrder: [
+          'projectId',
+          'runId',
+          'buildNumber',
+          'pipelineId',
+          'pipelineName',
+          'includeArtifactFiles',
+        ],
+      },
+      {
+        name: 'DownloadPipelineArtifactSchema',
+        schema: DownloadPipelineArtifactSchema,
+        requiredExtra: { artifactPath: 'drop/report.txt' },
+        pipelineIdDescription: VALIDATED_PIPELINE_ID_DESCRIPTION,
+        propertyOrder: [
+          'projectId',
+          'runId',
+          'buildNumber',
+          'artifactPath',
+          'pipelineId',
+          'pipelineName',
+        ],
+      },
+    ] as const;
+
+    void it('enforces run-reference validation rules across all six run-reference schemas', () => {
+      for (const { name, schema, requiredExtra } of RUN_REFERENCE_SCHEMAS) {
+        assert.strictEqual(
+          schema.safeParse({
+            ...requiredExtra,
+            projectId: 'my-project',
+            runId: 42,
+            pipelineId: 7,
+          }).success,
+          true,
+          `${name} should accept projectId + runId + pipelineId`,
+        );
+
+        assert.strictEqual(
+          schema.safeParse({
+            ...requiredExtra,
+            pipelineName: 'CI',
+            buildNumber: '20240115.3',
+          }).success,
+          true,
+          `${name} should accept pipelineName + buildNumber`,
+        );
+
+        assert.strictEqual(
+          schema.safeParse({
+            ...requiredExtra,
+            pipelineId: 7,
+            buildNumber: '20240115.3',
+          }).success,
+          true,
+          `${name} should accept pipelineId + buildNumber`,
+        );
+
+        assert.strictEqual(
+          schema.safeParse({ ...requiredExtra, pipelineName: 'CI' }).success,
+          false,
+          `${name} should reject missing runId and buildNumber`,
+        );
+
+        assert.strictEqual(
+          schema.safeParse({
+            ...requiredExtra,
+            runId: 1,
+            buildNumber: '20240115.3',
+          }).success,
+          false,
+          `${name} should reject both runId and buildNumber`,
+        );
+
+        assert.strictEqual(
+          schema.safeParse({
+            ...requiredExtra,
+            runId: 1,
+            pipelineId: 2,
+            pipelineName: 'CI',
+          }).success,
+          false,
+          `${name} should reject both pipelineId and pipelineName`,
+        );
+
+        assert.strictEqual(
+          schema.safeParse({ ...requiredExtra, runId: 0 }).success,
+          false,
+          `${name} should reject runId < 1`,
+        );
+
+        assert.strictEqual(
+          schema.safeParse({ ...requiredExtra, runId: 1.5 }).success,
+          false,
+          `${name} should reject non-integer runId`,
+        );
+
+        assert.strictEqual(
+          schema.safeParse({
+            ...requiredExtra,
+            buildNumber: '20240115.3',
+            pipelineId: 0,
+          }).success,
+          false,
+          `${name} should reject pipelineId < 1`,
+        );
+
+        assert.strictEqual(
+          schema.safeParse({
+            ...requiredExtra,
+            buildNumber: '20240115.3',
+            pipelineId: 2.5,
+          }).success,
+          false,
+          `${name} should reject non-integer pipelineId`,
+        );
+      }
+    });
+
+    void it('preserves exact JSON Schema descriptions, bounds, and property order for all six run-reference schemas', () => {
+      for (const {
+        name,
+        schema,
+        pipelineIdDescription,
+        propertyOrder,
+      } of RUN_REFERENCE_SCHEMAS) {
+        const jsonSchema = toJsonSchema(schema) as {
+          properties?: Record<
+            string,
+            { type?: string; minimum?: number; description?: string }
+          >;
+        };
+        const properties = jsonSchema.properties;
+        assert.ok(properties, `${name} should emit JSON Schema properties`);
+        assert.deepStrictEqual(
+          Object.keys(properties),
+          [...propertyOrder],
+          `${name} should preserve property order`,
+        );
+        assert.strictEqual(properties.projectId?.type, 'string');
+        assert.strictEqual(
+          properties.projectId?.description,
+          PROJECT_ID_DESCRIPTION,
+        );
+        assert.strictEqual(properties.runId?.type, 'integer');
+        assert.strictEqual(properties.runId?.minimum, 1);
+        assert.strictEqual(properties.runId?.description, RUN_ID_DESCRIPTION);
+        assert.strictEqual(
+          properties.buildNumber?.description,
+          BUILD_NUMBER_DESCRIPTION,
+        );
+        assert.strictEqual(properties.pipelineId?.type, 'integer');
+        assert.strictEqual(properties.pipelineId?.minimum, 1);
+        assert.strictEqual(
+          properties.pipelineId?.description,
+          pipelineIdDescription,
+        );
+        assert.strictEqual(
+          properties.pipelineName?.description,
+          PIPELINE_NAME_DESCRIPTION,
+        );
+      }
     });
   });
 });
