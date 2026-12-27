@@ -80,6 +80,7 @@ export async function listCommits(
       options.repositoryId,
       options.projectId,
       changeGroups,
+      { signal: execution?.signal },
     );
     throwIfAborted(execution?.signal);
 

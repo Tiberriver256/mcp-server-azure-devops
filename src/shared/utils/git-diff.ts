@@ -1,6 +1,7 @@
 import type { IGitApi } from 'azure-devops-node-api/GitApi.js';
 import type { GitChange } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { createTwoFilesPatch } from 'diff';
+import { throwIfAborted } from '../session/azure-devops-session.ts';
 import { mapWithConcurrency } from './concurrency.ts';
 import {
   isLikelyBinaryBuffer,
@@ -23,24 +24,44 @@ interface DiffBlobResult {
   skippedReason?: string;
 }
 
+function discardAbortedStream(stream: NodeJS.ReadableStream): void {
+  const destroyable = stream as NodeJS.ReadableStream & {
+    destroy?: () => void;
+    resume?: () => void;
+  };
+  if (typeof destroyable.destroy === 'function') {
+    destroyable.destroy();
+  } else if (typeof destroyable.resume === 'function') {
+    destroyable.resume();
+  }
+}
+
 async function readDiffBlob(
   gitApi: BlobContentReader,
   repositoryId: string,
   projectId: string,
   objectId?: string,
   maxBytes: number = MAX_DIFF_BLOB_BYTES,
+  signal?: AbortSignal,
 ): Promise<DiffBlobResult> {
+  throwIfAborted(signal);
   if (!objectId) {
     return { text: '' };
   }
 
   const stream = await gitApi.getBlobContent(repositoryId, objectId, projectId);
   if (!stream) {
+    throwIfAborted(signal);
     return { text: '' };
+  }
+  if (signal?.aborted) {
+    discardAbortedStream(stream);
+    throwIfAborted(signal);
   }
 
   try {
     const buf = await readHttpStreamToBuffer(stream, maxBytes);
+    throwIfAborted(signal);
     if (isLikelyBinaryBuffer(buf)) {
       return { text: '', skippedReason: 'binary file' };
     }
@@ -93,19 +114,33 @@ export async function buildGitChangesDiffs(
   options?: {
     maxBlobBytes?: number;
     concurrency?: number;
+    signal?: AbortSignal;
   },
 ): Promise<GitFileDiff[]> {
   const maxBytes = options?.maxBlobBytes ?? MAX_DIFF_BLOB_BYTES;
   const concurrency = options?.concurrency ?? BLOB_FETCH_CONCURRENCY;
+  const signal = options?.signal;
+  throwIfAborted(signal);
 
-  return await mapWithConcurrency(
+  const diffs = await mapWithConcurrency(
     changeEntries,
     concurrency,
-    (entry: GitChange): Promise<GitFileDiff> =>
-      computeEntryDiff(entry, (objectId) =>
-        readDiffBlob(gitApi, repositoryId, projectId, objectId, maxBytes),
-      ),
+    async (entry: GitChange): Promise<GitFileDiff> => {
+      throwIfAborted(signal);
+      return await computeEntryDiff(entry, (objectId) =>
+        readDiffBlob(
+          gitApi,
+          repositoryId,
+          projectId,
+          objectId,
+          maxBytes,
+          signal,
+        ),
+      );
+    },
   );
+  throwIfAborted(signal);
+  return diffs;
 }
 
 /**
@@ -122,10 +157,13 @@ export async function buildBatchGitChangesDiffs(
   options?: {
     maxBlobBytes?: number;
     concurrency?: number;
+    signal?: AbortSignal;
   },
 ): Promise<GitFileDiff[][]> {
   const maxBytes = options?.maxBlobBytes ?? MAX_DIFF_BLOB_BYTES;
   const concurrency = options?.concurrency ?? BLOB_FETCH_CONCURRENCY;
+  const signal = options?.signal;
+  throwIfAborted(signal);
 
   const groupedResults: GitFileDiff[][] = changeGroups.map(
     (group) => new Array<GitFileDiff>(group.length),
@@ -174,13 +212,27 @@ export async function buildBatchGitChangesDiffs(
   const sharedBlobCache = new Map<string, Promise<DiffBlobResult>>();
 
   const readCachedDiffBlob = (objectId?: string): Promise<DiffBlobResult> => {
+    try {
+      throwIfAborted(signal);
+    } catch (error) {
+      return Promise.reject(
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
     if (!objectId) {
       return Promise.resolve({ text: '' });
     }
 
     const remaining = remainingRefs.get(objectId);
     if (remaining === undefined) {
-      return readDiffBlob(gitApi, repositoryId, projectId, objectId, maxBytes);
+      return readDiffBlob(
+        gitApi,
+        repositoryId,
+        projectId,
+        objectId,
+        maxBytes,
+        signal,
+      );
     }
 
     let blobPromise = sharedBlobCache.get(objectId);
@@ -191,6 +243,7 @@ export async function buildBatchGitChangesDiffs(
         projectId,
         objectId,
         maxBytes,
+        signal,
       );
       sharedBlobCache.set(objectId, blobPromise);
     }
@@ -209,12 +262,14 @@ export async function buildBatchGitChangesDiffs(
     flattened,
     concurrency,
     async ({ groupIndex, entryIndex, entry }): Promise<void> => {
+      throwIfAborted(signal);
       groupedResults[groupIndex][entryIndex] = await computeEntryDiff(
         entry,
         readCachedDiffBlob,
       );
     },
   );
+  throwIfAborted(signal);
 
   return groupedResults;
 }

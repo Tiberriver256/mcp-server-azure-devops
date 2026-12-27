@@ -2432,7 +2432,7 @@ const server = http.createServer((req, res) => {
   if (urlObj.pathname === '/oversize') {
     res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' });
     res.end(JSON.stringify({ error: 'Payload Too Large' }), () => {
-      req.destroy();
+      setTimeout(() => req.destroy(), 20).unref();
     });
     return;
   }

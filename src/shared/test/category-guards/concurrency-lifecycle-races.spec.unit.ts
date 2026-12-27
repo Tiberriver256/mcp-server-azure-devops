@@ -1770,5 +1770,70 @@ void describe('Category 3 unit guards: concurrency bounds, abort propagation, an
         `expected abort in wave 1 to prevent wave 2 fetches, got runIds=${fetchedRunIds.join(',')}`,
       );
     });
+
+    void it('Iter 4 Issue 2: list_commits propagates AbortSignal into buildBatchGitChangesDiffs and destroys aborted blob streams', async () => {
+      const tool = repositoriesFeature.tools.find(
+        (t) => t.name === 'list_commits',
+      );
+      assert.ok(tool, 'list_commits tool must be registered');
+
+      const controller = new AbortController();
+      let blobCalls = 0;
+      let destroyedStreams = 0;
+
+      const makeTrackedStream = (content: string) => {
+        const s = Readable.from([content]);
+        const origDestroy = s.destroy.bind(s);
+        s.destroy = (err?: Error) => {
+          destroyedStreams += 1;
+          return origDestroy(err);
+        };
+        return s;
+      };
+
+      const manyChanges = Array.from({ length: 12 }, (_, idx) => ({
+        item: {
+          path: `/src/file-${idx}.ts`,
+          objectId: `oid-new-${idx}`,
+          originalObjectId: `oid-old-${idx}`,
+        },
+      }));
+
+      const webApi = {
+        getGitApi: () =>
+          Promise.resolve({
+            getCommits: () => Promise.resolve([{ commitId: 'c1' }]),
+            getChanges: () => Promise.resolve({ changes: manyChanges }),
+            getBlobContent: async (_repoId: string, oid: string) => {
+              blobCalls += 1;
+              if (blobCalls === 1) {
+                controller.abort(new Error('aborted during blob diff'));
+              }
+              await Promise.resolve();
+              return makeTrackedStream(`content-${oid}`);
+            },
+          }),
+      } as unknown as WebApi;
+
+      await assert.rejects(
+        () =>
+          tool.execute(
+            createToolContext({ webApi, signal: controller.signal }),
+            {
+              repositoryId: 'r1',
+              branchName: 'main',
+            },
+          ),
+        /cancelled/i,
+      );
+      assert.ok(
+        blobCalls < manyChanges.length * 2,
+        `expected mid-diff abort to stop remaining blob fetches, saw ${blobCalls}/${manyChanges.length * 2}`,
+      );
+      assert.ok(
+        destroyedStreams >= 1,
+        `expected aborted blob stream to be destroyed, saw ${destroyedStreams}`,
+      );
+    });
   });
 });
