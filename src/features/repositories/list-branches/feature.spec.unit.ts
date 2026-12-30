@@ -488,4 +488,105 @@ void describe('listBranches unit', () => {
       },
     ]);
   });
+
+  void it('dispatches getBranches concurrently with refs when includeStats is true', async () => {
+    let resolveRefs!: (value: {
+      statusCode: number;
+      result: { value: GitRef[] };
+      headers: Record<string, unknown>;
+    }) => void;
+    let resolveStats!: (value: GitBranchStats[]) => void;
+    let refsStarted = false;
+    let statsStarted = false;
+
+    mockGitApi.rest.get.mock.mockImplementationOnce(() => {
+      refsStarted = true;
+      return new Promise((resolve) => {
+        resolveRefs = resolve;
+      });
+    });
+    mockGitApi.getBranches.mock.mockImplementationOnce(() => {
+      statsStarted = true;
+      return new Promise((resolve) => {
+        resolveStats = resolve;
+      });
+    });
+
+    const pending = listBranches(mockConnection, {
+      projectId: 'DemoProject',
+      repositoryId: 'DemoRepo',
+      includeStats: true,
+    });
+
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    assert.equal(refsStarted, true);
+    assert.equal(statsStarted, true);
+
+    resolveRefs({
+      statusCode: 200,
+      result: { value: sampleRefs },
+      headers: {},
+    });
+    resolveStats([
+      {
+        name: 'main',
+        aheadCount: 0,
+        behindCount: 0,
+        isBaseVersion: true,
+      },
+    ]);
+
+    const res = await pending;
+    assert.equal(res.count, 2);
+    assert.equal(
+      res.branches.find((b) => b.name === 'main')?.isBaseVersion,
+      true,
+    );
+  });
+
+  void it('ignores speculative getBranches failures when refs are empty or refs fail with 404', async () => {
+    // Empty refs: speculative stats rejection must not fail or trigger unhandledRejection
+    mockGitApi.rest.get.mock.mockImplementationOnce(() =>
+      Promise.resolve({
+        statusCode: 200,
+        result: { value: [] },
+        headers: {},
+      }),
+    );
+    mockGitApi.getBranches.mock.mockImplementationOnce(() =>
+      Promise.reject(new Error('empty repo stats unavailable')),
+    );
+
+    const emptyRes = await listBranches(mockConnection, {
+      projectId: 'DemoProject',
+      repositoryId: 'EmptyRepo',
+      includeStats: true,
+    });
+    assert.equal(emptyRes.count, 0);
+    assert.deepEqual(emptyRes.branches, []);
+
+    // Missing repo: refs 404 must surface cleanly even if speculative stats rejects
+    mockGitApi.rest.get.mock.mockImplementationOnce(() =>
+      Promise.resolve({
+        statusCode: 404,
+        result: { value: [] },
+        headers: {},
+      }),
+    );
+    mockGitApi.getBranches.mock.mockImplementationOnce(() =>
+      Promise.reject(new Error('stats failed for missing repo')),
+    );
+
+    await assert.rejects(
+      () =>
+        listBranches(mockConnection, {
+          projectId: 'DemoProject',
+          repositoryId: 'MissingRepo',
+          includeStats: true,
+        }),
+      AzureDevOpsResourceNotFoundError,
+    );
+  });
 });

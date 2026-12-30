@@ -147,4 +147,143 @@ void describe('getPullRequestChanges unit', () => {
       AzureDevOpsError,
     );
   });
+
+  void test('overlaps policy evaluations with iteration changes and blob diffing', async () => {
+    let resolveChanges!: (value: {
+      changeEntries: Array<{
+        item: { path: string; objectId: string; originalObjectId: string };
+      }>;
+    }) => void;
+    let resolveEvaluations!: (value: Array<{ id: string }>) => void;
+    let changesStarted = false;
+    let evaluationsStartedWhileChangesPending = false;
+
+    const mockGitApi = {
+      getPullRequest: mock.fn(() =>
+        Promise.resolve({
+          sourceRefName: 'refs/heads/feature',
+          targetRefName: 'refs/heads/main',
+          repository: { project: { id: 'proj-guid' } },
+        }),
+      ),
+      getPullRequestIterations: mock.fn(() => Promise.resolve([{ id: 2 }])),
+      getPullRequestIterationChanges: mock.fn(() => {
+        changesStarted = true;
+        return new Promise<{
+          changeEntries: Array<{
+            item: { path: string; objectId: string; originalObjectId: string };
+          }>;
+        }>((resolve) => {
+          resolveChanges = resolve;
+        });
+      }),
+      getBlobContent: mock.fn(() => Readable.from(['hello\n'])),
+    };
+    const mockConnection = {
+      getGitApi: mock.fn(() => Promise.resolve(mockGitApi)),
+      getPolicyApi: mock.fn(() =>
+        Promise.resolve({
+          getPolicyEvaluations: mock.fn(() => {
+            if (changesStarted) {
+              evaluationsStartedWhileChangesPending = true;
+            }
+            return new Promise<Array<{ id: string }>>((resolve) => {
+              resolveEvaluations = resolve;
+            });
+          }),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    const pending = getPullRequestChanges(mockConnection, {
+      projectId: 'p',
+      repositoryId: 'r',
+      pullRequestId: 7,
+    });
+
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    assert.strictEqual(evaluationsStartedWhileChangesPending, true);
+
+    resolveChanges({
+      changeEntries: [
+        {
+          item: {
+            path: '/a.ts',
+            objectId: 'new-oid',
+            originalObjectId: 'old-oid',
+          },
+        },
+      ],
+    });
+    resolveEvaluations([{ id: 'eval-1' }]);
+
+    const result = await pending;
+    assert.strictEqual(result.evaluations.length, 1);
+    assert.strictEqual(result.files.length, 1);
+  });
+
+  void test('honors AbortSignal before start and during blob diffing', async () => {
+    const preAborted = new AbortController();
+    preAborted.abort(new Error('cancelled before start'));
+    const getGitApiPre = mock.fn(() => Promise.resolve({}));
+    await assert.rejects(
+      () =>
+        getPullRequestChanges(
+          { getGitApi: getGitApiPre } as unknown as WebApi,
+          { projectId: 'p', repositoryId: 'r', pullRequestId: 1 },
+          { signal: preAborted.signal },
+        ),
+      /cancelled/i,
+    );
+    assert.strictEqual(getGitApiPre.mock.callCount(), 0);
+
+    const midController = new AbortController();
+    let blobCalls = 0;
+    const manyEntries = Array.from({ length: 10 }, (_, idx) => ({
+      item: {
+        path: `/file-${idx}.ts`,
+        objectId: `new-${idx}`,
+        originalObjectId: `old-${idx}`,
+      },
+    }));
+    const mockConnection = {
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getPullRequest: mock.fn(() =>
+            Promise.resolve({ repository: { project: { id: 'proj-guid' } } }),
+          ),
+          getPullRequestIterations: mock.fn(() => Promise.resolve([{ id: 1 }])),
+          getPullRequestIterationChanges: mock.fn(() =>
+            Promise.resolve({ changeEntries: manyEntries }),
+          ),
+          getBlobContent: mock.fn(async () => {
+            blobCalls += 1;
+            if (blobCalls === 1) {
+              midController.abort(new Error('cancelled mid diff'));
+            }
+            await Promise.resolve();
+            return Readable.from(['content\n']);
+          }),
+        }),
+      ),
+      getPolicyApi: mock.fn(() =>
+        Promise.resolve({
+          getPolicyEvaluations: mock.fn(() => Promise.resolve([])),
+        }),
+      ),
+    } as unknown as WebApi;
+
+    await assert.rejects(
+      () =>
+        getPullRequestChanges(
+          mockConnection,
+          { projectId: 'p', repositoryId: 'r', pullRequestId: 1 },
+          { signal: midController.signal },
+        ),
+      /cancelled/i,
+    );
+    assert.ok(blobCalls < manyEntries.length * 2);
+  });
 });

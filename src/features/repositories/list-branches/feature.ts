@@ -1,5 +1,8 @@
 import type { WebApi } from 'azure-devops-node-api';
-import type { GitRef } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
+import type {
+  GitBranchStats,
+  GitRef,
+} from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { TypeInfo } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import {
   AzureDevOpsAuthenticationError,
@@ -40,6 +43,24 @@ export async function listBranches(
       buildListBranchesQuery(options);
 
     const gitApi = await connection.getGitApi();
+
+    type SettledStats =
+      | { readonly ok: true; readonly stats: GitBranchStats[] }
+      | { readonly ok: false; readonly error: unknown };
+
+    // Speculatively start branch stats alongside the refs query when includeStats is true
+    // so non-empty repositories save one serial network round trip, while pre-attaching a
+    // settlement handler prevents unhandled rejections if refs are empty or fail.
+    const statsPromise: Promise<SettledStats> | undefined =
+      options.includeStats === true
+        ? Promise.resolve()
+            .then(() => gitApi.getBranches(repositoryId, options.projectId))
+            .then(
+              (stats): SettledStats => ({ ok: true, stats: stats ?? [] }),
+              (error: unknown): SettledStats => ({ ok: false, error }),
+            )
+        : undefined;
+
     const restResult = await getVersionedVsoCollection<GitRef>({
       client: gitApi,
       apiVersion: GIT_REFS_API_VERSION,
@@ -84,13 +105,14 @@ export async function listBranches(
     }
 
     const initialBranches = mapBranchRefs(refs);
-    const branches =
-      options.includeStats === true && initialBranches.length > 0
-        ? enrichBranchesWithStats(
-            initialBranches,
-            (await gitApi.getBranches(repositoryId, options.projectId)) ?? [],
-          )
-        : initialBranches;
+    let branches = initialBranches;
+    if (statsPromise && initialBranches.length > 0) {
+      const settledStats = await statsPromise;
+      if (!settledStats.ok) {
+        throw settledStats.error;
+      }
+      branches = enrichBranchesWithStats(initialBranches, settledStats.stats);
+    }
 
     return {
       branches,
