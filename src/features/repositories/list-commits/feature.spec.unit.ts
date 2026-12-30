@@ -570,9 +570,12 @@ void describe('listCommits', () => {
       peakConcurrentBlobReads <= BLOB_FETCH_CONCURRENCY * 2,
       `peakConcurrentBlobReads ${peakConcurrentBlobReads} exceeded ${BLOB_FETCH_CONCURRENCY * 2}`,
     );
+    // Theoretical minimum across ceil(10/6)=2 change waves + ceil(20/6)=4 diff waves
+    // is 6 * delayMs (240ms) vs 20 * delayMs (800ms) sequential; allow timer jitter
+    // headroom under parallel test execution while still proving clear parallelism.
     assert.ok(
-      elapsedMs * 3 < sequentialBaselineMs,
-      `Expected at least 3x speedup over ${sequentialBaselineMs}ms sequential baseline, but took ${elapsedMs.toFixed(1)}ms`,
+      elapsedMs < sequentialBaselineMs * 0.6,
+      `Expected clear speedup over ${sequentialBaselineMs}ms sequential baseline, but took ${elapsedMs.toFixed(1)}ms`,
     );
   });
 

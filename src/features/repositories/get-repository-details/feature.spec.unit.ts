@@ -319,4 +319,51 @@ void describe('getRepositoryDetails unit', () => {
     assert.deepStrictEqual(result.refs?.value, []);
     assert.strictEqual(result.refs?.count, 0);
   });
+
+  void test('dispatches getBranches and getRefs concurrently when both includeStatistics and includeRefs are true', async () => {
+    let resolveBranches!: (value: GitBranchStats[]) => void;
+    let resolveRefs!: (value: GitRef[]) => void;
+    let branchesStarted = false;
+    let refsStartedWhileBranchesPending = false;
+
+    const mockConnection: any = {
+      getGitApi: mock.fn(() => ({
+        getRepository: mock.fn(() => Promise.resolve(mockRepository)),
+        getBranches: mock.fn(() => {
+          branchesStarted = true;
+          return new Promise<GitBranchStats[]>((resolve) => {
+            resolveBranches = resolve;
+          });
+        }),
+        getRefs: mock.fn(() => {
+          if (branchesStarted) {
+            refsStartedWhileBranchesPending = true;
+          }
+          return new Promise<GitRef[]>((resolve) => {
+            resolveRefs = resolve;
+          });
+        }),
+      })),
+    };
+
+    const pending = getRepositoryDetails(mockConnection, {
+      projectId: 'test-project',
+      repositoryId: 'test-repo',
+      includeStatistics: true,
+      includeRefs: true,
+    });
+
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    assert.strictEqual(refsStartedWhileBranchesPending, true);
+
+    resolveBranches(mockBranchStats);
+    resolveRefs(mockRefs);
+    const result = await pending;
+
+    assert.deepStrictEqual(result.statistics?.branches, mockBranchStats);
+    assert.deepStrictEqual(result.refs?.value, mockRefs);
+    assert.strictEqual(result.refs?.count, mockRefs.length);
+  });
 });

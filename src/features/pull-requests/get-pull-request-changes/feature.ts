@@ -2,6 +2,8 @@ import type { WebApi } from 'azure-devops-node-api';
 import type { GitPullRequestIterationChanges } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import type { PolicyEvaluationRecord } from 'azure-devops-node-api/interfaces/PolicyInterfaces.js';
 import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
+import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { buildGitChangesDiffs } from '../../../shared/utils/git-diff.ts';
 
 export interface PullRequestChangesOptions {
@@ -25,9 +27,12 @@ export interface PullRequestChangesResponse {
 export async function getPullRequestChanges(
   connection: WebApi,
   options: PullRequestChangesOptions,
+  execution?: ToolExecutionOptions,
 ): Promise<PullRequestChangesResponse> {
   try {
+    throwIfAborted(execution?.signal);
     const gitApi = await connection.getGitApi();
+    throwIfAborted(execution?.signal);
     const [pullRequest, iterations] = await Promise.all([
       gitApi.getPullRequest(
         options.repositoryId,
@@ -40,6 +45,7 @@ export async function getPullRequestChanges(
         options.projectId,
       ),
     ]);
+    throwIfAborted(execution?.signal);
     if (!iterations || iterations.length === 0) {
       throw new AzureDevOpsError('No iterations found for pull request');
     }
@@ -49,37 +55,51 @@ export async function getPullRequestChanges(
         'Latest pull request iteration is missing an ID',
       );
     }
-
-    const [changes, policyApi] = await Promise.all([
-      gitApi.getPullRequestIterationChanges(
-        options.repositoryId,
-        options.pullRequestId,
-        latest.id,
-        options.projectId,
-      ),
-      connection.getPolicyApi(),
-    ]);
+    const latestIterationId = latest.id;
 
     // Policy evaluations require the project GUID in vstfs:///CodeReview/CodeReviewId/{projectGuid}/{prId}
     const projectGuid =
       pullRequest?.repository?.project?.id ?? options.projectId;
     const artifactId = `vstfs:///CodeReview/CodeReviewId/${projectGuid}/${options.pullRequestId}`;
-    const evaluations = await policyApi.getPolicyEvaluations(
-      options.projectId,
-      artifactId,
-    );
 
-    const safeChanges: GitPullRequestIterationChanges = changes ?? {
-      changeEntries: [],
-    };
-    const safeEvaluations = evaluations ?? [];
-    const changeEntries = safeChanges.changeEntries ?? [];
-    const files = await buildGitChangesDiffs(
-      gitApi,
-      options.repositoryId,
-      options.projectId,
-      changeEntries,
-    );
+    // Overlap iteration changes + blob diffing with policy evaluations to remove a serial RTT stage
+    const changesAndDiffsPromise = (async () => {
+      const changes = await gitApi.getPullRequestIterationChanges(
+        options.repositoryId,
+        options.pullRequestId,
+        latestIterationId,
+        options.projectId,
+      );
+      throwIfAborted(execution?.signal);
+      const safeChanges: GitPullRequestIterationChanges = changes ?? {
+        changeEntries: [],
+      };
+      const changeEntries = safeChanges.changeEntries ?? [];
+      const files = await buildGitChangesDiffs(
+        gitApi,
+        options.repositoryId,
+        options.projectId,
+        changeEntries,
+        { signal: execution?.signal },
+      );
+      return { safeChanges, files };
+    })();
+
+    const evaluationsPromise = (async () => {
+      const policyApi = await connection.getPolicyApi();
+      throwIfAborted(execution?.signal);
+      const evaluations = await policyApi.getPolicyEvaluations(
+        options.projectId,
+        artifactId,
+      );
+      return evaluations ?? [];
+    })();
+
+    const [{ safeChanges, files }, safeEvaluations] = await Promise.all([
+      changesAndDiffsPromise,
+      evaluationsPromise,
+    ]);
+    throwIfAborted(execution?.signal);
 
     return {
       changes: safeChanges,

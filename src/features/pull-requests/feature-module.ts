@@ -285,11 +285,15 @@ export const pullRequestsFeature: FeatureModule = {
           loadGetPullRequestChanges(),
           ctx.getWebApi(args.organizationId),
         ]);
-        return await getPullRequestChanges(connection, {
-          projectId: ctx.resolveProjectId(args.projectId),
-          repositoryId: args.repositoryId,
-          pullRequestId: args.pullRequestId,
-        });
+        return await getPullRequestChanges(
+          connection,
+          {
+            projectId: ctx.resolveProjectId(args.projectId),
+            repositoryId: args.repositoryId,
+            pullRequestId: args.pullRequestId,
+          },
+          { signal: ctx.signal },
+        );
       },
     }),
     defineTool({
