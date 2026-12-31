@@ -217,15 +217,21 @@ export function parseTestStepsXml(xml: string | undefined): TestCaseStepData[] {
   while (stepMatch !== null) {
     const stepBody = stepMatch[1];
     PARAM_STRING_RE.lastIndex = 0;
-    const paramValues: string[] = [];
+    let action = '';
+    let expected = '';
+    let paramIndex = 0;
     let paramMatch = PARAM_STRING_RE.exec(stepBody);
-    while (paramMatch !== null) {
-      paramValues.push(decodeParameterizedString(paramMatch[1]));
+    while (paramMatch !== null && paramIndex < 2) {
+      const decoded = decodeParameterizedString(paramMatch[1]);
+      if (paramIndex === 0) {
+        action = decoded;
+      } else {
+        expected = decoded;
+      }
+      paramIndex += 1;
       paramMatch = PARAM_STRING_RE.exec(stepBody);
     }
 
-    const action = paramValues[0] ?? '';
-    const expected = paramValues[1] ?? '';
     if (action.length > 0) {
       parsed.push(
         expected.length > 0 ? { action, expectedResult: expected } : { action },

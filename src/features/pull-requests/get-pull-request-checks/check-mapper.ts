@@ -293,6 +293,19 @@ export const extractPipelineReferenceFromObject = (
   );
 };
 
+function applyPipelineReferenceField<K extends keyof PipelineReference>(
+  merged: PipelineReference,
+  ref: PipelineReference,
+  key: K,
+): boolean {
+  const value = ref[key];
+  if (value !== undefined && merged[key] === undefined) {
+    merged[key] = value;
+    return true;
+  }
+  return false;
+}
+
 export const mergePipelineReferences = (
   ...refs: Array<PipelineReference | undefined>
 ): PipelineReference | undefined => {
@@ -303,20 +316,17 @@ export const mergePipelineReferences = (
     if (!ref) {
       continue;
     }
-    const apply = <K extends keyof PipelineReference>(key: K) => {
-      const value = ref[key];
-      if (value !== undefined && merged[key] === undefined) {
-        merged[key] = value;
-        hasValue = true;
-      }
-    };
 
-    apply('pipelineId');
-    apply('definitionId');
-    apply('runId');
-    apply('buildId');
-    apply('displayName');
-    apply('targetUrl');
+    hasValue =
+      applyPipelineReferenceField(merged, ref, 'pipelineId') || hasValue;
+    hasValue =
+      applyPipelineReferenceField(merged, ref, 'definitionId') || hasValue;
+    hasValue = applyPipelineReferenceField(merged, ref, 'runId') || hasValue;
+    hasValue = applyPipelineReferenceField(merged, ref, 'buildId') || hasValue;
+    hasValue =
+      applyPipelineReferenceField(merged, ref, 'displayName') || hasValue;
+    hasValue =
+      applyPipelineReferenceField(merged, ref, 'targetUrl') || hasValue;
   }
 
   return hasValue ? merged : undefined;

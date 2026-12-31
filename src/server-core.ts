@@ -518,7 +518,6 @@ export function createAzureDevOpsServerFromModules(
   const sessionLogLevels = new Map<string, McpLogLevel>();
   let taskStoreState = createTaskStoreState<McpCallToolResult>();
   const taskControllers = new Map<string, AbortController>();
-  const taskWaiters = new Map<string, Promise<void>>();
   const taskTerminalWaiters = new Map<string, TaskTerminalWaiter>();
 
   const settleTaskTerminalWaiter = (taskId: string): void => {
@@ -532,10 +531,13 @@ export function createAzureDevOpsServerFromModules(
   const pruneSessionTasks = (nowMs: number): void => {
     const pruned = pruneExpiredTasks(taskStoreState, nowMs);
     taskStoreState = pruned.state;
+    const expiryReason =
+      pruned.expiredTaskIds.length > 0
+        ? new DOMException('Task expired', 'AbortError')
+        : undefined;
     for (const expiredId of pruned.expiredTaskIds) {
-      taskControllers.get(expiredId)?.abort();
+      taskControllers.get(expiredId)?.abort(expiryReason);
       taskControllers.delete(expiredId);
-      taskWaiters.delete(expiredId);
       settleTaskTerminalWaiter(expiredId);
     }
   };
@@ -821,11 +823,13 @@ export function createAzureDevOpsServerFromModules(
         return await getCachedCompletionCandidates(
           cacheKey,
           async () => {
-            const connection = await session.getWebApi(target.organizationId);
-            const { listProjects } = await loadLazy(
-              './features/projects/list-projects/feature.js',
-              () => import('./features/projects/list-projects/feature.ts'),
-            );
+            const [connection, { listProjects }] = await Promise.all([
+              session.getWebApi(target.organizationId),
+              loadLazy(
+                './features/projects/list-projects/feature.js',
+                () => import('./features/projects/list-projects/feature.ts'),
+              ),
+            ]);
             const projects = await listProjects(connection, { top: 200 });
             return projects
               .map((project) => project.name)
@@ -854,12 +858,14 @@ export function createAzureDevOpsServerFromModules(
         return await getCachedCompletionCandidates(
           cacheKey,
           async () => {
-            const connection = await session.getWebApi(target.organizationId);
-            const { listRepositories } = await loadLazy(
-              './features/repositories/list-repositories/feature.js',
-              () =>
-                import('./features/repositories/list-repositories/feature.ts'),
-            );
+            const [connection, { listRepositories }] = await Promise.all([
+              session.getWebApi(target.organizationId),
+              loadLazy(
+                './features/repositories/list-repositories/feature.js',
+                () =>
+                  import('./features/repositories/list-repositories/feature.ts'),
+              ),
+            ]);
             const repos = await listRepositories(connection, { projectId });
             return repos
               .map((repo) => repo.name)
@@ -878,11 +884,13 @@ export function createAzureDevOpsServerFromModules(
           projectId,
         });
         return await getCachedCompletionCandidates(cacheKey, async () => {
-          const connection = await session.getWebApi(target.organizationId);
-          const { listTeams } = await loadLazy(
-            './features/projects/list-teams/feature.js',
-            () => import('./features/projects/list-teams/feature.ts'),
-          );
+          const [connection, { listTeams }] = await Promise.all([
+            session.getWebApi(target.organizationId),
+            loadLazy(
+              './features/projects/list-teams/feature.js',
+              () => import('./features/projects/list-teams/feature.ts'),
+            ),
+          ]);
           const teams = await listTeams(connection, {
             ...(projectId ? { projectId } : { allProjects: true }),
             top: 100,
@@ -907,11 +915,13 @@ export function createAzureDevOpsServerFromModules(
           repositoryId,
         });
         return await getCachedCompletionCandidates(cacheKey, async () => {
-          const connection = await session.getWebApi(target.organizationId);
-          const { listBranches } = await loadLazy(
-            './features/repositories/list-branches/feature.js',
-            () => import('./features/repositories/list-branches/feature.ts'),
-          );
+          const [connection, { listBranches }] = await Promise.all([
+            session.getWebApi(target.organizationId),
+            loadLazy(
+              './features/repositories/list-branches/feature.js',
+              () => import('./features/repositories/list-branches/feature.ts'),
+            ),
+          ]);
           const result = await listBranches(connection, {
             projectId,
             repositoryId,
@@ -950,11 +960,13 @@ export function createAzureDevOpsServerFromModules(
 
   server.onclose = () => {
     serverClosed = true;
-    for (const controller of taskControllers.values()) {
-      controller.abort();
+    if (taskControllers.size > 0) {
+      const closeReason = new DOMException('Server closed', 'AbortError');
+      for (const controller of taskControllers.values()) {
+        controller.abort(closeReason);
+      }
+      taskControllers.clear();
     }
-    taskControllers.clear();
-    taskWaiters.clear();
     for (const terminalWaiter of taskTerminalWaiters.values()) {
       terminalWaiter.resolve();
     }
@@ -1370,11 +1382,14 @@ export function createAzureDevOpsServerFromModules(
           const parsedType = parseAdoWorkItemTypeResourceUri(
             request.params.uri,
           );
-          const connection = await session.getWebApi(parsedType.organization);
-          const { getWorkItemType } = await loadLazy(
-            './features/work-items/get-work-item-type/feature.js',
-            () => import('./features/work-items/get-work-item-type/feature.ts'),
-          );
+          const [connection, { getWorkItemType }] = await Promise.all([
+            session.getWebApi(parsedType.organization),
+            loadLazy(
+              './features/work-items/get-work-item-type/feature.js',
+              () =>
+                import('./features/work-items/get-work-item-type/feature.ts'),
+            ),
+          ]);
           const metadata = await getWorkItemType(connection, {
             projectId: parsedType.project,
             workItemType: parsedType.workItemType,
@@ -1815,7 +1830,7 @@ export function createAzureDevOpsServerFromModules(
       taskControllers.set(taskId, controller);
       taskTerminalWaiters.set(taskId, createTaskTerminalWaiter());
 
-      const runPromise = (async () => {
+      void (async () => {
         try {
           const result = await executeToolPipeline(
             request.params.name,
@@ -1844,11 +1859,9 @@ export function createAzureDevOpsServerFromModules(
           }
         } finally {
           taskControllers.delete(taskId);
-          taskWaiters.delete(taskId);
           settleTaskTerminalWaiter(taskId);
         }
       })();
-      taskWaiters.set(taskId, runPromise);
 
       return {
         task: toMcpTaskWire(created.value.record),

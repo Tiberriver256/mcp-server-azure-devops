@@ -42,23 +42,35 @@ export async function getMyCapacity(
   const teamContext: TeamContext = { project: projectId, team: teamId };
 
   try {
-    const me = await resolveCurrentUserId(ctx, organizationId);
-    const connection = await ctx.getWebApi(organizationId);
-    const workApi = await connection.getWorkApi();
+    const [me, { workApi, iterationId, iteration }] = await Promise.all([
+      resolveCurrentUserId(ctx, organizationId),
+      (async () => {
+        const connection = await ctx.getWebApi(organizationId);
+        const api = await connection.getWorkApi();
 
-    let iterationId = requestedIterationId;
-    let iteration: TeamIterationRef | undefined;
-    if (iterationId === undefined) {
-      iteration = resolveCurrentIteration(
-        await workApi.getTeamIterations(teamContext, 'current'),
-      );
-      if (iteration === undefined) {
-        throw new AzureDevOpsResourceNotFoundError(
-          `No current iteration is configured for ${teamId ? `team '${teamId}'` : 'the default team'} in project '${projectId}'. Pass iterationId (see list_team_iterations) or assign one with assign_iteration.`,
+        if (requestedIterationId !== undefined) {
+          return {
+            workApi: api,
+            iterationId: requestedIterationId,
+            iteration: undefined as TeamIterationRef | undefined,
+          };
+        }
+
+        const current = resolveCurrentIteration(
+          await api.getTeamIterations(teamContext, 'current'),
         );
-      }
-      iterationId = iteration.id;
-    }
+        if (current === undefined) {
+          throw new AzureDevOpsResourceNotFoundError(
+            `No current iteration is configured for ${teamId ? `team '${teamId}'` : 'the default team'} in project '${projectId}'. Pass iterationId (see list_team_iterations) or assign one with assign_iteration.`,
+          );
+        }
+        return {
+          workApi: api,
+          iterationId: current.id,
+          iteration: current,
+        };
+      })(),
+    ]);
 
     const capacity = await workApi.getCapacityWithIdentityRef(
       teamContext,

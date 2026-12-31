@@ -119,6 +119,26 @@ void describe('verifyWebhookAuth', () => {
       false,
     );
     assert.equal(
+      verifyWebhookAuth({ Authorization: 'Basic abc' }, body, secret),
+      false,
+    );
+    assert.equal(
+      verifyWebhookAuth({ Authorization: 'Basic a===' }, body, secret),
+      false,
+    );
+    assert.equal(
+      verifyWebhookAuth({ Authorization: 'Basic ====' }, body, secret),
+      false,
+    );
+    assert.equal(
+      verifyWebhookAuth(
+        { Authorization: `Basic ${'A'.repeat(200_000)}` },
+        body,
+        secret,
+      ),
+      false,
+    );
+    assert.equal(
       verifyWebhookAuth({ Authorization: 'Basic' }, body, secret),
       false,
     );

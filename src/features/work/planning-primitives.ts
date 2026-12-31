@@ -1,3 +1,4 @@
+import { isDate } from '../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 
 const ISO_INPUT_PATTERN =
@@ -57,10 +58,6 @@ export function parseIsoDateRange(
     );
   }
   return { start: parsedStart, end: parsedEnd };
-}
-
-function isDate(value: unknown): value is Date {
-  return Object.prototype.toString.call(value) === '[object Date]';
 }
 
 /**

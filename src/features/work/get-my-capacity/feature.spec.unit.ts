@@ -128,4 +128,59 @@ void describe('getMyCapacity', () => {
       getWebApi.mock.calls.every((call) => call.arguments[0] === 'other-org'),
     );
   });
+
+  void it('resolves caller identity and current team iteration concurrently', async () => {
+    let connectStarted = false;
+    let iterationsStarted = false;
+    let releaseConnect!: () => void;
+    let releaseIterations!: () => void;
+    const connectGate = new Promise<void>((resolve) => {
+      releaseConnect = resolve;
+    });
+    const iterationsGate = new Promise<void>((resolve) => {
+      releaseIterations = resolve;
+    });
+
+    const getTeamIterations = mock.fn(async () => {
+      iterationsStarted = true;
+      await iterationsGate;
+      return [
+        { id: ITERATION_ID, name: 'Sprint 2', attributes: { timeFrame: 1 } },
+      ];
+    });
+    const getCapacityWithIdentityRef = mock.fn((..._args: unknown[]) =>
+      Promise.resolve(CAPACITY),
+    );
+    const { ctx, webApi } = makeWorkPlanningCtx({
+      workApi: { getTeamIterations, getCapacityWithIdentityRef },
+    });
+    const originalConnect = webApi.connect;
+    webApi.connect = mock.fn(async () => {
+      connectStarted = true;
+      await connectGate;
+      return await originalConnect();
+    }) as typeof webApi.connect;
+
+    const pending = getMyCapacity(ctx, { projectId: 'Demo' });
+    for (let i = 0; i < 20 && (!connectStarted || !iterationsStarted); i += 1) {
+      await Promise.resolve();
+    }
+
+    assert.strictEqual(
+      connectStarted,
+      true,
+      'expected identity connect() to start concurrently',
+    );
+    assert.strictEqual(
+      iterationsStarted,
+      true,
+      'expected getTeamIterations() to start before connect() finishes',
+    );
+
+    releaseConnect();
+    releaseIterations();
+    const result = await pending;
+    assert.strictEqual(result.iterationSource, 'current');
+    assert.strictEqual(result.userId, CALLER_ID);
+  });
 });

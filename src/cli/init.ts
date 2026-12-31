@@ -265,6 +265,15 @@ function redactEnvPreview(renderedEnv: string, pat?: string): string {
  * Interactive and non-interactive setup wizard (`npx ... init`).
  * Uses pure Node.js 24 built-ins with zero third-party runtime dependencies.
  */
+function isEnoentError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    err.code === 'ENOENT'
+  );
+}
+
 export async function runInitCli(
   argv: string[],
   deps: InitCliDeps = {},
@@ -996,9 +1005,14 @@ export async function runInitCli(
         client === 'cursor' ||
         client === 'vscode')
     ) {
-      const existingRaw = fs.existsSync(clientConfigPath)
-        ? fs.readFileSync(clientConfigPath, 'utf8')
-        : undefined;
+      let existingRaw: string | undefined;
+      try {
+        existingRaw = fs.readFileSync(clientConfigPath, 'utf8');
+      } catch (err) {
+        if (!isEnoentError(err)) {
+          throw err;
+        }
+      }
       try {
         mergedClientJson = mergeClientMcpConfig(existingRaw, client, {
           envFilePath,
@@ -1226,36 +1240,46 @@ export async function runDoctorCli(
 
   const effectiveEnv: Record<string, string | undefined> = {};
   if (candidateEnvFile) {
-    if (!fs.existsSync(candidateEnvFile)) {
-      fail(`Environment file not found: ${candidateEnvFile}`);
-    } else {
-      try {
-        const content = fs.readFileSync(candidateEnvFile, 'utf8');
-        const parsed = parseEnv(content);
-        for (const [k, v] of Object.entries(parsed)) {
-          effectiveEnv[k] = v;
-        }
-        pass(`Loaded environment file: ${candidateEnvFile}`);
+    let fd: number | undefined;
+    try {
+      fd = fs.openSync(candidateEnvFile, 'r');
+      const content = fs.readFileSync(fd, 'utf8');
+      const parsed = parseEnv(content);
+      for (const [k, v] of Object.entries(parsed)) {
+        effectiveEnv[k] = v;
+      }
+      pass(`Loaded environment file: ${candidateEnvFile}`);
 
-        if (pathContext.platform !== 'win32') {
-          const stat = fs.statSync(candidateEnvFile);
-          const groupOrWorld = stat.mode & 0o077;
-          const hasSecret = DOCTOR_SECRET_ENV_KEYS.some((key) =>
-            Boolean(effectiveEnv[key]?.trim()),
+      if (pathContext.platform !== 'win32') {
+        const stat = fs.fstatSync(fd);
+        const groupOrWorld = stat.mode & 0o077;
+        const hasSecret = DOCTOR_SECRET_ENV_KEYS.some((key) =>
+          Boolean(effectiveEnv[key]?.trim()),
+        );
+        if (groupOrWorld !== 0 && hasSecret) {
+          warn(
+            `File ${candidateEnvFile} has broad permissions (${(stat.mode & 0o777).toString(8)}). Run: chmod 600 ${quotePosixShellArg(candidateEnvFile)}`,
           );
-          if (groupOrWorld !== 0 && hasSecret) {
-            warn(
-              `File ${candidateEnvFile} has broad permissions (${(stat.mode & 0o777).toString(8)}). Run: chmod 600 ${quotePosixShellArg(candidateEnvFile)}`,
-            );
-          } else {
-            pass(`Permissions on ${candidateEnvFile} are restricted.`);
-          }
+        } else {
+          pass(`Permissions on ${candidateEnvFile} are restricted.`);
         }
-      } catch (err) {
+      }
+    } catch (err) {
+      if (isEnoentError(err)) {
+        fail(`Environment file not found: ${candidateEnvFile}`);
+      } else {
         const safe = redactSecrets(
           err instanceof Error ? err.message : String(err),
         );
         fail(`Could not read ${candidateEnvFile}: ${safe}`);
+      }
+    } finally {
+      if (fd !== undefined) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // Ignore close error on already-closed descriptor
+        }
       }
     }
   } else {

@@ -550,7 +550,9 @@ export function planStreamReplay(
       truncated = read.truncated;
       firstPage = false;
     }
-    allReplayEntries.push(...read.items);
+    for (const item of read.items) {
+      allReplayEntries.push(item);
+    }
     initialCursor = read.cursor;
     if (!read.hasMore || read.cursor === pageCursor) {
       break;

@@ -63,14 +63,18 @@ export interface WikiPagesPageResult {
   continuationToken?: string;
 }
 
+let wikiPathCollator: Intl.Collator | undefined;
+
 function sortWikiPages(pages: WikiPageSummary[]): WikiPageSummary[] {
+  wikiPathCollator ??= new Intl.Collator();
+  const collator = wikiPathCollator;
   return pages.sort((a, b) => {
     const aOrder = a.order ?? Number.MAX_SAFE_INTEGER;
     const bOrder = b.order ?? Number.MAX_SAFE_INTEGER;
     if (aOrder !== bOrder) {
       return aOrder - bOrder;
     }
-    return a.path.localeCompare(b.path);
+    return collator.compare(a.path, b.path);
   });
 }
 
@@ -572,7 +576,9 @@ export class WikiClient {
         });
 
       if (Array.isArray(response.data?.value)) {
-        allPages.push(...response.data.value);
+        for (const page of response.data.value) {
+          allPages.push(page);
+        }
       }
 
       const nextToken = extractWikiBatchContinuationToken(response);

@@ -60,10 +60,15 @@ export function normalizeUniqueStrings(values?: readonly string[]): string[] {
 }
 
 /**
- * Cross-realm-safe `Date` check using `Object.prototype.toString`.
+ * Cross-realm-safe `Date` check that avoids megamorphic `Object.prototype.toString.call`
+ * on primitive values.
  */
 export function isDate(value: unknown): value is Date {
-  return Object.prototype.toString.call(value) === '[object Date]';
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.prototype.toString.call(value) === '[object Date]'
+  );
 }
 
 /**

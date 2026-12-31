@@ -8,6 +8,7 @@ import type { EventOccurrence } from './catalog.ts';
 import { extractOrganizationFromUrl } from './event-uri.ts';
 
 const ALL_ZERO_UUID = '00000000-0000-0000-0000-000000000000';
+const BASE64_CHARS_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export type NormalizedWebhookResult =
   | { readonly kind: 'event'; readonly occurrence: EventOccurrence }
@@ -94,9 +95,8 @@ export function verifyWebhookAuth(
     if (
       basicToken !== null &&
       basicToken.length > 0 &&
-      /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-        basicToken,
-      )
+      basicToken.length % 4 === 0 &&
+      BASE64_CHARS_RE.test(basicToken)
     ) {
       try {
         const decoded = Buffer.from(basicToken, 'base64').toString('utf8');

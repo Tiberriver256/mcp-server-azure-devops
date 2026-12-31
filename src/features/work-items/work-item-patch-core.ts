@@ -174,11 +174,19 @@ export function mergeTags(
   tagsToRemove: readonly string[] | undefined,
 ): string[] {
   let tagsList = [...currentTags];
+  const seenLower = new Set<string>();
+  for (const existing of tagsList) {
+    seenLower.add(existing.toLowerCase());
+  }
 
   for (const tag of tagsToAdd ?? []) {
     const trimmed = tag.trim();
+    if (!trimmed) {
+      continue;
+    }
     const trimmedLower = trimmed.toLowerCase();
-    if (trimmed && !tagsList.some((t) => t.toLowerCase() === trimmedLower)) {
+    if (!seenLower.has(trimmedLower)) {
+      seenLower.add(trimmedLower);
       tagsList.push(trimmed);
     }
   }

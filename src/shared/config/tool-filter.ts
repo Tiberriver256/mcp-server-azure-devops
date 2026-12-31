@@ -362,7 +362,9 @@ export function resolveEnabledTools<T extends ToolLike>(
   for (const toolset of selectedToolsets) {
     const tools = registry[toolset];
     if (tools) {
-      candidateTools.push(...tools);
+      for (const tool of tools) {
+        candidateTools.push(tool);
+      }
     }
   }
 
