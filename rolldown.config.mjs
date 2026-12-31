@@ -34,7 +34,7 @@ export default defineConfig({
       groups: [
         {
           name: 'core-shared',
-          test: /[\\/]src[\\/]shared[\\/](?:config[\\/]|logging\.ts|azure-devops-url\.ts|lazy-load\.ts|errors[\\/]|auth[\\/]auth-factory\.ts)/,
+          test: /[\\/]src[\\/](?:shared[\\/](?:config[\\/]|logging\.ts|azure-devops-url\.ts|lazy-load\.ts|mcp-metadata\.ts|errors[\\/]azure-devops-errors\.ts|auth[\\/]auth-method\.ts)|transport[\\/](?:stdio-fast-path|http-session-config)\.ts)/,
           priority: 30,
         },
         {

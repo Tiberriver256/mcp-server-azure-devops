@@ -1,4 +1,4 @@
-import { AuthenticationMethod } from '../shared/auth/auth-factory.ts';
+import { AuthenticationMethod } from '../shared/auth/auth-method.ts';
 import type { AzureDevOpsConfig } from '../shared/types/index.ts';
 import type { HttpServerFactoryOverrides } from './http.ts';
 

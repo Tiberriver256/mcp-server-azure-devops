@@ -36,7 +36,7 @@
     ]
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc && rolldown -c rolldown.config.mjs",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc && node scripts/generate-tools-manifest.mjs && rolldown -c rolldown.config.mjs",
     "typecheck": "tsc --noEmit && npm run typecheck:tests",
     "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "prepack": "npm run build && chmod +x dist/index.js dist/bundle/index.cjs",

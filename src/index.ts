@@ -11,7 +11,7 @@ import type { AzureDevOpsConfig } from './shared/types/index.ts';
 import {
   AuthenticationMethod,
   normalizeAuthMethod,
-} from './shared/auth/auth-factory.ts';
+} from './shared/auth/auth-method.ts';
 import { formatOrgUrlForLog } from './shared/azure-devops-url.ts';
 import {
   VERSION,
@@ -37,6 +37,10 @@ import {
   buildStartupProbeConfig,
   shouldRequirePerRequestPat,
 } from './transport/http-session-config.ts';
+import {
+  loadFastManifestSources,
+  startFastStdioServer,
+} from './transport/stdio-fast-path.ts';
 
 export {
   ENTRA_OBO_DISABLED_TOOLS,
@@ -219,6 +223,97 @@ async function main() {
       throw new Error(
         'AZURE_DEVOPS_AUTH_METHOD=entra-obo needs the HTTP transport (--transport http --http-mode stateless)',
       );
+    }
+
+    const loadFullStdioServer = async () => {
+      const {
+        hasEnabledEventTools,
+        loadFeatureModules,
+        resolveNeededToolsets,
+      } = await loadLazy(
+        './features/toolset-loader.js',
+        () => import('./features/toolset-loader.ts'),
+      );
+      const neededToolsets = resolveNeededToolsets({
+        toolsets: config.toolsets,
+        enabledTools: config.enabledTools,
+      });
+      const shouldInitEventEngine =
+        !entraObo &&
+        hasEnabledEventTools({
+          toolsets: config.toolsets,
+          enabledTools: config.enabledTools,
+          disabledTools: config.disabledTools,
+        });
+      const [
+        featureModules,
+        { createAzureDevOpsServerFromModules },
+        eventEngineModule,
+      ] = await Promise.all([
+        loadFeatureModules(neededToolsets),
+        loadLazy('./server-core.js', () => import('./server-core.ts')),
+        shouldInitEventEngine
+          ? loadLazy(
+              './shared/events/event-engine.js',
+              () => import('./shared/events/event-engine.ts'),
+            )
+          : Promise.resolve(null),
+      ]);
+      const eventEngine = eventEngineModule
+        ? new eventEngineModule.EventEngine({
+            bufferSize: runtime.eventBufferSize,
+            pollIntervalMs: runtime.eventPollIntervalMs,
+          })
+        : undefined;
+      const server = createAzureDevOpsServerFromModules(
+        config,
+        featureModules,
+        {
+          eventEngine,
+          sessionId: 'stdio-session',
+        },
+      );
+      return {
+        server,
+        closeExtras: eventEngine ? () => eventEngine.close() : undefined,
+      };
+    };
+
+    if (runtime.transport === 'stdio') {
+      const sources = loadFastManifestSources();
+      if (sources) {
+        if (runtime.webhookSecret) {
+          const eventToolNames =
+            sources.index.toolsets.events?.map((t) => t.name) ?? [];
+          const hasEvents =
+            eventToolNames.length > 0 &&
+            (!config.toolsets ||
+              config.toolsets.includes('events') ||
+              config.toolsets.includes('all'));
+          if (!hasEvents) {
+            logWarn(
+              'AZURE_DEVOPS_WEBHOOK_SECRET is configured, but the events toolset is disabled; webhook ingestion is disabled.',
+            );
+          }
+        }
+        const fastServer = startFastStdioServer({
+          config,
+          sources,
+          createFullServer: loadFullStdioServer,
+        });
+
+        const shutdownFastStdio = async () => {
+          await fastServer.close();
+          process.exit(0);
+        };
+        process.once('SIGTERM', () => {
+          void shutdownFastStdio();
+        });
+        process.once('SIGINT', () => {
+          void shutdownFastStdio();
+        });
+        return;
+      }
     }
 
     const { hasEnabledEventTools, loadFeatureModules, resolveNeededToolsets } =
