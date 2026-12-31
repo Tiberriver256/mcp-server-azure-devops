@@ -565,7 +565,7 @@ function waitForChildClose(closePromise, ms) {
  */
 export async function startHttpMcpServer(options = {}) {
   const command = options.command ?? process.execPath;
-  const serverEntry = options.serverEntry ?? repoPath('dist/index.js');
+  const serverEntry = options.serverEntry ?? repoPath('dist/bundle/index.cjs');
   const extraArgs = [...(options.args ?? [])];
   const envInput = options.env ?? {};
 

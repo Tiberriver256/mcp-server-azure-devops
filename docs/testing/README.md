@@ -69,7 +69,7 @@ npm run test:matrix
 
 ### 7. Offline E2E Suite (`tests/e2e-suite/**/*.test.mjs`)
 
-Drives the compiled `dist/index.js` server over stdio and Streamable HTTP against a local mock Azure DevOps server. It covers four tiers (features, boundaries, feature-pair combinations, and end-to-end scenarios) and always requires `npm run build` first:
+Drives the bundled `dist/bundle/index.cjs` CLI server over stdio and Streamable HTTP against a local mock Azure DevOps server. It covers four tiers (features, boundaries, feature-pair combinations, and end-to-end scenarios) and always requires `npm run build` first:
 
 ```bash
 npm run build

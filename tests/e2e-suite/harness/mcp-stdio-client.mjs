@@ -92,7 +92,7 @@ function waitForClose(closePromise, ms) {
 /**
  * Spawn an MCP server over stdio and return an opaque-box JSON-RPC 2.0 client.
  *
- * Defaults to spawning `node <repoRoot>/dist/index.js` inside a fresh isolated temp `cwd`
+ * Defaults to spawning `node <repoRoot>/dist/bundle/index.cjs` inside a fresh isolated temp `cwd`
  * with a clean minimal `env`. Pass `spawnArgs` (or `command` / `serverEntry`) to run
  * custom scripts (e.g., self-test dummy stdio servers).
  *
@@ -110,7 +110,7 @@ function waitForClose(closePromise, ms) {
  */
 export function createStdioMcpClient(options = {}) {
   const command = options.command ?? process.execPath;
-  const serverEntry = options.serverEntry ?? repoPath('dist/index.js');
+  const serverEntry = options.serverEntry ?? repoPath('dist/bundle/index.cjs');
   const defaultTimeoutMs = options.defaultTimeoutMs ?? 15000;
   const protocolVersion = options.protocolVersion ?? DEFAULT_PROTOCOL_VERSION;
   const maxBufferBytes = options.maxBufferBytes ?? DEFAULT_MAX_BUFFER_BYTES;
@@ -727,7 +727,7 @@ export async function spawnServerExpectExit(
   }
 
   const command = opts.command ?? process.execPath;
-  const serverEntry = opts.serverEntry ?? repoPath('dist/index.js');
+  const serverEntry = opts.serverEntry ?? repoPath('dist/bundle/index.cjs');
   const timeoutMs = opts.timeoutMs ?? 10000;
 
   let spawnArgs;
