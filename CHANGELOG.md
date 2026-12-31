@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.15](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.14...mcp-server-azure-devops-v0.2.15) (2026-12-31)
+
+
+### Performance Improvements
+
+* fix 20 perf-lab 0.69 findings across streams, caches, and loops ([#599](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/599)) ([742f844](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/742f8446f357b87bdde75e3781db7ded39112fbf))
+
 ## [0.2.14](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.13...mcp-server-azure-devops-v0.2.14) (2026-12-31)
 
 
