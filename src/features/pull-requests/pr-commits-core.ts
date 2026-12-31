@@ -208,7 +208,9 @@ export function normalizePullRequestsByCommitsResult(
       const lowerKey = key.trim().toLowerCase();
       const existing = bucketByLowerCommit.get(lowerKey);
       if (existing) {
-        existing.push(...prs);
+        for (const pr of prs) {
+          existing.push(pr);
+        }
       } else {
         bucketByLowerCommit.set(lowerKey, [...prs]);
       }

@@ -500,12 +500,21 @@ function buildDynamicFieldsSchema(
 ): Record<string, unknown> {
   const properties: Record<string, DynamicFieldJsonSchema> = {};
   for (const field of catalog.fields) {
-    const schema: DynamicFieldJsonSchema = {
+    const schema: {
+      title: string;
+      description: string;
+      type?: DynamicJsonSchemaType;
+      examples?: readonly string[];
+    } = {
       title: field.title,
       description: field.description,
-      ...(field.type ? { type: field.type } : {}),
-      ...(field.examples ? { examples: field.examples } : {}),
     };
+    if (field.type) {
+      schema.type = field.type;
+    }
+    if (field.examples) {
+      schema.examples = field.examples;
+    }
     Object.defineProperty(properties, field.referenceName, {
       value: schema,
       enumerable: true,

@@ -347,23 +347,27 @@ export function selectZipEntry<TEntry extends ArtifactZipEntry>(
     }
   }
 
-  const fileEntries = (zip.entries ?? [])
-    .filter((entry) => !entry.isDirectory)
-    .map((entry) => ({
-      entry,
-      normalizedName: normalizeZipPath(entry.name),
-    }));
+  const fileEntries: Array<{ entry: TEntry; normalizedName: string }> = [];
+  const fileEntriesByNormalizedName = new Map<string, TEntry>();
+  for (const entry of zip.entries ?? []) {
+    if (entry.isDirectory) {
+      continue;
+    }
+    const normalizedName = normalizeZipPath(entry.name);
+    fileEntries.push({ entry, normalizedName });
+    if (!fileEntriesByNormalizedName.has(normalizedName)) {
+      fileEntriesByNormalizedName.set(normalizedName, entry);
+    }
+  }
 
   for (const candidate of candidates) {
     const exact = zip.findEntry?.(candidate);
     if (exact && !exact.isDirectory) {
       return exact;
     }
-    const normalizedMatch = fileEntries.find(
-      (item) => item.normalizedName === candidate,
-    );
+    const normalizedMatch = fileEntriesByNormalizedName.get(candidate);
     if (normalizedMatch) {
-      return normalizedMatch.entry;
+      return normalizedMatch;
     }
   }
 

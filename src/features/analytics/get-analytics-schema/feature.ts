@@ -113,11 +113,9 @@ function setBoundedMetadataCacheEntry(
     }
   }
 
-  while (analyticsKeys.length >= maxEntries) {
-    const oldestKey = analyticsKeys.shift();
-    if (oldestKey !== undefined) {
-      sessionCache.delete(oldestKey);
-    }
+  const excessCount = analyticsKeys.length - (maxEntries - 1);
+  for (let i = 0; i < excessCount; i += 1) {
+    sessionCache.delete(analyticsKeys[i]);
   }
 
   sessionCache.set(cacheKey, entry);

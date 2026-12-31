@@ -98,6 +98,8 @@ export function writeErrorLine(io: TerminalIO, line = ''): void {
   (io.error ?? io.output).write(`${line}\n`);
 }
 
+const LINE_BREAK_RE = /\r?\n/;
+
 /**
  * Buffered line reader over a Readable stream so piped multi-line inputs
  * never lose chunks between sequential prompts (a classic Node readline pitfall).
@@ -122,14 +124,14 @@ export class LineStreamReader {
       return;
     }
     this.buffer += text;
-    let idx = this.buffer.search(/\r?\n/);
+    let idx = this.buffer.search(LINE_BREAK_RE);
     while (idx !== -1) {
       const line = this.buffer.slice(0, idx);
       const sepLen =
         this.buffer[idx] === '\r' && this.buffer[idx + 1] === '\n' ? 2 : 1;
       this.buffer = this.buffer.slice(idx + sepLen);
       this.enqueueLine(line);
-      idx = this.buffer.search(/\r?\n/);
+      idx = this.buffer.search(LINE_BREAK_RE);
     }
   };
 
@@ -537,28 +539,31 @@ export function parseSelectRawChunk(
       continue;
     }
     if (ch === '\u001b') {
-      const rest = data.slice(i);
-      if (rest === '\u001b' || rest === '\u001b[' || rest === '\u001bO') {
-        carry.escBuffer = rest;
+      const remaining = data.length - i;
+      if (
+        remaining === 1 ||
+        (remaining === 2 && (data[i + 1] === '[' || data[i + 1] === 'O'))
+      ) {
+        carry.escBuffer = data.slice(i);
         break;
       }
-      if (rest.startsWith('\u001b[A') || rest.startsWith('\u001bOA')) {
+      if (data.startsWith('\u001b[A', i) || data.startsWith('\u001bOA', i)) {
         events.push({ kind: 'up' });
         i += 3;
         continue;
       }
-      if (rest.startsWith('\u001b[B') || rest.startsWith('\u001bOB')) {
+      if (data.startsWith('\u001b[B', i) || data.startsWith('\u001bOB', i)) {
         events.push({ kind: 'down' });
         i += 3;
         continue;
       }
       // Consume unknown CSI sequence cleanly using ECMA-48 byte ranges so
       // control keys (\r, \n, Ctrl+C, Ctrl+D) are never swallowed by malformed escapes.
-      if (rest.startsWith('\u001b[')) {
+      if (data.startsWith('\u001b[', i)) {
         let j = 2;
         let terminated = false;
-        while (j < rest.length) {
-          const code = rest.charCodeAt(j);
+        while (j < remaining) {
+          const code = data.charCodeAt(i + j);
           if (code >= 0x40 && code <= 0x7e) {
             j += 1;
             terminated = true;
@@ -572,8 +577,8 @@ export function parseSelectRawChunk(
           terminated = true;
           break;
         }
-        if (!terminated && rest.length <= 16) {
-          carry.escBuffer = rest;
+        if (!terminated && remaining <= 16) {
+          carry.escBuffer = data.slice(i);
           break;
         }
         i += j;

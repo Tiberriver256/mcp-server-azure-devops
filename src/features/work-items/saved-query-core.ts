@@ -1,3 +1,4 @@
+import { isDate } from '../../shared/domain/ado-normalization.ts';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 
 export const DEFAULT_SAVED_QUERY_EXPAND = 'wiql';
@@ -155,10 +156,6 @@ export interface SavedQueryItem {
   createdDate?: string;
   lastModifiedDate?: string;
   children?: SavedQueryItem[];
-}
-
-function isDate(value: unknown): value is Date {
-  return Object.prototype.toString.call(value) === '[object Date]';
 }
 
 function toIso(value: Date | string | null | undefined): string | undefined {
