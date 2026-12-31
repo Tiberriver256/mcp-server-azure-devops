@@ -18,10 +18,15 @@ import type {
 import {
   createAuthClient,
   createAuthProvider,
+  createScopedAzureIdentityCredential,
   AuthenticationMethod,
   formatOrgUrlForLog,
   isLocationLookupFailure,
   RefreshingBearerCredentialHandler,
+} from './auth-factory.ts';
+import type {
+  AzureIdentityModule,
+  TokenCredentialLike,
 } from './auth-factory.ts';
 import { createAzureDevOpsSession } from '../session/azure-devops-session.ts';
 import {
@@ -101,6 +106,16 @@ function createAuthDepsHarness(): AuthDepsHarness {
     }
   }
 
+  class FakeChainedCredential {
+    readonly sources: TokenCredentialLike[];
+    constructor(...sources: TokenCredentialLike[]) {
+      this.sources = sources;
+    }
+    getToken(scope: string) {
+      return mockGetToken(scope);
+    }
+  }
+
   const deps: AuthFactoryDependencies = {
     loadAzureDevOpsApi: () =>
       Promise.resolve({
@@ -113,8 +128,14 @@ function createAuthDepsHarness(): AuthDepsHarness {
       }),
     loadAzureIdentity: () =>
       Promise.resolve({
-        DefaultAzureCredential: FakeCredential,
+        ChainedTokenCredential: FakeChainedCredential,
+        EnvironmentCredential: FakeCredential,
+        WorkloadIdentityCredential: FakeCredential,
+        ManagedIdentityCredential: FakeCredential,
         AzureCliCredential: FakeCredential,
+        AzureDeveloperCliCredential: FakeCredential,
+        AzurePowerShellCredential: FakeCredential,
+        VisualStudioCodeCredential: FakeCredential,
       }),
   };
 
@@ -433,6 +454,148 @@ void describe('formatOrgUrlForLog / isLocationLookupFailure', () => {
     assert.strictEqual(
       isLocationLookupFailure(new Error('401 Unauthorized')),
       false,
+    );
+  });
+});
+
+void describe('createScopedAzureIdentityCredential', () => {
+  function createRecordingIdentityModule() {
+    const created: Array<{ name: string; options?: unknown }> = [];
+    const makeCred = (name: string) =>
+      class RecordedCredential implements TokenCredentialLike {
+        readonly name = name;
+        constructor(options?: unknown) {
+          created.push({ name, options });
+        }
+        getToken(): Promise<CachedAccessToken | null> {
+          return Promise.resolve(null);
+        }
+      };
+
+    class RecordedChain implements TokenCredentialLike {
+      readonly sources: TokenCredentialLike[];
+      constructor(...sources: TokenCredentialLike[]) {
+        this.sources = sources;
+      }
+      getToken(): Promise<CachedAccessToken | null> {
+        return Promise.resolve(null);
+      }
+    }
+
+    const mod: AzureIdentityModule = {
+      ChainedTokenCredential: RecordedChain,
+      EnvironmentCredential: makeCred('EnvironmentCredential'),
+      WorkloadIdentityCredential: makeCred('WorkloadIdentityCredential'),
+      ManagedIdentityCredential: makeCred('ManagedIdentityCredential'),
+      AzureCliCredential: makeCred('AzureCliCredential'),
+      AzureDeveloperCliCredential: makeCred('AzureDeveloperCliCredential'),
+      AzurePowerShellCredential: makeCred('AzurePowerShellCredential'),
+      VisualStudioCodeCredential: makeCred('VisualStudioCodeCredential'),
+    };
+
+    return { mod, created };
+  }
+
+  void it('orders developer CLI credentials ahead of bounded ManagedIdentity probe when no Azure host env vars are set', () => {
+    const { mod, created } = createRecordingIdentityModule();
+    createScopedAzureIdentityCredential(mod, {});
+
+    assert.deepStrictEqual(
+      created.map((c) => c.name),
+      [
+        'AzureCliCredential',
+        'AzureDeveloperCliCredential',
+        'AzurePowerShellCredential',
+        'ManagedIdentityCredential',
+      ],
+    );
+    assert.deepStrictEqual(created[3]?.options, {
+      sendProbeRequest: true,
+      retryOptions: { maxRetries: 1, retryDelayInMs: 200 },
+    });
+  });
+
+  void it('includes EnvironmentCredential first when Service Principal env vars are set', () => {
+    const { mod, created } = createRecordingIdentityModule();
+    createScopedAzureIdentityCredential(mod, {
+      AZURE_TENANT_ID: 'tenant-1',
+      AZURE_CLIENT_ID: 'client-1',
+      AZURE_CLIENT_SECRET: 'secret-1',
+    });
+
+    assert.strictEqual(created[0]?.name, 'EnvironmentCredential');
+    assert.strictEqual(created[1]?.name, 'AzureCliCredential');
+  });
+
+  void it('includes WorkloadIdentityCredential before dev credentials when federated token env vars are set', () => {
+    const { mod, created } = createRecordingIdentityModule();
+    createScopedAzureIdentityCredential(mod, {
+      AZURE_TENANT_ID: 'tenant-1',
+      AZURE_CLIENT_ID: 'client-1',
+      AZURE_FEDERATED_TOKEN_FILE: '/var/run/secrets/token',
+    });
+
+    assert.strictEqual(created[0]?.name, 'WorkloadIdentityCredential');
+    assert.deepStrictEqual(created[0]?.options, {
+      tenantId: 'tenant-1',
+      clientId: 'client-1',
+      tokenFilePath: '/var/run/secrets/token',
+    });
+  });
+
+  void it('prioritizes ManagedIdentityCredential before dev credentials on Azure-hosted environments', () => {
+    const { mod, created } = createRecordingIdentityModule();
+    createScopedAzureIdentityCredential(mod, {
+      IDENTITY_ENDPOINT: 'http://127.0.0.1:42356/msi/token',
+      AZURE_CLIENT_ID: 'uami-client-id',
+    });
+
+    assert.strictEqual(created[0]?.name, 'ManagedIdentityCredential');
+    assert.deepStrictEqual(created[0]?.options, {
+      sendProbeRequest: true,
+      retryOptions: { maxRetries: 1, retryDelayInMs: 200 },
+      clientId: 'uami-client-id',
+    });
+    assert.strictEqual(
+      created.filter((c) => c.name === 'ManagedIdentityCredential').length,
+      1,
+    );
+  });
+
+  void it('honors explicit AZURE_TOKEN_CREDENTIALS overrides and rejects unsupported values', () => {
+    const devCase = createRecordingIdentityModule();
+    createScopedAzureIdentityCredential(devCase.mod, {
+      AZURE_TOKEN_CREDENTIALS: 'dev',
+    });
+    assert.deepStrictEqual(
+      devCase.created.map((c) => c.name),
+      [
+        'AzureCliCredential',
+        'AzureDeveloperCliCredential',
+        'AzurePowerShellCredential',
+      ],
+    );
+
+    const miCase = createRecordingIdentityModule();
+    createScopedAzureIdentityCredential(miCase.mod, {
+      AZURE_TOKEN_CREDENTIALS: 'ManagedIdentityCredential',
+    });
+    assert.deepStrictEqual(
+      miCase.created.map((c) => c.name),
+      ['ManagedIdentityCredential'],
+    );
+    assert.deepStrictEqual(miCase.created[0]?.options, {
+      sendProbeRequest: false,
+      retryOptions: undefined,
+    });
+
+    const invalidCase = createRecordingIdentityModule();
+    assert.throws(
+      () =>
+        createScopedAzureIdentityCredential(invalidCase.mod, {
+          AZURE_TOKEN_CREDENTIALS: 'unknown-cred',
+        }),
+      AzureDevOpsAuthenticationError,
     );
   });
 });

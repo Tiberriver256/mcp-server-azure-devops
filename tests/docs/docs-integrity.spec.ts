@@ -935,19 +935,24 @@ void describe('Documentation Integrity Suite', () => {
         'docs/authentication.md must quote the exact DefaultAzureCredential runtime error from auth-factory.ts and @azure/identity [USER-24]',
       );
       const chainStart = authDoc.indexOf(
-        '`DefaultAzureCredential` tries credential sources in this order',
+        '`azure-identity` builds a scoped `ChainedTokenCredential` that tries credential sources in this order',
       );
       const chainEnd = authDoc.indexOf('### Option A:', chainStart);
       assert.ok(
         chainStart !== -1 && chainEnd > chainStart,
-        'docs/authentication.md must document the DefaultAzureCredential credential chain order',
+        'docs/authentication.md must document the scoped ChainedTokenCredential order',
       );
       const chainSection = authDoc.slice(chainStart, chainEnd);
-      const vsCodePos = chainSection.indexOf('Visual Studio Code');
+      const envPos = chainSection.indexOf('Environment variables');
       const azCliPos = chainSection.indexOf('Azure CLI');
+      const imdsFallbackPos = chainSection.indexOf('Managed Identity fallback');
       assert.ok(
-        vsCodePos !== -1 && azCliPos !== -1 && vsCodePos < azCliPos,
-        'docs/authentication.md must list Visual Studio Code before Azure CLI to match @azure/identity DefaultAzureCredential order',
+        envPos !== -1 &&
+          azCliPos !== -1 &&
+          imdsFallbackPos !== -1 &&
+          envPos < azCliPos &&
+          azCliPos < imdsFallbackPos,
+        'docs/authentication.md must list Environment variables before Azure CLI and Azure CLI before the IMDS fallback',
       );
     });
 

@@ -9,7 +9,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "mcp-server-azure-devops": "./dist/index.js"
+    "mcp-server-azure-devops": "./dist/bundle/index.cjs"
   },
   "files": [
     "dist/",
@@ -36,10 +36,10 @@
     ]
   },
   "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc && rolldown -c rolldown.config.mjs",
     "typecheck": "tsc --noEmit && npm run typecheck:tests",
     "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
-    "prepack": "npm run build && chmod +x dist/index.js",
+    "prepack": "npm run build && chmod +x dist/index.js dist/bundle/index.cjs",
     "dev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --watch src/index.ts",
     "start": "node dist/index.js",
     "inspector": "npm run build && npx @modelcontextprotocol/inspector@2.16.0 -- node dist/index.js",
@@ -93,6 +93,7 @@
     "oxc-parser": "^0.161.0",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.95.0",
+    "rolldown": "^1.6.0",
     "tsrs": "^7.1.0-beta.tsrs5",
     "typescript": "^7.0.2"
   }

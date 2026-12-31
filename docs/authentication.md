@@ -92,13 +92,15 @@ AZURE_DEVOPS_DEFAULT_PROJECT=<YOUR_PROJECT>
 
 `azure-identity` is the default method when you omit `AZURE_DEVOPS_AUTH_METHOD`. It lazy-loads `@azure/identity`, acquires tokens for the Azure DevOps resource (`499b84ac-1321-427f-aa17-267ca6975798/.default`), caches the token per session, and refreshes it 5 minutes before expiry.
 
-`DefaultAzureCredential` tries credential sources in this order until one succeeds:
+`azure-identity` builds a scoped `ChainedTokenCredential` that tries credential sources in this order until one succeeds:
 
-1. Environment variables (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`).
-2. Workload Identity or Managed Identity in Azure-hosted environments.
-3. Visual Studio Code credentials.
-4. Azure CLI (`az login`).
-5. Azure PowerShell and Azure Developer CLI (`azd`) credentials.
+1. Environment variables (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, or certificate credentials) when set.
+2. Workload Identity (`AZURE_FEDERATED_TOKEN_FILE`) when set.
+3. Managed Identity ahead of developer tools when Azure-hosted environment variables (`IDENTITY_ENDPOINT`, `MSI_ENDPOINT`, or `IMDS_ENDPOINT`) are set.
+4. Azure CLI (`az login`), Azure Developer CLI (`azd`), and Azure PowerShell credentials.
+5. Bounded Instance Metadata Service (IMDS) Managed Identity fallback for Azure Virtual Machines without host environment variables.
+
+Set `AZURE_TOKEN_CREDENTIALS` (`dev`, `prod`, or a specific `@azure/identity` credential name) to restrict the chain explicitly.
 
 ### Option A: Local Development via Azure CLI
 
@@ -282,7 +284,7 @@ env | grep -E '^AZURE_DEVOPS_(ORG_URL|AUTH_METHOD|API_VERSION)='
 
 - **Fix:** Set `AZURE_DEVOPS_AUTH_METHOD=pat` and provide a valid `AZURE_DEVOPS_PAT`.
 
-### `DefaultAzureCredential` Cannot Acquire a Token
+### Azure Identity Cannot Acquire a Token
 
 - **Symptom:** Tool calls fail with `Authentication Failed: Failed to acquire Azure Identity token: ChainedTokenCredential authentication failed.` followed by per-provider `CredentialUnavailableError:` lines.
 - **Cause:** No Azure CLI session, Managed Identity, or service principal credentials are available to `@azure/identity`.
