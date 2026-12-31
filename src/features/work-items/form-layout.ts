@@ -579,7 +579,9 @@ export function projectWorkItemFields(
       keyDecisionCache,
     } = getCompiledLayoutIndex(layout);
 
-    const slotKeys = new Array<string | undefined>(visibleCount);
+    const slotKeys = new Array<string | undefined>(visibleCount).fill(
+      undefined,
+    );
     let extraVisibleEntries: Array<{
       readonly key: string;
       readonly order: number;
@@ -590,7 +592,10 @@ export function projectWorkItemFields(
     for (let i = 0; i < keys.length; i += 1) {
       const key = keys[i];
       let decision = keyDecisionCache.get(key);
-      if (decision === undefined) {
+      if (decision !== undefined) {
+        keyDecisionCache.delete(key);
+        keyDecisionCache.set(key, decision);
+      } else {
         const lower = key.toLowerCase();
         const order = visibleOrderIndex.get(lower);
         if (order !== undefined) {
@@ -603,9 +608,13 @@ export function projectWorkItemFields(
         } else {
           decision = DECISION_HIDDEN;
         }
-        if (keyDecisionCache.size < MAX_KEY_DECISION_CACHE_SIZE) {
-          keyDecisionCache.set(key, decision);
+        if (keyDecisionCache.size >= MAX_KEY_DECISION_CACHE_SIZE) {
+          const oldestKey = keyDecisionCache.keys().next().value;
+          if (oldestKey !== undefined) {
+            keyDecisionCache.delete(oldestKey);
+          }
         }
+        keyDecisionCache.set(key, decision);
       }
 
       if (decision >= 0) {

@@ -52,16 +52,42 @@ function sanitizeSourceFragment(raw: string): string {
   return stripForbiddenSourceChars(raw).replace(/\s+/g, ' ').trim();
 }
 
+function getLruEntry(
+  cache: Map<string, string>,
+  key: string,
+): string | undefined {
+  const cached = cache.get(key);
+  if (cached !== undefined) {
+    cache.delete(key);
+    cache.set(key, cached);
+  }
+  return cached;
+}
+
+function setLruEntry(
+  cache: Map<string, string>,
+  key: string,
+  value: string,
+): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= MAX_SOURCE_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
 function sanitizeSource(source: string): string {
-  const cached = sanitizedSourceCache.get(source);
+  const cached = getLruEntry(sanitizedSourceCache, source);
   if (cached !== undefined) {
     return cached;
   }
   const sanitized = sanitizeSourceFragment(source);
   const resolved = sanitized.length > 0 ? sanitized : DEFAULT_SOURCE;
-  if (sanitizedSourceCache.size < MAX_SOURCE_CACHE_ENTRIES) {
-    sanitizedSourceCache.set(source, resolved);
-  }
+  setLruEntry(sanitizedSourceCache, source, resolved);
   return resolved;
 }
 
@@ -98,7 +124,7 @@ function isAlreadySpotlighted(result: McpCallToolResult): boolean {
  * (e.g. `AZURE DEVOPS TOOL get_work_item`).
  */
 export function formatToolSourceLabel(toolName: string): string {
-  const cached = toolSourceLabelCache.get(toolName);
+  const cached = getLruEntry(toolSourceLabelCache, toolName);
   if (cached !== undefined) {
     return cached;
   }
@@ -107,9 +133,7 @@ export function formatToolSourceLabel(toolName: string): string {
     safeToolName.length > 0
       ? `${TOOL_SOURCE_PREFIX} ${safeToolName}`
       : TOOL_SOURCE_PREFIX;
-  if (toolSourceLabelCache.size < MAX_SOURCE_CACHE_ENTRIES) {
-    toolSourceLabelCache.set(toolName, label);
-  }
+  setLruEntry(toolSourceLabelCache, toolName, label);
   return label;
 }
 

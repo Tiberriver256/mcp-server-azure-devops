@@ -226,6 +226,7 @@ export function collectRepositoryIds(
   gitArtifacts: readonly GitArtifactDescriptor[] | undefined,
 ): string[] {
   const ids: string[] = [];
+  const seen = new Set<string>();
   for (const artifact of gitArtifacts ?? []) {
     const repositoryId = artifact.repositoryId.trim();
     if (!repositoryId) {
@@ -233,7 +234,8 @@ export function collectRepositoryIds(
         'gitArtifacts entries require a non-empty repositoryId',
       );
     }
-    if (!ids.includes(repositoryId)) {
+    if (!seen.has(repositoryId)) {
+      seen.add(repositoryId);
       ids.push(repositoryId);
     }
   }
@@ -284,14 +286,16 @@ export function mapArtifactQueryResult(
   return requestedUris.map((artifactUri) => {
     const refs = byCanonicalKey.get(canonicalizeArtifactUri(artifactUri)) ?? [];
     const workItemIds: number[] = [];
+    const seenIds = new Set<number>();
     for (const ref of refs) {
       const id = ref?.id;
       if (
         typeof id === 'number' &&
         Number.isInteger(id) &&
         id > 0 &&
-        !workItemIds.includes(id)
+        !seenIds.has(id)
       ) {
+        seenIds.add(id);
         workItemIds.push(id);
       }
     }

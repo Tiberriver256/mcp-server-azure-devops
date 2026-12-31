@@ -132,16 +132,19 @@ export async function readBoundedResponseBuffer(
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
+  let finished = false;
 
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) {
+        finished = true;
         break;
       }
       if (value) {
         totalBytes += value.byteLength;
         if (totalBytes > maxBytes) {
+          finished = true;
           await reader.cancel().catch(() => undefined);
           throw new AzureDevOpsError(
             `Response from ${safeUrl} exceeded maximum allowed size of ${maxBytes} bytes`,
@@ -151,6 +154,9 @@ export async function readBoundedResponseBuffer(
       }
     }
   } finally {
+    if (!finished) {
+      void reader.cancel().catch(() => undefined);
+    }
     reader.releaseLock();
   }
 

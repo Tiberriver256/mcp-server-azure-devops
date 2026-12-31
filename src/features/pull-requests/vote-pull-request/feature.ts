@@ -103,19 +103,22 @@ export async function votePullRequest(
     const gitApi = await connection.getGitApi();
     const projectId = ctx.resolveOptionalProjectId(options.projectId);
 
-    const { repositoryId: resolvedRepositoryId, projectId: resolvedProjectId } =
-      await resolvePullRequestRepository(gitApi, {
+    const [
+      { repositoryId: resolvedRepositoryId, projectId: resolvedProjectId },
+      resolvedIdentity,
+    ] = await Promise.all([
+      resolvePullRequestRepository(gitApi, {
         pullRequestId: options.pullRequestId,
         repositoryId: options.repositoryId,
         projectId,
         throwIfNotFound: true,
         validatePullRequest: (pr) =>
           assertPullRequestActive(pr, options.pullRequestId),
-      });
-
-    const resolvedIdentity = options.reviewerId
-      ? await resolveIdentityId(ctx, options.reviewerId, options.organizationId)
-      : await resolveCurrentUserId(ctx, options.organizationId);
+      }),
+      options.reviewerId
+        ? resolveIdentityId(ctx, options.reviewerId, options.organizationId)
+        : resolveCurrentUserId(ctx, options.organizationId),
+    ]);
     const reviewerGuid = resolvedIdentity.id;
 
     // Safeguard: preserve existing isRequired unless the caller explicitly overrides it.

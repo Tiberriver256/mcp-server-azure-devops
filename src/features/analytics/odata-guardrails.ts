@@ -493,6 +493,9 @@ const ALLOWED_NEXT_LINK_QUERY_PARAMS: ReadonlySet<string> = new Set([
   '$skiptoken',
   'skiptoken',
 ]);
+const ALLOWED_NEXT_LINK_QUERY_PARAMS_LABEL = Array.from(
+  ALLOWED_NEXT_LINK_QUERY_PARAMS,
+).join(', ');
 
 function parseStrictODataInteger(raw: string, paramName: string): number {
   const trimmed = raw.trim();
@@ -535,7 +538,7 @@ export function validateNextLinkQueryOptions(
     const key = rawKey.toLowerCase();
     if (!ALLOWED_NEXT_LINK_QUERY_PARAMS.has(key)) {
       throw new AzureDevOpsValidationError(
-        `Rejected nextLink with forbidden or unsupported query option '${rawKey}': allowed nextLink query options are ${Array.from(ALLOWED_NEXT_LINK_QUERY_PARAMS).join(', ')}.`,
+        `Rejected nextLink with forbidden or unsupported query option '${rawKey}': allowed nextLink query options are ${ALLOWED_NEXT_LINK_QUERY_PARAMS_LABEL}.`,
       );
     }
     if (seenParams.has(key)) {
