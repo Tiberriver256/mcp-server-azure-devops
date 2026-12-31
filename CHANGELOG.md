@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.13](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.12...mcp-server-azure-devops-v0.2.13) (2026-12-31)
+
+
+### Performance Improvements
+
+* eliminate three serial I/O waterfalls and wire PR changes abort ([#593](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/593)) ([1096dbe](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/1096dbe8ce0d432ff01102501f869ce5834f75b3))
+* fix 29 findings surfaced by perf-lab dogfooding audit ([#595](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/595)) ([fa4057b](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/fa4057b409f365bfcd587e96e846b778436d6168))
+
 ## [0.2.12](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.11...mcp-server-azure-devops-v0.2.12) (2026-12-27)
 
 
