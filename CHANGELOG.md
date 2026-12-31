@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.14](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.13...mcp-server-azure-devops-v0.2.14) (2026-12-31)
+
+
+### Performance Improvements
+
+* add build-time tool manifest and zero-SDK stdio fast path ([#598](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/598)) ([832aa88](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/832aa882e6306eb4ab362269550cbcd933a1d9f6))
+* scope Azure Identity chain and bundle CLI entrypoint with rolldown ([#596](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/596)) ([0de9c7f](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/0de9c7f2c8189b764680fd9625da44bbc1d8ec2d))
+
 ## [0.2.13](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.12...mcp-server-azure-devops-v0.2.13) (2026-12-31)
 
 
