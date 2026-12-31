@@ -34,7 +34,7 @@ If `AZURE_DEVOPS_DEFAULT_PROJECT` is unset on a `stdio` session and the client a
 
 ### Azure Identity Service Principal Credentials
 
-`@azure/identity`'s `DefaultAzureCredential` reads these variables automatically when `AZURE_DEVOPS_AUTH_METHOD=azure-identity`. See the [Authentication Guide](./authentication.md) for managed identity and Azure CLI alternatives.
+`@azure/identity`'s scoped `ChainedTokenCredential` reads these variables automatically when `AZURE_DEVOPS_AUTH_METHOD=azure-identity`. See the [Authentication Guide](./authentication.md) for managed identity and Azure CLI alternatives.
 
 | Variable | Type | Default | Valid Range or Format | Required Condition |
 | --- | --- | --- | --- | --- |

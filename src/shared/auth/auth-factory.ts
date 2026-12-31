@@ -33,7 +33,7 @@ export const AuthenticationMethod = {
   PersonalAccessToken: 'pat',
 
   /**
-   * Azure Identity authentication (DefaultAzureCredential)
+   * Azure Identity authentication (scoped ChainedTokenCredential)
    */
   AzureIdentity: 'azure-identity',
 
@@ -94,9 +94,37 @@ export interface TokenCredentialLike {
   getToken(scope: string): Promise<CachedAccessToken | null>;
 }
 
+export interface ManagedIdentityCredentialOptionsLike {
+  clientId?: string;
+  resourceId?: string;
+  sendProbeRequest?: boolean;
+  retryOptions?: {
+    maxRetries?: number;
+    retryDelayInMs?: number;
+  };
+}
+
+export interface WorkloadIdentityCredentialOptionsLike {
+  tenantId?: string;
+  clientId?: string;
+  tokenFilePath?: string;
+}
+
 export interface AzureIdentityModule {
-  DefaultAzureCredential: new () => TokenCredentialLike;
+  ChainedTokenCredential: new (
+    ...sources: TokenCredentialLike[]
+  ) => TokenCredentialLike;
+  EnvironmentCredential: new () => TokenCredentialLike;
+  WorkloadIdentityCredential: new (
+    options?: WorkloadIdentityCredentialOptionsLike,
+  ) => TokenCredentialLike;
+  ManagedIdentityCredential: new (
+    options?: ManagedIdentityCredentialOptionsLike,
+  ) => TokenCredentialLike;
   AzureCliCredential: new () => TokenCredentialLike;
+  AzureDeveloperCliCredential: new () => TokenCredentialLike;
+  AzurePowerShellCredential: new () => TokenCredentialLike;
+  VisualStudioCodeCredential?: new () => TokenCredentialLike;
 }
 
 export interface AzureDevOpsApiModule {
@@ -117,6 +145,157 @@ export interface AzureDevOpsApiModule {
 export interface AuthFactoryDependencies {
   loadAzureIdentity?: () => Promise<AzureIdentityModule>;
   loadAzureDevOpsApi?: () => Promise<AzureDevOpsApiModule>;
+  env?: NodeJS.ProcessEnv;
+}
+
+function hasEnvironmentCredentialEnv(env: NodeJS.ProcessEnv): boolean {
+  if (!env.AZURE_TENANT_ID || !env.AZURE_CLIENT_ID) {
+    return false;
+  }
+  return Boolean(
+    env.AZURE_CLIENT_SECRET ||
+    env.AZURE_CLIENT_CERTIFICATE_PATH ||
+    (env.AZURE_USERNAME && env.AZURE_PASSWORD),
+  );
+}
+
+function hasWorkloadIdentityEnv(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(
+    env.AZURE_FEDERATED_TOKEN_FILE &&
+    env.AZURE_CLIENT_ID &&
+    env.AZURE_TENANT_ID,
+  );
+}
+
+function hasManagedIdentityHostEnv(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(
+    env.IDENTITY_ENDPOINT ||
+    env.MSI_ENDPOINT ||
+    env.IMDS_ENDPOINT ||
+    env.AZURE_POD_IDENTITY_AUTHORITY_HOST,
+  );
+}
+
+function createManagedIdentityCredential(
+  identity: AzureIdentityModule,
+  env: NodeJS.ProcessEnv,
+  sendProbeRequest: boolean,
+): TokenCredentialLike {
+  const options: ManagedIdentityCredentialOptionsLike = {
+    sendProbeRequest,
+    retryOptions: sendProbeRequest
+      ? { maxRetries: 1, retryDelayInMs: 200 }
+      : undefined,
+  };
+  if (env.AZURE_CLIENT_ID) {
+    options.clientId = env.AZURE_CLIENT_ID;
+  }
+  return new identity.ManagedIdentityCredential(options);
+}
+
+function createWorkloadIdentityCredential(
+  identity: AzureIdentityModule,
+  env: NodeJS.ProcessEnv,
+): TokenCredentialLike {
+  const options: WorkloadIdentityCredentialOptionsLike = {};
+  if (env.AZURE_TENANT_ID) {
+    options.tenantId = env.AZURE_TENANT_ID;
+  }
+  if (env.AZURE_CLIENT_ID) {
+    options.clientId = env.AZURE_CLIENT_ID;
+  }
+  if (env.AZURE_FEDERATED_TOKEN_FILE) {
+    options.tokenFilePath = env.AZURE_FEDERATED_TOKEN_FILE;
+  }
+  return new identity.WorkloadIdentityCredential(options);
+}
+
+/**
+ * Build an explicit, bounded `ChainedTokenCredential` for `azure-identity` auth.
+ *
+ * Unlike an unbounded `DefaultAzureCredential`, this orders developer CLI
+ * credentials ahead of IMDS Managed Identity probes when no Azure host
+ * environment variables are present, eliminating multi-second IMDS timeouts on
+ * developer machines while preserving full support for Service Principals,
+ * Workload Identity, Azure-hosted Managed Identity, bare Azure VMs, and the
+ * `AZURE_TOKEN_CREDENTIALS` override.
+ */
+export function createScopedAzureIdentityCredential(
+  identity: AzureIdentityModule,
+  env: NodeJS.ProcessEnv = process.env,
+): TokenCredentialLike {
+  const override = env.AZURE_TOKEN_CREDENTIALS?.trim().toLowerCase();
+  if (override) {
+    switch (override) {
+      case 'environmentcredential':
+        return new identity.EnvironmentCredential();
+      case 'workloadidentitycredential':
+        return createWorkloadIdentityCredential(identity, env);
+      case 'managedidentitycredential':
+        return createManagedIdentityCredential(identity, env, false);
+      case 'azureclicredential':
+        return new identity.AzureCliCredential();
+      case 'azuredeveloperclicredential':
+        return new identity.AzureDeveloperCliCredential();
+      case 'azurepowershellcredential':
+        return new identity.AzurePowerShellCredential();
+      case 'visualstudiocodecredential':
+        if (identity.VisualStudioCodeCredential) {
+          return new identity.VisualStudioCodeCredential();
+        }
+        throw new AzureDevOpsAuthenticationError(
+          'VisualStudioCodeCredential is not available in the installed @azure/identity module',
+        );
+      case 'dev':
+        return new identity.ChainedTokenCredential(
+          new identity.AzureCliCredential(),
+          new identity.AzureDeveloperCliCredential(),
+          new identity.AzurePowerShellCredential(),
+        );
+      case 'prod': {
+        const prodChain: TokenCredentialLike[] = [];
+        if (hasEnvironmentCredentialEnv(env)) {
+          prodChain.push(new identity.EnvironmentCredential());
+        }
+        if (hasWorkloadIdentityEnv(env)) {
+          prodChain.push(createWorkloadIdentityCredential(identity, env));
+        }
+        prodChain.push(createManagedIdentityCredential(identity, env, true));
+        return new identity.ChainedTokenCredential(...prodChain);
+      }
+      default:
+        throw new AzureDevOpsAuthenticationError(
+          `Unsupported AZURE_TOKEN_CREDENTIALS value '${env.AZURE_TOKEN_CREDENTIALS}'. Use dev, prod, EnvironmentCredential, WorkloadIdentityCredential, ManagedIdentityCredential, AzureCliCredential, AzureDeveloperCliCredential, AzurePowerShellCredential, or VisualStudioCodeCredential.`,
+        );
+    }
+  }
+
+  const chain: TokenCredentialLike[] = [];
+
+  if (hasEnvironmentCredentialEnv(env)) {
+    chain.push(new identity.EnvironmentCredential());
+  }
+
+  if (hasWorkloadIdentityEnv(env)) {
+    chain.push(createWorkloadIdentityCredential(identity, env));
+  }
+
+  const hostedManagedIdentity = hasManagedIdentityHostEnv(env);
+  if (hostedManagedIdentity) {
+    chain.push(createManagedIdentityCredential(identity, env, true));
+  }
+
+  chain.push(
+    new identity.AzureCliCredential(),
+    new identity.AzureDeveloperCliCredential(),
+    new identity.AzurePowerShellCredential(),
+  );
+
+  if (!hostedManagedIdentity) {
+    chain.push(createManagedIdentityCredential(identity, env, true));
+  }
+
+  return new identity.ChainedTokenCredential(...chain);
 }
 
 /**
@@ -327,7 +506,10 @@ export function createAuthProvider(
     credentialInstance =
       config.method === AuthenticationMethod.AzureCli
         ? new identity.AzureCliCredential()
-        : new identity.DefaultAzureCredential();
+        : createScopedAzureIdentityCredential(
+            identity,
+            deps.env ?? process.env,
+          );
     return credentialInstance;
   };
 
