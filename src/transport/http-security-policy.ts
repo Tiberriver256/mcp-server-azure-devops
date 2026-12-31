@@ -418,6 +418,8 @@ function parseIpv4(input: string): bigint | undefined {
   return u32 === undefined ? undefined : BigInt(u32);
 }
 
+const IPV6_HEXTET_RE = /^[0-9a-fA-F]{1,4}$/;
+
 function parseHextetSequence(
   part: string,
   allowTrailingIpv4: boolean,
@@ -443,7 +445,7 @@ function parseHextetSequence(
       groups.push(Number((ipv4 >> 16n) & 0xffffn), Number(ipv4 & 0xffffn));
       continue;
     }
-    if (!/^[0-9a-fA-F]{1,4}$/.test(token)) {
+    if (!IPV6_HEXTET_RE.test(token)) {
       return undefined;
     }
     groups.push(Number.parseInt(token, 16));

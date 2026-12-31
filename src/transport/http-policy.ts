@@ -366,7 +366,7 @@ function hasControlCharsOrWhitespace(value: string): boolean {
 function validateOAuthProtectedResourceConfig(
   input: OAuthProtectedResourceConfig,
 ): OAuthProtectedResourceConfig {
-  const authorizationServers: string[] = [];
+  const authorizationServerSet = new Set<string>();
   for (const rawServer of input.authorizationServers) {
     const trimmed = rawServer.trim();
     if (!trimmed || hasControlCharsOrWhitespace(trimmed)) {
@@ -387,17 +387,16 @@ function validateOAuthProtectedResourceConfig(
         `Invalid OAuth authorization server URL "${rawServer}". Must use https or http.`,
       );
     }
-    if (!authorizationServers.includes(trimmed)) {
-      authorizationServers.push(trimmed);
-    }
+    authorizationServerSet.add(trimmed);
   }
+  const authorizationServers = [...authorizationServerSet];
   if (authorizationServers.length === 0) {
     throw new AzureDevOpsValidationError(
       'OAuth protected resource metadata requires at least one authorization server URL.',
     );
   }
 
-  const scopesSupported: string[] = [];
+  const scopesSupportedSet = new Set<string>();
   for (const rawScope of input.scopesSupported) {
     const trimmed = rawScope.trim();
     if (!trimmed || hasControlCharsOrWhitespace(trimmed)) {
@@ -405,10 +404,9 @@ function validateOAuthProtectedResourceConfig(
         `Invalid OAuth scope "${rawScope}".`,
       );
     }
-    if (!scopesSupported.includes(trimmed)) {
-      scopesSupported.push(trimmed);
-    }
+    scopesSupportedSet.add(trimmed);
   }
+  const scopesSupported = [...scopesSupportedSet];
   if (scopesSupported.length === 0) {
     throw new AzureDevOpsValidationError(
       'OAuth protected resource metadata requires at least one supported scope.',

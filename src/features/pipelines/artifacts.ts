@@ -66,17 +66,14 @@ async function listContainerItems(
     (scope, index, array) => array.indexOf(scope) === index,
   );
 
-  const itemPathCandidates: Array<string | undefined> = [];
+  const itemPathCandidateSet = new Set<string | undefined>();
   for (const candidate of [artifact.rootPath, artifact.name]) {
-    if (
-      typeof candidate === 'string' &&
-      candidate.length > 0 &&
-      !itemPathCandidates.includes(candidate)
-    ) {
-      itemPathCandidates.push(candidate);
+    if (typeof candidate === 'string' && candidate.length > 0) {
+      itemPathCandidateSet.add(candidate);
     }
   }
-  itemPathCandidates.push(undefined);
+  itemPathCandidateSet.add(undefined);
+  const itemPathCandidates = [...itemPathCandidateSet];
 
   const probeTargets: Array<{
     scope: string | undefined;

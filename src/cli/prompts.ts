@@ -327,11 +327,12 @@ export async function passwordPrompt(
   reader: LineStreamReader,
   options: PasswordPromptOptions,
 ): Promise<string> {
+  const useRawTty = supportsRawTtyInput(io);
   while (true) {
     io.output.write(
       `${paint(io, 'cyan', '?')} ${options.message} ${paint(io, 'dim', '(hidden)')}: `,
     );
-    const value = supportsRawTtyInput(io)
+    const value = useRawTty
       ? await readMaskedRawLine(io, reader)
       : await readPlainLineSilently(io, reader);
 

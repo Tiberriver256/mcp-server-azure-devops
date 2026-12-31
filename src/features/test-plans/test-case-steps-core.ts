@@ -46,29 +46,40 @@ const STEPS_OPEN_TAG_RE = /<steps\b([^>]*)>/i;
 const LAST_ATTR_RE = /\blast\s*=\s*["'](\d+)["']/i;
 const NODE_ID_RE = /<(?:step|compref)\b[^>]*\bid\s*=\s*["'](\d+)["']/gi;
 
+const XML_ESCAPE_RE = /[&<>"']/g;
+const XML_ESCAPE_MAP: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+
+const XML_UNESCAPE_RE = /&(?:apos|#39|quot|gt|lt|amp);/g;
+const XML_UNESCAPE_MAP: Readonly<Record<string, string>> = {
+  '&apos;': "'",
+  '&#39;': "'",
+  '&quot;': '"',
+  '&gt;': '>',
+  '&lt;': '<',
+  '&amp;': '&',
+};
+
 /**
- * Escape XML special characters using `replaceAll` (CodeQL-safe).
+ * Escape XML special characters in a single pass.
  */
 export function escapeXml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;');
+  return value.replace(XML_ESCAPE_RE, (ch) => XML_ESCAPE_MAP[ch] ?? ch);
 }
 
 /**
- * Unescape XML character entities using `replaceAll` (`&amp;` last).
+ * Unescape XML character entities in a single pass without double-unescaping.
  */
 export function unescapeXml(value: string): string {
-  return value
-    .replaceAll('&apos;', "'")
-    .replaceAll('&#39;', "'")
-    .replaceAll('&quot;', '"')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&amp;', '&');
+  return value.replace(
+    XML_UNESCAPE_RE,
+    (entity) => XML_UNESCAPE_MAP[entity] ?? entity,
+  );
 }
 
 function formatStepElement(step: TestCaseStepData, stepId: number): string {

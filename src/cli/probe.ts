@@ -274,15 +274,18 @@ async function readBoundedProbeText(res: Response): Promise<string> {
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let finished = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) {
+        finished = true;
         break;
       }
       if (value) {
         total += value.byteLength;
         if (total > MAX_PROBE_RESPONSE_BYTES) {
+          finished = true;
           await reader.cancel().catch(() => undefined);
           throw new Error(
             `Response exceeded maximum probe size of ${MAX_PROBE_RESPONSE_BYTES} bytes`,
@@ -292,6 +295,9 @@ async function readBoundedProbeText(res: Response): Promise<string> {
       }
     }
   } finally {
+    if (!finished) {
+      void reader.cancel().catch(() => undefined);
+    }
     reader.releaseLock();
   }
   return Buffer.concat(chunks, total).toString('utf8');

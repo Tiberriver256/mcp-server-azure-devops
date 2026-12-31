@@ -184,7 +184,7 @@ export function resolveRequiredPatScopes(
 ): readonly ResolvedPatScope[] {
   const byArea = new Map<
     PatScopeAreaId,
-    { requiresWrite: boolean; toolsets: ToolsetName[] }
+    { requiresWrite: boolean; toolsets: Set<ToolsetName> }
   >();
 
   for (const toolset of toolsets) {
@@ -197,13 +197,11 @@ export function resolveRequiredPatScopes(
       const wantsWrite = !readOnly && need.needsWrite;
       if (existing) {
         existing.requiresWrite = existing.requiresWrite || wantsWrite;
-        if (!existing.toolsets.includes(toolset)) {
-          existing.toolsets.push(toolset);
-        }
+        existing.toolsets.add(toolset);
       } else {
         byArea.set(need.area, {
           requiresWrite: wantsWrite,
-          toolsets: [toolset],
+          toolsets: new Set([toolset]),
         });
       }
     }
@@ -222,7 +220,7 @@ export function resolveRequiredPatScopes(
       scope: useWrite ? areaDef.writeScope : areaDef.readScope,
       access: useWrite ? 'write' : 'read',
       hiddenUnderShowAll: areaDef.hiddenUnderShowAll,
-      toolsets: entry.toolsets,
+      toolsets: [...entry.toolsets],
     });
   }
 

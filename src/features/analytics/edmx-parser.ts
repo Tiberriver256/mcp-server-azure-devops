@@ -137,6 +137,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
   const seenSets = new Set<string>();
 
   let currentEntityType: MutableEntityType | null = null;
+  let currentEntityKeySet: Set<string> | null = null;
   let inKey = false;
 
   const len = cleaned.length;
@@ -190,6 +191,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
       }
       if (localTag === 'EntityType') {
         currentEntityType = null;
+        currentEntityKeySet = null;
         inKey = false;
       } else if (localTag === 'Key') {
         inKey = false;
@@ -253,9 +255,11 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
           };
           rawEntityTypes.set(name, entity);
           currentEntityType = isSelfClosing ? null : entity;
+          currentEntityKeySet = isSelfClosing ? null : new Set<string>();
           inKey = false;
         } else {
           currentEntityType = null;
+          currentEntityKeySet = null;
           inKey = false;
         }
         break;
@@ -267,14 +271,15 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
         break;
       }
       case 'PropertyRef': {
-        if (currentEntityType && inKey) {
+        if (currentEntityType && currentEntityKeySet && inKey) {
           let refName = '';
           scanXmlAttributes(cleaned, nameEnd, attrEnd, (attrName, attrVal) => {
             if (attrName === 'Name') {
               refName = attrVal.trim();
             }
           });
-          if (refName && !currentEntityType.keys.includes(refName)) {
+          if (refName && !currentEntityKeySet.has(refName)) {
+            currentEntityKeySet.add(refName);
             currentEntityType.keys.push(refName);
           }
         }

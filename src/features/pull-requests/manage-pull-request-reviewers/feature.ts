@@ -359,10 +359,12 @@ export async function managePullRequestReviewers(
     ]);
     throwIfAborted(ctx.signal);
 
-    const orderedResults = new Array<ReviewerMutationResult>(entries.length);
+    const orderedResults = new Array<ReviewerMutationResult | undefined>(
+      entries.length,
+    ).fill(undefined);
     const orderedErrors = new Array<AzureDevOpsError | undefined>(
       entries.length,
-    );
+    ).fill(undefined);
     const groupsByGuid = new Map<string, ResolvedReviewerSlot[]>();
 
     for (const slot of phase1Slots) {
@@ -495,11 +497,18 @@ export async function managePullRequestReviewers(
       }
     }
 
+    const results: ReviewerMutationResult[] = [];
+    for (const result of orderedResults) {
+      if (result) {
+        results.push(result);
+      }
+    }
+
     return finalizeReviewerMutationResults({
       action: options.action,
       pullRequestId: options.pullRequestId,
       repositoryId: resolvedRepositoryId,
-      results: orderedResults,
+      results,
       rawErrors,
     });
   } catch (error) {
