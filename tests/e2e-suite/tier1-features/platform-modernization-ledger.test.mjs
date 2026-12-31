@@ -490,6 +490,7 @@ describe('Tier 1 — Area 1: Platform Modernization & Shared Ledger (F1, F2, F3,
     addCleanup(() => mockAdo.close());
 
     const client = createStdioMcpClient({
+      serverEntry: repoPath('dist/index.js'),
       env: {
         AZURE_DEVOPS_ORG_URL: mockAdo.url,
         AZURE_DEVOPS_AUTH_METHOD: 'pat',

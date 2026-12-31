@@ -59,7 +59,7 @@ void describe('Azure DevOps MCP Server E2E Tests', { skip: skipReason }, () => {
   let expectSpotlighting = true;
 
   before(async () => {
-    const serverPath = join(process.cwd(), 'dist', 'index.js');
+    const serverPath = join(process.cwd(), 'dist', 'bundle', 'index.cjs');
 
     const orgUrl = process.env.AZURE_DEVOPS_ORG_URL || '';
     const pat = process.env.AZURE_DEVOPS_PAT || '';
