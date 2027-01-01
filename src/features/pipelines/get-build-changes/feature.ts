@@ -1,5 +1,8 @@
 import type { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import {
   normalizeBuildChanges,
   validateBuildChangesInput,
@@ -38,6 +41,11 @@ export async function getBuildChanges(
       validated.top,
       validated.includeSourceChange,
     );
+    if (!rawChanges) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Build ${validated.buildId} not found in project '${options.projectId}'`,
+      );
+    }
 
     const continuationToken =
       rawChanges && 'continuationToken' in rawChanges

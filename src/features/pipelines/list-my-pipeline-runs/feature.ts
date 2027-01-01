@@ -1,5 +1,6 @@
 import type { Build } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import type { PagedList } from 'azure-devops-node-api/interfaces/common/VSSInterfaces.js';
+import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveCurrentUserId } from '../../../shared/session/identity-resolver.ts';
 import { mapPipelineError } from '../errors.ts';
@@ -76,11 +77,17 @@ export async function listMyPipelineRuns(
       branchName,
     )) as PagedList<Build> | undefined;
 
-    return normalizeMyPipelineRuns(builds ?? [], {
+    if (!builds) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Project '${projectId}' not found`,
+      );
+    }
+
+    return normalizeMyPipelineRuns(builds, {
       userId: currentUser.id,
       userDisplayName: currentUser.displayName,
       projectId,
-      continuationToken: builds?.continuationToken,
+      continuationToken: builds.continuationToken,
       top,
     });
   } catch (error) {

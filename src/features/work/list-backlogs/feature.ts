@@ -1,5 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { TeamContext } from 'azure-devops-node-api/interfaces/CoreInterfaces.js';
+import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
 import { normalizeBacklogLevels } from '../backlog-core.ts';
 import type { BacklogLevel } from '../backlog-core.ts';
 import { mapWorkApiError } from '../errors.ts';
@@ -29,9 +30,15 @@ export async function listBacklogs(
 
   try {
     const workApi = await connection.getWorkApi();
-    const backlogs = normalizeBacklogLevels(
-      await workApi.getBacklogs(teamContext),
-    );
+    const rawBacklogs = await workApi.getBacklogs(teamContext);
+    if (!rawBacklogs) {
+      throw new AzureDevOpsResourceNotFoundError(
+        teamId
+          ? `Team '${teamId}' or project '${projectId}' not found`
+          : `Project '${projectId}' not found`,
+      );
+    }
+    const backlogs = normalizeBacklogLevels(rawBacklogs);
     return { projectId, teamId, count: backlogs.length, backlogs };
   } catch (error) {
     mapWorkApiError(error, `listing backlogs in project '${projectId}'`);

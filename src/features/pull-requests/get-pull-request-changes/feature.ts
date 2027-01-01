@@ -1,7 +1,10 @@
 import type { WebApi } from 'azure-devops-node-api';
 import type { GitPullRequestIterationChanges } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import type { PolicyEvaluationRecord } from 'azure-devops-node-api/interfaces/PolicyInterfaces.js';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { buildGitChangesDiffs } from '../../../shared/utils/git-diff.ts';
@@ -46,7 +49,12 @@ export async function getPullRequestChanges(
       ),
     ]);
     throwIfAborted(execution?.signal);
-    if (!iterations || iterations.length === 0) {
+    if (!pullRequest || !iterations) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Pull request ${options.pullRequestId} or repository '${options.repositoryId}' not found in project '${options.projectId}'`,
+      );
+    }
+    if (iterations.length === 0) {
       throw new AzureDevOpsError('No iterations found for pull request');
     }
     const latest = iterations[iterations.length - 1];

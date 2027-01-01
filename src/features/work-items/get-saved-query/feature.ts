@@ -52,7 +52,12 @@ export async function getSavedQuery(
         plan.expandValue,
         plan.depth,
       );
-      const queries = (roots ?? []).map(normalizeQueryItem);
+      if (!roots) {
+        throw new AzureDevOpsResourceNotFoundError(
+          `Project '${projectId}' not found`,
+        );
+      }
+      const queries = roots.map(normalizeQueryItem);
       return { mode: 'root-folders', count: queries.length, queries };
     }
 

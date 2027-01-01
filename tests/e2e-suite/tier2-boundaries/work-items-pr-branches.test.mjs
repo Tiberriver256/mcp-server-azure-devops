@@ -1075,4 +1075,93 @@ describe('Tier 2 Boundaries — Work Items, Comments, Revisions, Teams & PR Revi
     }
     client2019.assertCleanStdout();
   });
+
+  test('Area 5: list_commits handles folder tree entries and list_commits/list_pull_requests reject nonexistent repositories and branches with Not Found', async (t) => {
+    const mockAdo = await createMockAdoServer({
+      profile: 'services',
+      expectedPat: TEST_PAT,
+    });
+    t.after(async () => {
+      await mockAdo.close();
+    });
+
+    const client = createStdioMcpClient({
+      env: makePatEnv(mockAdo.collectionUrl),
+    });
+    t.after(async () => {
+      await client.close();
+    });
+
+    await client.initialize();
+
+    // 1. list_commits on nested-file commit (mock returns ancestor folder tree + /src/app.ts blob)
+    const okRes = await client.callTool('list_commits', {
+      projectId: 'DemoProject',
+      repositoryId: 'DemoRepo',
+      branchName: 'main',
+      top: 1,
+    });
+    assert.notEqual(
+      okRes.isError,
+      true,
+      `Expected list_commits to ignore tree folder entries and succeed, got: ${JSON.stringify(okRes)}`,
+    );
+    const { text: okText } = unwrapToolResultText(okRes);
+    const okPayload = JSON.parse(okText);
+    assert.ok(Array.isArray(okPayload.commits) && okPayload.commits.length >= 1);
+    assert.deepEqual(
+      okPayload.commits[0].files.map((f) => f.path),
+      ['/src/app.ts'],
+    );
+
+    // 2. list_commits on nonexistent repository -> isError: true (NOT empty success)
+    const missingRepoCommits = await client.callTool('list_commits', {
+      projectId: 'DemoProject',
+      repositoryId: 'no-such-repo',
+      branchName: 'main',
+    });
+    assert.equal(
+      missingRepoCommits.isError,
+      true,
+      `Expected list_commits on nonexistent repo to return isError: true, got: ${JSON.stringify(missingRepoCommits)}`,
+    );
+    const { text: missingRepoText } = unwrapToolResultText(missingRepoCommits, {
+      allowError: true,
+    });
+    assert.match(missingRepoText, /not found|no-such-repo/i);
+
+    // 3. list_commits on nonexistent branch -> isError: true (NOT empty success)
+    const missingBranchCommits = await client.callTool('list_commits', {
+      projectId: 'DemoProject',
+      repositoryId: 'DemoRepo',
+      branchName: 'no-such-branch',
+    });
+    assert.equal(
+      missingBranchCommits.isError,
+      true,
+      `Expected list_commits on nonexistent branch to return isError: true, got: ${JSON.stringify(missingBranchCommits)}`,
+    );
+    const { text: missingBranchText } = unwrapToolResultText(
+      missingBranchCommits,
+      { allowError: true },
+    );
+    assert.match(missingBranchText, /not found|no-such-branch/i);
+
+    // 4. list_pull_requests on nonexistent repository -> isError: true (NOT empty list)
+    const missingRepoPrs = await client.callTool('list_pull_requests', {
+      projectId: 'DemoProject',
+      repositoryId: 'no-such-repo',
+    });
+    assert.equal(
+      missingRepoPrs.isError,
+      true,
+      `Expected list_pull_requests on nonexistent repo to return isError: true, got: ${JSON.stringify(missingRepoPrs)}`,
+    );
+    const { text: missingPrText } = unwrapToolResultText(missingRepoPrs, {
+      allowError: true,
+    });
+    assert.match(missingPrText, /not found|no-such-repo/i);
+
+    client.assertCleanStdout();
+  });
 });

@@ -194,8 +194,13 @@ export async function resolvePipelineIdByName(
   const { name, folder } = parsePipelineName(pipelineName);
   const buildApi = await connection.getBuildApi();
 
-  const definitions = ((await buildApi.getDefinitions(projectId, name)) ??
-    []) as BuildDefinitionReference[];
+  const rawDefinitions = await buildApi.getDefinitions(projectId, name);
+  if (!rawDefinitions) {
+    throw new AzureDevOpsResourceNotFoundError(
+      `Pipeline "${pipelineName}" not found in project ${projectId}.`,
+    );
+  }
+  const definitions = rawDefinitions as BuildDefinitionReference[];
 
   const matches = definitions.filter(
     (definition): definition is BuildDefinitionReference & { id: number } =>
@@ -260,7 +265,7 @@ export async function resolveRunIdByBuildNumber(
 ): Promise<{ runId: number; pipelineId?: number }> {
   const buildApi = await connection.getBuildApi();
 
-  const builds = ((await buildApi.getBuilds(
+  const rawBuilds = await buildApi.getBuilds(
     projectId,
     typeof pipelineId === 'number' ? [pipelineId] : undefined,
     undefined,
@@ -278,7 +283,17 @@ export async function resolveRunIdByBuildNumber(
     undefined,
     undefined,
     BUILD_QUERY_ORDER_QUEUE_TIME_DESCENDING,
-  )) ?? []) as Build[];
+  );
+  const scope =
+    typeof pipelineId === 'number'
+      ? `pipeline ${pipelineId} in project ${projectId}`
+      : `project ${projectId}`;
+  if (!rawBuilds) {
+    throw new AzureDevOpsResourceNotFoundError(
+      `No run with build number "${buildNumber}" found for ${scope}.`,
+    );
+  }
+  const builds = rawBuilds as Build[];
 
   // The API treats "*" in buildNumber as a wildcard, so verify exact matches.
   const matches = builds.filter(
@@ -287,10 +302,6 @@ export async function resolveRunIdByBuildNumber(
       (build.buildNumber === undefined ||
         build.buildNumber.toLowerCase() === buildNumber.toLowerCase()),
   );
-  const scope =
-    typeof pipelineId === 'number'
-      ? `pipeline ${pipelineId} in project ${projectId}`
-      : `project ${projectId}`;
 
   if (matches.length === 0) {
     throw new AzureDevOpsResourceNotFoundError(

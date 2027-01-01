@@ -77,6 +77,35 @@ async function readDiffBlob(
   }
 }
 
+const GIT_OBJECT_TYPE_BLOB = 3;
+
+/**
+ * Return true only for Git change entries that represent a file blob.
+ * Azure DevOps REST `getChanges` and `getPullRequestIterationChanges` include
+ * ancestor folder entries (`gitObjectType: "tree"`, `isFolder: true`) and can
+ * include submodule (`"commit"`) or tag (`"tag"`) entries. `azure-devops-node-api`
+ * omits `item` from `TypeInfo.GitChange`, so `gitObjectType` arrives as a raw
+ * wire string at runtime despite the TypeScript numeric enum type.
+ */
+export function isDiffableGitBlobChange(entry: GitChange): boolean {
+  const item = entry.item;
+  if (!item) {
+    return true;
+  }
+  if (item.isFolder === true) {
+    return false;
+  }
+  const rawType: unknown = item.gitObjectType;
+  if (typeof rawType === 'number') {
+    return rawType === GIT_OBJECT_TYPE_BLOB;
+  }
+  if (typeof rawType === 'string') {
+    const normalized = rawType.trim().toLowerCase();
+    return normalized === '' || normalized === 'blob';
+  }
+  return true;
+}
+
 async function computeEntryDiff(
   entry: GitChange,
   readBlob: (objectId?: string) => Promise<DiffBlobResult>,
@@ -122,8 +151,10 @@ export async function buildGitChangesDiffs(
   const signal = options?.signal;
   throwIfAborted(signal);
 
+  const blobEntries = changeEntries.filter(isDiffableGitBlobChange);
+
   const diffs = await mapWithConcurrency(
-    changeEntries,
+    blobEntries,
     concurrency,
     async (entry: GitChange): Promise<GitFileDiff> => {
       throwIfAborted(signal);
@@ -165,7 +196,10 @@ export async function buildBatchGitChangesDiffs(
   const signal = options?.signal;
   throwIfAborted(signal);
 
-  const groupedResults: GitFileDiff[][] = changeGroups.map(
+  const filteredGroups = changeGroups.map((group) =>
+    group.filter(isDiffableGitBlobChange),
+  );
+  const groupedResults: GitFileDiff[][] = filteredGroups.map(
     (group) => new Array<GitFileDiff>(group.length),
   );
   const flattened: Array<{
@@ -174,8 +208,12 @@ export async function buildBatchGitChangesDiffs(
     entry: GitChange;
   }> = [];
 
-  for (let groupIndex = 0; groupIndex < changeGroups.length; groupIndex += 1) {
-    const group = changeGroups[groupIndex];
+  for (
+    let groupIndex = 0;
+    groupIndex < filteredGroups.length;
+    groupIndex += 1
+  ) {
+    const group = filteredGroups[groupIndex];
     for (let entryIndex = 0; entryIndex < group.length; entryIndex += 1) {
       flattened.push({
         groupIndex,

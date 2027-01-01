@@ -911,6 +911,10 @@ function createDefaultSeedState(collectionUrl) {
       c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3:
         '{"name":"demo-repo","version":"1.0.0"}\n',
     },
+    nonBlobObjects: {
+      d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4: 'Tree',
+      e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5: 'Commit',
+    },
     commits: [
       {
         commitId: '3333333333333333333333333333333333333333',
@@ -1076,9 +1080,20 @@ function createDefaultSeedState(collectionUrl) {
                 changeTrackingId: 1,
                 changeType: 'edit',
                 item: {
+                  path: '/src',
+                  objectId: 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4',
+                  gitObjectType: 'tree',
+                  isFolder: true,
+                },
+              },
+              {
+                changeTrackingId: 2,
+                changeType: 'edit',
+                item: {
                   path: '/src/app.ts',
                   objectId: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2',
                   originalObjectId: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b1',
+                  gitObjectType: 'blob',
                 },
               },
             ],
@@ -4715,6 +4730,13 @@ export async function createMockAdoServer(options = {}) {
           restLower[3] === 'blobs' &&
           restSegments.length === 5
         ) {
+          const nonBlobKind = getOwn(state.nonBlobObjects, restSegments[4]);
+          if (nonBlobKind !== undefined) {
+            return sendJson(res, 400, {
+              message: `Expected a Blob, but objectId ${restSegments[4]} resolved to a ${nonBlobKind}`,
+              typeKey: 'GitUnexpectedObjectTypeException',
+            });
+          }
           const content = getOwn(state.blobs, restSegments[4]);
           if (content === undefined) {
             return sendJson(res, 404, {
@@ -4727,6 +4749,34 @@ export async function createMockAdoServer(options = {}) {
         // Commits & commit changes
         if (method === 'GET' && restLower[3] === 'commits') {
           if (restSegments.length === 4) {
+            const branchVersion = getQueryParam(
+              sp,
+              'searchCriteria.itemVersion.version',
+            );
+            const versionType = (
+              getQueryParam(sp, 'searchCriteria.itemVersion.versionType') || ''
+            )
+              .trim()
+              .toLowerCase();
+            if (
+              branchVersion &&
+              (versionType === '' ||
+                versionType === 'branch' ||
+                versionType === '0')
+            ) {
+              const targetRef = branchVersion.startsWith('refs/heads/')
+                ? branchVersion.toLowerCase()
+                : `refs/heads/${branchVersion}`.toLowerCase();
+              const branchExists = state.refs.some(
+                (r) => String(r.name || '').toLowerCase() === targetRef,
+              );
+              if (!branchExists) {
+                return sendJson(res, 404, {
+                  message: `Branch '${branchVersion}' not found in repository '${repo.name}'.`,
+                  typeKey: 'GitUnresolvableToCommitException',
+                });
+              }
+            }
             return sendJson(res, 200, {
               count: state.commits.length,
               value: state.commits,
@@ -4738,8 +4788,20 @@ export async function createMockAdoServer(options = {}) {
                 {
                   changeType: 'edit',
                   item: {
+                    path: '/src',
+                    objectId: 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4',
+                    gitObjectType: 'tree',
+                    isFolder: true,
+                  },
+                },
+                {
+                  changeType: 'edit',
+                  item: {
                     path: '/src/app.ts',
                     objectId: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2',
+                    originalObjectId:
+                      'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b1',
+                    gitObjectType: 'blob',
                   },
                 },
               ],

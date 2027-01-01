@@ -1,5 +1,8 @@
 import type { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import type { ListRepositoriesOptions, GitRepository } from '../types.ts';
 
 /**
@@ -19,6 +22,11 @@ export async function listRepositories(
       options.projectId,
       options.includeLinks,
     );
+    if (!repositories) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Project '${options.projectId}' not found`,
+      );
+    }
 
     return repositories;
   } catch (error) {

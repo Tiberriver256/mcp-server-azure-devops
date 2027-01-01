@@ -42,8 +42,13 @@ export async function getWikis(
     const { projectId } = options;
 
     const wikis = await wikiApi.getAllWikis(projectId);
+    if (!wikis) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Resource not found: ${projectId ? `Project '${projectId}'` : 'Organization'}`,
+      );
+    }
 
-    return wikis || [];
+    return wikis;
   } catch (error) {
     // Handle resource not found errors specifically
     if (

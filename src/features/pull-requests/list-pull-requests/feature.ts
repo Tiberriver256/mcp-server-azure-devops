@@ -1,6 +1,9 @@
 import type { WebApi } from 'azure-devops-node-api';
 import { normalizeOptionalGitFullRef } from '../../../shared/domain/ado-identifiers.ts';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import type { ListPullRequestsOptions, PullRequest } from '../types.ts';
 import type { GitPullRequestSearchCriteria } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
@@ -83,7 +86,13 @@ export async function listPullRequests(
       top,
     );
 
-    const results = pullRequests || [];
+    if (!pullRequests) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Repository '${repositoryId}' not found in project '${projectId}'`,
+      );
+    }
+
+    const results = pullRequests;
     const count = results.length;
 
     // Determine if there are likely more results

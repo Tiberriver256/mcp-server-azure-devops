@@ -3,7 +3,10 @@ import {
   GitVersionType,
   VersionControlRecursionType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import type {
   GetRepositoryTreeOptions,
   RepositoryTreeResponse,
@@ -29,7 +32,7 @@ export async function getRepositoryTree(
       options.projectId,
     );
     if (!repository || !repository.id) {
-      throw new AzureDevOpsError(
+      throw new AzureDevOpsResourceNotFoundError(
         `Repository '${options.repositoryId}' not found in project '${options.projectId}'`,
       );
     }
@@ -59,6 +62,11 @@ export async function getRepositoryTree(
         versionType: GitVersionType.Branch,
       },
     );
+    if (!items) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Path '${rootPath}' or branch '${branchRef}' not found in repository '${options.repositoryId}'`,
+      );
+    }
 
     return buildRepositoryTree({
       repositoryName: repository.name || options.repositoryId,
