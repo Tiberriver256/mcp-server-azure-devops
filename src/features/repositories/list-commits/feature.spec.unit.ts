@@ -63,6 +63,7 @@ void describe('listCommits', () => {
     });
 
     assert.strictEqual(result.commits.length, 1);
+    assert.ok(result.commits[0].files);
     assert.strictEqual(result.commits[0].files.length, 1);
     assert.ok(
       result.commits[0].files[0].patch.includes('-console.log("old");'),
@@ -77,6 +78,63 @@ void describe('listCommits', () => {
       'r',
       'p',
     ]);
+  });
+
+  void it('skips getChanges and getBlobContent when includeDiffs is false', async () => {
+    const mockCommits = [
+      {
+        commitId: 'abc123',
+        comment: 'Metadata only commit',
+        author: { name: 'Author', date: new Date('2026-01-15T10:00:00Z') },
+        committer: { name: 'Committer' },
+        url: 'https://example.com/commit/abc123',
+        parents: ['000000'],
+      },
+      { commitId: undefined, comment: 'Skipped commit without id' },
+      {
+        commitId: 'def456',
+        comment: 'Second commit',
+      },
+    ];
+
+    const getCommits = mock.fn((..._args: unknown[]) =>
+      Promise.resolve(mockCommits),
+    );
+    const getChanges = mock.fn((..._args: unknown[]) => {
+      throw new Error('getChanges must not be called when includeDiffs=false');
+    });
+    const getBlobContent = mock.fn((..._args: unknown[]) => {
+      throw new Error(
+        'getBlobContent must not be called when includeDiffs=false',
+      );
+    });
+
+    const mockConnection: any = {
+      getGitApi: mock.fn(() =>
+        Promise.resolve({
+          getCommits,
+          getChanges,
+          getBlobContent,
+        }),
+      ),
+    };
+
+    const result = await listCommits(mockConnection, {
+      projectId: 'p',
+      repositoryId: 'r',
+      branchName: 'main',
+      includeDiffs: false,
+    });
+
+    assert.strictEqual(result.commits.length, 2);
+    assert.strictEqual(result.commits[0].commitId, 'abc123');
+    assert.strictEqual(result.commits[0].comment, 'Metadata only commit');
+    assert.strictEqual('files' in result.commits[0], false);
+    assert.strictEqual(result.commits[1].commitId, 'def456');
+    assert.strictEqual('files' in result.commits[1], false);
+    assert.strictEqual(getCommits.mock.callCount(), 1);
+    assert.strictEqual(getChanges.mock.callCount(), 0);
+    assert.strictEqual(getBlobContent.mock.callCount(), 0);
   });
 
   void it('preserves commit and per-commit file ordering even when async calls resolve out of order', async () => {
@@ -143,17 +201,17 @@ void describe('listCommits', () => {
       ['c1', 'c2', 'c3'],
     );
     assert.deepStrictEqual(
-      result.commits.map((c) => c.files.map((f) => f.path)),
+      result.commits.map((c) => (c.files ?? []).map((f) => f.path)),
       [
         ['/c1-a.ts', '/c1-b.ts'],
         ['/c2-a.ts', '/c2-b.ts'],
         ['/c3-a.ts', '/c3-b.ts'],
       ],
     );
-    assert.ok(result.commits[0].files[0].patch.includes('-c1-a-old'));
-    assert.ok(result.commits[0].files[0].patch.includes('+c1-a-new'));
-    assert.ok(result.commits[2].files[1].patch.includes('-c3-b-old'));
-    assert.ok(result.commits[2].files[1].patch.includes('+c3-b-new'));
+    assert.ok(result.commits[0].files?.[0].patch.includes('-c1-a-old'));
+    assert.ok(result.commits[0].files?.[0].patch.includes('+c1-a-new'));
+    assert.ok(result.commits[2].files?.[1].patch.includes('-c3-b-old'));
+    assert.ok(result.commits[2].files?.[1].patch.includes('+c3-b-new'));
   });
 
   void it('skips commits without commitId while preserving order of valid commits', async () => {
@@ -307,12 +365,12 @@ void describe('listCommits', () => {
     });
 
     assert.strictEqual(result.commits.length, 3);
-    assert.ok(result.commits[0].files[0].patch.includes('-content-blob-v1'));
-    assert.ok(result.commits[0].files[0].patch.includes('+content-blob-v2'));
-    assert.ok(result.commits[1].files[0].patch.includes('-content-blob-v2'));
-    assert.ok(result.commits[1].files[0].patch.includes('+content-blob-v3'));
-    assert.ok(result.commits[2].files[0].patch.includes('-content-blob-v3'));
-    assert.ok(result.commits[2].files[0].patch.includes('+content-blob-v4'));
+    assert.ok(result.commits[0].files?.[0].patch.includes('-content-blob-v1'));
+    assert.ok(result.commits[0].files?.[0].patch.includes('+content-blob-v2'));
+    assert.ok(result.commits[1].files?.[0].patch.includes('-content-blob-v2'));
+    assert.ok(result.commits[1].files?.[0].patch.includes('+content-blob-v3'));
+    assert.ok(result.commits[2].files?.[0].patch.includes('-content-blob-v3'));
+    assert.ok(result.commits[2].files?.[0].patch.includes('+content-blob-v4'));
 
     // 4 unique blobs instead of 6 total references
     assert.strictEqual(getBlobContent.mock.callCount(), 4);
@@ -364,11 +422,11 @@ void describe('listCommits', () => {
     });
 
     assert.strictEqual(
-      result.commits[0].files[0].patch,
+      result.commits[0].files?.[0].patch,
       '[Diff omitted: binary file]',
     );
     assert.strictEqual(
-      result.commits[0].files[1].patch,
+      result.commits[0].files?.[1].patch,
       `[Diff omitted: file exceeds ${MAX_DIFF_BLOB_BYTES} byte diff limit]`,
     );
   });
@@ -553,7 +611,7 @@ void describe('listCommits', () => {
     assert.strictEqual(result.commits.length, commitCount);
     for (let i = 0; i < commitCount; i += 1) {
       assert.strictEqual(result.commits[i].commitId, `c${i}`);
-      assert.strictEqual(result.commits[i].files.length, filesPerCommit);
+      assert.strictEqual(result.commits[i].files?.length, filesPerCommit);
     }
 
     assert.ok(
@@ -695,7 +753,10 @@ void describe('listCommits', () => {
     assert.strictEqual(result.commits.length, commitCount);
     for (let i = 0; i < commitCount; i += 1) {
       assert.strictEqual(result.commits[i].commitId, `c${i}`);
-      assert.strictEqual(result.commits[i].files.length, fileCountForCommit(i));
+      assert.strictEqual(
+        result.commits[i].files?.length,
+        fileCountForCommit(i),
+      );
     }
 
     assert.ok(

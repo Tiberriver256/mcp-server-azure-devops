@@ -2,9 +2,9 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **105 tools** across **13 toolsets** (**68 read-only** and **37 write**), plus `ado://` resources and events.
+The Model Context Protocol (MCP) server `mcp-server-azure-devops` registers **106 tools** across **13 toolsets** (**69 read-only** and **37 write**), plus `ado://` resources and events.
 
-Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 68 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
+Enable `--read-only` or `AZURE_DEVOPS_READ_ONLY=true` to expose only the 69 read-only tools. Read-only mode blocks `get_work_item_attachment` because that tool writes downloaded files to the local filesystem.
 
 Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTING=true`) and wraps every `tools/call` text response in per-call 128-bit hexadecimal nonce delimiters. Tools that declare an MCP 2025-06-18 `outputSchema` also return a raw JSON object in `structuredContent` alongside the spotlighted text block. See [Prompt-Injection Spotlighting Format](../configuration.md#prompt-injection-spotlighting-format) for the exact wrapper format, `structuredContent` boundary, and opt-out flag.
 
@@ -17,7 +17,7 @@ Prompt-injection Spotlighting stays enabled by default (`AZURE_DEVOPS_SPOTLIGHTI
 | `projects` | [Projects](./projects.md) | 4 | 4 read-only | Projects, process metadata, and teams |
 | `repositories` | [Repositories](./repositories.md) | 11 | 9 read-only, 2 write | Git repositories, files, trees, branches, and commits |
 | `work-items` | [Work Items](./work-items.md) | 19 | 9 read-only, 10 write | Work items, types, form layouts, saved queries, links, pull request links, comments, revisions, batches, and attachments |
-| `search` | [Search](./search.md) | 3 | 3 read-only | Code, wiki, and work item search |
+| `search` | [Search](./search.md) | 4 | 4 read-only | Code, commit, wiki, and work item search |
 | `pull-requests` | [Pull Requests](./pull-requests.md) | 15 | 7 read-only, 8 write | Pull requests, commit lookups, comments, reviews, votes, checks, and merges |
 | `pipelines` | [Pipelines](./pipelines.md) | 16 | 12 read-only, 4 write | Pipelines, creation, renaming, revisions, runs, build changes, approvals, artifacts, timelines, logs, tests, and retries |
 | `wikis` | [Wikis](./wiki.md) | 6 | 3 read-only, 3 write | Project wikis, code wikis, and wiki pages |
@@ -58,7 +58,7 @@ Additional reference guides in this directory:
 - [`get_repository_tree`](./repositories.md#get_repository_tree) (`read-only`): Display a hierarchical file tree for one repository from an optional starting path.
 - [`create_branch`](./repositories.md#create_branch) (`write`): Create a new branch from an existing branch.
 - [`create_commit`](./repositories.md#create_commit) (`write`): Commit file additions, edits, or deletions using search/replace entries or unified diffs.
-- [`list_commits`](./repositories.md#list_commits) (`read-only`): List recent commits on a branch with file-level diff content.
+- [`list_commits`](./repositories.md#list_commits) (`read-only`): List recent commits on a branch with optional file-level diff content (`includeDiffs`).
 - [`list_branches`](./repositories.md#list_branches) (`read-only`): List branches in a Git repository with optional filters, statuses, pagination, and ahead/behind statistics.
 - [`list_my_branches`](./repositories.md#list_my_branches) (`read-only`): List branches created by the authenticated caller in one repository or across bounded project repositories.
 
@@ -87,6 +87,7 @@ Additional reference guides in this directory:
 ### Search Tools (`search`)
 
 - [`search_code`](./search.md#search_code) (`read-only`): Search for code across repositories in a project.
+- [`search_commits`](./search.md#search_commits) (`read-only`): Search Git commit messages across projects and repositories with optional branch, author, and date filters.
 - [`search_wiki`](./search.md#search_wiki) (`read-only`): Search for content across wiki pages in a project.
 - [`search_work_items`](./search.md#search_work_items) (`read-only`): Search for work items across projects.
 

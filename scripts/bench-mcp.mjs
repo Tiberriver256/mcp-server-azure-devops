@@ -241,7 +241,7 @@ async function runColdChild(mode) {
   const elapsedMs = performance.now() - t0;
   const mem = process.memoryUsage();
 
-  const expectedCount = mode === 'pr-review' ? 31 : 105;
+  const expectedCount = mode === 'pr-review' ? 31 : 106;
   assert.equal(
     listResult.tools.length,
     expectedCount,
@@ -348,7 +348,7 @@ async function benchHotToolsList(runs, callsPerRun = 500) {
   // Warmup
   for (let i = 0; i < 20; i += 1) {
     const res = await rpc.request('tools/list', {});
-    assert.equal(res.tools.length, 105);
+    assert.equal(res.tools.length, 106);
   }
 
   const msPerCallSamples = [];
@@ -360,7 +360,7 @@ async function benchHotToolsList(runs, callsPerRun = 500) {
     const t0 = performance.now();
     for (let i = 0; i < callsPerRun; i += 1) {
       const res = await rpc.request('tools/list', {});
-      assert.equal(res.tools.length, 105);
+      assert.equal(res.tools.length, 106);
       if (i === 0) {
         const gwi = res.tools.find((t) => t.name === 'get_work_item');
         assert.ok(gwi && gwi.outputSchema, 'get_work_item outputSchema missing');

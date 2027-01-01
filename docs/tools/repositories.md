@@ -373,7 +373,7 @@ Returns confirmation text (`Commit created successfully`).
 
 ### `list_commits`
 
-List recent commits on a branch along with changed file paths and unified diffs.
+List recent commits on a branch with optional changed file paths and unified diffs.
 
 - **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
 - **Compatibility**: Azure DevOps Services and Azure DevOps Server
@@ -388,10 +388,11 @@ List recent commits on a branch along with changed file paths and unified diffs.
 | `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
 | `top` | integer | No | Maximum number of commits to return (`1` to `100`, default `10`). |
 | `skip` | integer | No | Number of commits to skip from the newest commit (`>= 0`). |
+| `includeDiffs` | boolean | No | Fetch per-file unified diffs for each commit (default `true`). Set to `false` to return commit metadata only without downloading file changes or blobs. |
 
 **Response**
 
-Returns `{ commits }`, where `commits` is an array of commit objects containing `commitId`, `comment`, `author`, `committer`, `url`, `parents`, and a `files` array of `{ path, patch }` entries. Binary files and blobs larger than 2 MiB skip patch text generation.
+Returns `{ commits }`, where `commits` is an array of commit objects containing `commitId`, `comment`, `author`, `committer`, `url`, and `parents`. When `includeDiffs` is `true` (default), each commit also includes a `files` array of `{ path, patch }` entries. Binary files and blobs larger than 2 MiB skip patch text generation. When `includeDiffs` is `false`, `files` is omitted and no per-commit change or blob requests are sent.
 
 **Error Cases**
 
@@ -407,7 +408,8 @@ Returns `{ commits }`, where `commits` is an array of commit objects containing 
   "repositoryId": "MyRepo",
   "branchName": "main",
   "top": 5,
-  "skip": 0
+  "skip": 0,
+  "includeDiffs": false
 }
 ```
 

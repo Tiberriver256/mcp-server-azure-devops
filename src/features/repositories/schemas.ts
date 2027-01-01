@@ -233,6 +233,12 @@ export const ListCommitsSchema = z.object({
     .min(0)
     .optional()
     .describe('Number of commits to skip from the newest (>= 0)'),
+  includeDiffs: z
+    .boolean()
+    .default(true)
+    .describe(
+      'Whether to fetch per-file unified diffs for each commit (default: true). Set to false to return commit metadata only without downloading changes or blobs.',
+    ),
 });
 
 /**

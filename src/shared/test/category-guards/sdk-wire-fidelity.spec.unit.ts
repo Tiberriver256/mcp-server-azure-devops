@@ -700,6 +700,7 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
         branchName: 'main',
       });
       assert.equal(commitsRes.commits.length, 1);
+      assert.ok(commitsRes.commits[0].files);
       assert.equal(commitsRes.commits[0].files.length, 1);
       assert.equal(commitsRes.commits[0].files[0].path, '/src/nested/app.ts');
 

@@ -1108,7 +1108,9 @@ describe('Tier 2 Boundaries — Work Items, Comments, Revisions, Teams & PR Revi
     );
     const { text: okText } = unwrapToolResultText(okRes);
     const okPayload = JSON.parse(okText);
-    assert.ok(Array.isArray(okPayload.commits) && okPayload.commits.length >= 1);
+    assert.ok(
+      Array.isArray(okPayload.commits) && okPayload.commits.length >= 1,
+    );
     assert.deepEqual(
       okPayload.commits[0].files.map((f) => f.path),
       ['/src/app.ts'],
@@ -1161,6 +1163,76 @@ describe('Tier 2 Boundaries — Work Items, Comments, Revisions, Teams & PR Revi
       allowError: true,
     });
     assert.match(missingPrText, /not found|no-such-repo/i);
+
+    // 5. list_commits with includeDiffs: false skips /changes and /blobs requests
+    mockAdo.clearRequests();
+    const metaOnlyRes = await client.callTool('list_commits', {
+      projectId: 'DemoProject',
+      repositoryId: 'DemoRepo',
+      branchName: 'main',
+      includeDiffs: false,
+      top: 5,
+    });
+    assert.notEqual(
+      metaOnlyRes.isError,
+      true,
+      `Expected list_commits(includeDiffs=false) to succeed, got: ${JSON.stringify(metaOnlyRes)}`,
+    );
+    const { text: metaOnlyText } = unwrapToolResultText(metaOnlyRes);
+    const metaOnlyPayload = JSON.parse(metaOnlyText);
+    assert.ok(
+      Array.isArray(metaOnlyPayload.commits) &&
+        metaOnlyPayload.commits.length >= 1,
+    );
+    assert.equal(Object.hasOwn(metaOnlyPayload.commits[0], 'files'), false);
+    const diffSubRequests = mockAdo.requests.filter(
+      (r) => /\/changes$/i.test(r.relPath) || /\/blobs\//i.test(r.relPath),
+    );
+    assert.equal(
+      diffSubRequests.length,
+      0,
+      `Expected zero /changes or /blobs requests when includeDiffs=false, got ${diffSubRequests.length}`,
+    );
+
+    // 6. search_commits queries POST /_apis/search/commitSearchResults with normalized filters
+    mockAdo.clearRequests();
+    const commitSearchRes = await client.callTool('search_commits', {
+      projectId: 'DemoProject',
+      searchText: 'PR review',
+      filters: {
+        repositoryName: ['DemoRepo'],
+        branchName: ['refs/heads/main'],
+      },
+      orderBy: 'DESC',
+      top: 10,
+    });
+    assert.notEqual(
+      commitSearchRes.isError,
+      true,
+      `Expected search_commits to succeed, got: ${JSON.stringify(commitSearchRes)}`,
+    );
+    const { text: commitSearchText } = unwrapToolResultText(commitSearchRes);
+    const commitSearchPayload = JSON.parse(commitSearchText);
+    assert.equal(commitSearchPayload.count, 1);
+    assert.equal(
+      commitSearchPayload.results[0].commitId,
+      '3333333333333333333333333333333333333333',
+    );
+    const commitSearchPost = mockAdo.requests.find(
+      (r) =>
+        r.method === 'POST' &&
+        /\/_apis\/search\/commitsearchresults$/i.test(r.relPath),
+    );
+    assert.ok(
+      commitSearchPost,
+      'Expected POST /_apis/search/commitSearchResults request',
+    );
+    assert.deepEqual(commitSearchPost.parsedBody?.filters?.branchName, [
+      'main',
+    ]);
+    assert.deepEqual(commitSearchPost.parsedBody?.$orderBy, [
+      { field: 'commitDate', sortOrder: 'DESC' },
+    ]);
 
     client.assertCleanStdout();
   });

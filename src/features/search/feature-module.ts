@@ -3,11 +3,13 @@ import { defineTool } from '../../shared/registry/tool-registry.ts';
 import type { FeatureModule } from '../../shared/registry/tool-registry.ts';
 import {
   SearchCodeSchema,
+  SearchCommitsSchema,
   SearchWikiSchema,
   SearchWorkItemsSchema,
 } from './schemas.ts';
 import {
   SearchCodeOutputSchema,
+  SearchCommitsOutputSchema,
   SearchWikiOutputSchema,
   SearchWorkItemsOutputSchema,
 } from './output-schemas.ts';
@@ -15,6 +17,10 @@ import {
 const loadSearchCode = createLazyLoader(
   './features/search/search-code/feature.js',
   () => import('./search-code/feature.ts'),
+);
+const loadSearchCommits = createLazyLoader(
+  './features/search/search-commits/feature.js',
+  () => import('./search-commits/feature.ts'),
 );
 const loadSearchWiki = createLazyLoader(
   './features/search/search-wiki/feature.js',
@@ -37,6 +43,18 @@ export const searchFeature: FeatureModule = {
       handler: async (ctx, args) => {
         const { searchCode } = await loadSearchCode();
         return await searchCode(ctx, args);
+      },
+    }),
+    defineTool({
+      name: 'search_commits',
+      description:
+        'Search Git commit messages across projects and repositories with optional branch, author, and date filters',
+      schema: SearchCommitsSchema,
+      outputSchema: SearchCommitsOutputSchema,
+      readOnly: true,
+      handler: async (ctx, args) => {
+        const { searchCommits } = await loadSearchCommits();
+        return await searchCommits(ctx, args);
       },
     }),
     defineTool({

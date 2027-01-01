@@ -2,16 +2,17 @@
 
 <!-- doc-meta: mode=reference, audience=USER, AGENT-MCP -->
 
-The `search` Model Context Protocol (MCP) toolset exposes 3 read-only tools for searching code, wiki pages, and work items. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
+The `search` Model Context Protocol (MCP) toolset exposes 4 read-only tools for searching code, commits, wiki pages, and work items. Each tool section lists annotations, compatibility, parameters, responses, error cases, and JSON examples.
 
 ## Overview
 
-The `search` toolset queries the Azure DevOps Search REST API for source code, wiki pages, and work items. All 3 tools are read-only and negotiate the supported Search API version automatically.
+The `search` toolset queries the Azure DevOps Search REST API for source code, Git commits, wiki pages, and work items. All 4 tools are read-only and negotiate the supported Search API version automatically.
 
 - **Azure DevOps Services**: Sends Search requests to `https://almsearch.dev.azure.com/{organization}`.
 - **Azure DevOps Server**: Sends Search requests to the same collection URL configured in `AZURE_DEVOPS_ORG_URL`, such as `https://server:8080/tfs/DefaultCollection`. Set `AZURE_DEVOPS_ORG_URL` to the collection URL rather than a project URL because project URLs are ambiguous when custom virtual directories exist.
 
 - [`search_code`](#search_code)
+- [`search_commits`](#search_commits)
 - [`search_wiki`](#search_wiki)
 - [`search_work_items`](#search_work_items)
 
@@ -70,6 +71,63 @@ Returns a `CodeSearchResponse` object containing:
   },
   "top": 10,
   "includeContent": false
+}
+```
+
+### `search_commits`
+
+Search Git commit messages across projects and repositories with optional project, repository, branch, author, and date filters.
+
+- **Access**: Read-only (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`)
+- **Compatibility**: Azure DevOps Services (organization-wide or project-scoped via `7.2-preview.1`) and Azure DevOps Server (project-scoped only when the Search extension is installed)
+
+**Parameters**
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `searchText` | string | Yes | Text to search for in commit messages. Must not be empty. |
+| `organizationId` | string | No | Organization (Azure DevOps Services) or collection (Azure DevOps Server) override. Defaults to the configured organization or collection. |
+| `projectId` | string | Conditional | Project ID or name to scope the search. Optional on Azure DevOps Services (omitting searches across the organization). Required on Azure DevOps Server unless `AZURE_DEVOPS_DEFAULT_PROJECT` is configured. |
+| `filters` | object | No | Optional filter object to narrow commit search results. |
+| `filters.projectName` | string[] | No | Filter results by project names. |
+| `filters.repositoryName` | string[] | No | Filter results by repository names. |
+| `filters.branchName` | string[] | No | Filter results by branch names without the `refs/heads/` prefix (for example, `main`). Leading `refs/heads/` prefixes are normalized automatically. |
+| `filters.authorName` | string[] | No | Filter results by commit author display names. |
+| `filters.commitStartDate` | string | No | Filter commits on or after this date (`YYYY-MM-DD` or ISO-8601 timestamp). |
+| `filters.commitEndDate` | string | No | Filter commits on or before this date (`YYYY-MM-DD` or ISO-8601 timestamp). |
+| `orderBy` | string | No | Sort commits by commit date: `ASC` (oldest first) or `DESC` (newest first). |
+| `top` | integer | No | Maximum number of results to return (`1` to `1000`, default `25`). |
+| `skip` | integer | No | Number of results to skip for pagination (`>= 0`, default `0`). |
+| `includeFacets` | boolean | No | Include facet aggregations in the response. Defaults to `false`. |
+
+**Response**
+
+Returns a `CommitSearchResponse` object containing:
+
+- `count`: Total matching commit count.
+- `results`: Array of commit matches with `commitId`, `comment`, `author`, `committer`, `repository`, `project`, `push`, and `links`.
+- `facets`: Optional aggregated facet counts when `includeFacets` is `true`.
+
+**Error Cases**
+
+- Validation error when `searchText` is blank, `commitStartDate` or `commitEndDate` is not a valid ISO-8601 date, or `commitStartDate` is later than `commitEndDate`.
+- Validation error on Azure DevOps Server when `projectId` is omitted and `AZURE_DEVOPS_DEFAULT_PROJECT` is unset.
+- Validation error when `top` is outside `1` to `1000`, `skip` is negative, or `orderBy` is not `ASC` or `DESC`.
+- Authentication or permission error when credentials lack code read access (`vso.code`).
+
+**Example**
+
+```json
+{
+  "searchText": "token refresh",
+  "projectId": "MyProject",
+  "filters": {
+    "repositoryName": ["MyRepo"],
+    "branchName": ["main"],
+    "commitStartDate": "2026-01-01"
+  },
+  "orderBy": "DESC",
+  "top": 25
 }
 ```
 

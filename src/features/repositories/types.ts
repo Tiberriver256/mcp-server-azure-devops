@@ -124,6 +124,7 @@ export interface ListCommitsOptions {
   branchName: string;
   top?: number;
   skip?: number;
+  includeDiffs?: boolean;
 }
 
 /**
@@ -144,7 +145,7 @@ export interface CommitWithContent {
   };
   url?: string;
   parents?: string[];
-  files: Array<{ path: string; patch: string }>;
+  files?: Array<{ path: string; patch: string }>;
 }
 
 /**

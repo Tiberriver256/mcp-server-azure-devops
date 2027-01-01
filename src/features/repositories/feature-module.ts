@@ -291,7 +291,7 @@ export const repositoriesFeature: FeatureModule = {
     defineTool({
       name: 'list_commits',
       description:
-        'List recent commits on a branch including file-level diff content for each commit',
+        'List recent commits on a branch with optional file-level unified diffs (set includeDiffs to false for fast commit metadata without downloading file patches)',
       schema: ListCommitsSchema,
       outputSchema: ListCommitsOutputSchema,
       readOnly: true,

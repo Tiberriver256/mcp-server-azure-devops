@@ -69,6 +69,10 @@ export async function executeSearch<
   readonly locationId: string;
   readonly resourceName: string;
   readonly context: string;
+  readonly resolveFallbackApiVersion?: (
+    baseUrls: AzureDevOpsBaseUrls,
+    configuredApiVersion: string,
+  ) => string;
 }): Promise<TResponse> {
   const {
     connectionOrContext,
@@ -77,6 +81,7 @@ export async function executeSearch<
     locationId,
     resourceName,
     context,
+    resolveFallbackApiVersion,
   } = params;
 
   const isContext = 'requestAzureDevOps' in connectionOrContext;
@@ -93,10 +98,14 @@ export async function executeSearch<
     projectId: explicitProjectId ?? session.config.defaultProject,
   });
 
+  const fallbackApiVersion = resolveFallbackApiVersion
+    ? resolveFallbackApiVersion(baseUrls, session.config.apiVersion)
+    : session.config.apiVersion;
+
   // Validate server projectId requirement before issuing an OPTIONS negotiation call.
   buildRequest({
     baseUrls,
-    apiVersion: session.config.apiVersion,
+    apiVersion: fallbackApiVersion,
     options,
     defaultProject: session.config.defaultProject,
   });
@@ -106,6 +115,7 @@ export async function executeSearch<
     baseUrls.searchBaseUrl,
     locationId,
     resourceName,
+    fallbackApiVersion,
   );
 
   const req = buildRequest({

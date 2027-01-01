@@ -387,7 +387,7 @@ void describe('lazy startup and deferred handler/EventEngine loading', () => {
     `;
 
     const result = runChildProbe<ColdProbeOutput>(script);
-    assert.strictEqual(result.listCount, 105);
+    assert.strictEqual(result.listCount, 106);
     assert.deepStrictEqual(result.featureHandlersBeforeCall, []);
     assert.deepStrictEqual(result.interfacesBeforeCall, []);
     assert.deepStrictEqual(result.eventEnginesBeforeCall, []);

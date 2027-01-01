@@ -68,6 +68,7 @@ export const PURE_CORE_MODULES: readonly string[] = [
   'src/features/repositories/get-repository-tree/tree-builder.ts',
   'src/features/repositories/output-schemas.ts',
   'src/features/search/output-schemas.ts',
+  'src/features/search/search-commits/commit-search-core.ts',
   'src/features/test-plans/output-schemas.ts',
   'src/features/test-plans/test-case-steps-core.ts',
   'src/features/users/output-schemas.ts',

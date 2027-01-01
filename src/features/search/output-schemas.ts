@@ -25,3 +25,11 @@ export const SearchWorkItemsOutputSchema = z.looseObject({
   infoCode: z.number().nullable().optional(),
   facets: z.record(z.string(), z.unknown()).nullable().optional(),
 });
+
+export const SearchCommitsOutputSchema = z.looseObject({
+  count: z.number().int().nonnegative(),
+  results: z.array(z.record(z.string(), z.unknown())).optional(),
+  value: z.array(z.record(z.string(), z.unknown())).optional(),
+  infoCode: z.number().nullable().optional(),
+  facets: z.record(z.string(), z.unknown()).nullable().optional(),
+});
