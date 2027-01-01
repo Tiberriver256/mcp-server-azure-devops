@@ -7,6 +7,16 @@ import type { RepositoryTreeItem, RepositoryTreeResponse } from '../types.ts';
 
 const GIT_OBJECT_TYPE_BAD = 0;
 
+function isBadGitObjectType(rawType: unknown): boolean {
+  if (typeof rawType === 'number') {
+    return rawType === GIT_OBJECT_TYPE_BAD;
+  }
+  if (typeof rawType === 'string') {
+    return rawType.trim().toLowerCase() === 'bad';
+  }
+  return false;
+}
+
 export interface BuildRepositoryTreeParams {
   repositoryName: string;
   rootPath: string;
@@ -49,7 +59,7 @@ export function buildRepositoryTree(
     const itemPath = item.path;
     if (
       !itemPath ||
-      (item.gitObjectType as number | undefined) === GIT_OBJECT_TYPE_BAD ||
+      isBadGitObjectType(item.gitObjectType) ||
       itemPath === normalizedRoot ||
       !itemPath.startsWith(requiredPrefix)
     ) {

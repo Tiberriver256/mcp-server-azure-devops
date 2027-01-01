@@ -90,18 +90,23 @@ export async function listBranches(
       refs = restResult.items;
       continuationToken = restResult.continuationToken;
     } else {
-      refs =
-        (await gitApi.getRefs(
-          repositoryId,
-          options.projectId,
-          wireFilter,
-          undefined,
-          options.includeStatuses,
-          options.includeMyBranches,
-          options.latestStatusesOnly,
-          undefined,
-          options.filterContains,
-        )) ?? [];
+      const rawRefs = await gitApi.getRefs(
+        repositoryId,
+        options.projectId,
+        wireFilter,
+        undefined,
+        options.includeStatuses,
+        options.includeMyBranches,
+        options.latestStatusesOnly,
+        undefined,
+        options.filterContains,
+      );
+      if (!rawRefs) {
+        throw new AzureDevOpsResourceNotFoundError(
+          `Repository '${repositoryId}' not found in project '${options.projectId}'`,
+        );
+      }
+      refs = rawRefs;
     }
 
     const initialBranches = mapBranchRefs(refs);

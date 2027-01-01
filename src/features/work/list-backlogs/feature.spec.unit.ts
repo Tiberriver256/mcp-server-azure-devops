@@ -3,6 +3,7 @@ import { describe, it, mock } from 'node:test';
 import {
   AzureDevOpsError,
   AzureDevOpsPermissionError,
+  AzureDevOpsResourceNotFoundError,
 } from '../../../shared/errors/index.ts';
 import { makeWorkPlanningCtx } from '../../../shared/test/work-planning-session.ts';
 import { listBacklogs } from './feature.ts';
@@ -39,9 +40,9 @@ void describe('listBacklogs', () => {
     assert.strictEqual(result.teamId, 'Demo Team');
   });
 
-  void it('returns an empty list when the service returns nothing', async () => {
+  void it('returns an empty list when the service returns an empty array', async () => {
     const { webApi } = makeWorkPlanningCtx({
-      workApi: { getBacklogs: () => Promise.resolve(undefined) },
+      workApi: { getBacklogs: () => Promise.resolve([]) },
     });
     const result = await listBacklogs(webApi, { projectId: 'Demo' });
     assert.deepStrictEqual(result, {
@@ -50,6 +51,16 @@ void describe('listBacklogs', () => {
       count: 0,
       backlogs: [],
     });
+  });
+
+  void it('throws AzureDevOpsResourceNotFoundError when the service returns null or undefined on 404', async () => {
+    const { webApi } = makeWorkPlanningCtx({
+      workApi: { getBacklogs: () => Promise.resolve(undefined) },
+    });
+    await assert.rejects(
+      () => listBacklogs(webApi, { projectId: 'NoSuchProject' }),
+      AzureDevOpsResourceNotFoundError,
+    );
   });
 
   void it('maps HTTP failures to typed errors', async () => {

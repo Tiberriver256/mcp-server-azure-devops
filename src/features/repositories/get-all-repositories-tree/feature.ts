@@ -5,7 +5,10 @@ import {
   GitVersionType,
   VersionControlRecursionType,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import { logError } from '../../../shared/logging.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
@@ -109,8 +112,13 @@ export async function getAllRepositoriesTree(
   try {
     throwIfAborted(execution?.signal);
     const gitApi = await connection.getGitApi();
-    let repositories: GitRepository[] =
-      (await gitApi.getRepositories(options.projectId)) ?? [];
+    const rawRepositories = await gitApi.getRepositories(options.projectId);
+    if (!rawRepositories) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Project '${options.projectId}' not found`,
+      );
+    }
+    let repositories: GitRepository[] = rawRepositories;
 
     throwIfAborted(execution?.signal);
 

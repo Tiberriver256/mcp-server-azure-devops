@@ -1,5 +1,6 @@
 import type { WebApi } from 'azure-devops-node-api';
 import { TypeInfo } from 'azure-devops-node-api/interfaces/PipelinesInterfaces.js';
+import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
 import { getVersionedVsoCollection } from '../../../shared/http/vso-rest-client.ts';
 import { PIPELINES_AREA, PIPELINES_LOCATION_ID } from '../api-version.ts';
 import { mapPipelineError } from '../errors.ts';
@@ -51,8 +52,13 @@ export async function listPipelinesPage(
       top,
       continuationToken,
     );
+    if (!pipelines) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Project '${projectId}' not found`,
+      );
+    }
 
-    return { items: pipelines ?? [] };
+    return { items: pipelines };
   } catch (error) {
     mapPipelineError(error, {
       checkUnsupportedLocation: true,

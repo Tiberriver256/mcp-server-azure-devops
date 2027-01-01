@@ -1,5 +1,8 @@
 import type { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import {
   normalizePipelineRevisions,
   validatePipelineRevisionsInput,
@@ -36,6 +39,11 @@ export async function listPipelineRevisions(
       options.projectId,
       validated.pipelineId,
     );
+    if (!rawRevisions) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Pipeline ${validated.pipelineId} not found in project '${options.projectId}'`,
+      );
+    }
 
     return normalizePipelineRevisions(rawRevisions, {
       projectId: options.projectId,

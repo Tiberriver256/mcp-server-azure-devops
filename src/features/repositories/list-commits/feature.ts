@@ -1,7 +1,10 @@
 import type { WebApi } from 'azure-devops-node-api';
 import { GitVersionType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { normalizeGitBranchName } from '../../../shared/domain/ado-identifiers.ts';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import { throwIfAborted } from '../../../shared/session/azure-devops-session.ts';
 import type { ToolExecutionOptions } from '../../../shared/session/azure-devops-session.ts';
 import { mapWithConcurrency } from '../../../shared/utils/concurrency.ts';
@@ -42,7 +45,13 @@ export async function listCommits(
     );
     throwIfAborted(execution?.signal);
 
-    if (!commits || commits.length === 0) {
+    if (!commits) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Repository '${options.repositoryId}' or branch '${branchName}' not found in project '${options.projectId}'`,
+      );
+    }
+
+    if (commits.length === 0) {
       return { commits: [] };
     }
 

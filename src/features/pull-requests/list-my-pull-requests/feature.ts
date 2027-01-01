@@ -2,7 +2,10 @@ import type {
   GitPullRequest,
   GitPullRequestSearchCriteria,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import type { ToolContext } from '../../../shared/session/azure-devops-session.ts';
 import { resolveCurrentUserId } from '../../../shared/session/identity-resolver.ts';
 import {
@@ -60,26 +63,34 @@ export async function listMyPullRequests(
       queryTop: number,
     ): Promise<GitPullRequest[]> => {
       if (repositoryId) {
-        return (
-          (await gitApi.getPullRequests(
-            repositoryId,
-            criteria,
-            projectId,
-            undefined,
-            querySkip,
-            queryTop,
-          )) ?? []
-        );
-      }
-      return (
-        (await gitApi.getPullRequestsByProject(
-          projectId,
+        const result = await gitApi.getPullRequests(
+          repositoryId,
           criteria,
+          projectId,
           undefined,
           querySkip,
           queryTop,
-        )) ?? []
+        );
+        if (!result) {
+          throw new AzureDevOpsResourceNotFoundError(
+            `Repository '${repositoryId}' not found in project '${projectId}'`,
+          );
+        }
+        return result;
+      }
+      const result = await gitApi.getPullRequestsByProject(
+        projectId,
+        criteria,
+        undefined,
+        querySkip,
+        queryTop,
       );
+      if (!result) {
+        throw new AzureDevOpsResourceNotFoundError(
+          `Project '${projectId}' not found`,
+        );
+      }
+      return result;
     };
 
     if (role === 'all') {

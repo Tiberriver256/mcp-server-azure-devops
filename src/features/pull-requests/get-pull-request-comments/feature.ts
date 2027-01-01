@@ -1,5 +1,8 @@
 import type { WebApi } from 'azure-devops-node-api';
-import { AzureDevOpsError } from '../../../shared/errors/index.ts';
+import {
+  AzureDevOpsError,
+  AzureDevOpsResourceNotFoundError,
+} from '../../../shared/errors/index.ts';
 import type {
   GetPullRequestCommentsOptions,
   CommentThreadWithStringEnums,
@@ -39,7 +42,9 @@ export async function getPullRequestComments(
         projectId,
       );
       if (!thread) {
-        return [];
+        throw new AzureDevOpsResourceNotFoundError(
+          `Comment thread ${options.threadId} not found on pull request ${pullRequestId} in repository '${repositoryId}'`,
+        );
       }
       if (!options.includeDeleted && thread.isDeleted) {
         return [];
@@ -52,9 +57,14 @@ export async function getPullRequestComments(
         pullRequestId,
         projectId,
       );
+      if (!threads) {
+        throw new AzureDevOpsResourceNotFoundError(
+          `Pull request ${pullRequestId} or repository '${repositoryId}' not found in project '${projectId}'`,
+        );
+      }
 
       const includeDeleted = options.includeDeleted === true;
-      const filteredThreads = (threads || []).filter(
+      const filteredThreads = threads.filter(
         (thread) => includeDeleted || !thread.isDeleted,
       );
       const transformedThreads = filteredThreads.map((thread) =>

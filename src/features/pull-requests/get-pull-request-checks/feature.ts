@@ -56,8 +56,14 @@ export async function getPullRequestChecks(
       ),
     ]);
 
+    if (!statusRecords) {
+      throw new AzureDevOpsResourceNotFoundError(
+        `Pull request ${options.pullRequestId} or repository '${options.repositoryId}' not found in project '${options.projectId}'`,
+      );
+    }
+
     return {
-      statuses: (statusRecords ?? []).map(mapStatusRecord),
+      statuses: statusRecords.map(mapStatusRecord),
       policyEvaluations: (evaluationRecords ?? []).map(mapEvaluationRecord),
     };
   } catch (error) {

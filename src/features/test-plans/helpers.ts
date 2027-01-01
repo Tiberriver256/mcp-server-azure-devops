@@ -147,7 +147,12 @@ export async function fetchPagedTestPlanCollection<T>(params: {
   }
 
   const fallbackResult = await params.fallback();
-  const continuationToken = fallbackResult?.continuationToken;
+  if (!fallbackResult) {
+    throw new AzureDevOpsResourceNotFoundError(
+      `Requested test plan resource not found for location '${params.locationId}'`,
+    );
+  }
+  const continuationToken = fallbackResult.continuationToken;
 
   return {
     items: Array.isArray(fallbackResult) ? [...fallbackResult] : [],

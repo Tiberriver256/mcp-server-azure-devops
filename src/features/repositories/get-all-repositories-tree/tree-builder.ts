@@ -3,6 +3,16 @@ import type { RepositoryTreeItem } from '../types.ts';
 
 const GIT_OBJECT_TYPE_BAD = 0;
 
+function isBadGitObjectType(rawType: unknown): boolean {
+  if (typeof rawType === 'number') {
+    return rawType === GIT_OBJECT_TYPE_BAD;
+  }
+  if (typeof rawType === 'string') {
+    return rawType.trim().toLowerCase() === 'bad';
+  }
+  return false;
+}
+
 export interface TreeStats {
   directories: number;
   files: number;
@@ -37,9 +47,7 @@ export function buildFullRepositoryTree(
   fileMatcher?: (name: string) => boolean,
 ): { items: RepositoryTreeItem[]; stats: TreeStats } {
   const filtered = items.filter(
-    (item) =>
-      item.path !== '/' &&
-      (item.gitObjectType as number | undefined) !== GIT_OBJECT_TYPE_BAD,
+    (item) => item.path !== '/' && !isBadGitObjectType(item.gitObjectType),
   );
   const sortedItems = [...filtered].sort(compareGitItems);
 
@@ -99,7 +107,7 @@ export function processTreeLevel(
   const filtered = items.filter(
     (item) =>
       (excludedPath === undefined || item.path !== excludedPath) &&
-      (item.gitObjectType as number | undefined) !== GIT_OBJECT_TYPE_BAD,
+      !isBadGitObjectType(item.gitObjectType),
   );
   const sortedItems = [...filtered].sort(compareGitItems);
 

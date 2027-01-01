@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, mock, test } from 'node:test';
 import type { WebApi } from 'azure-devops-node-api';
+import { AzureDevOpsResourceNotFoundError } from '../../../shared/errors/index.ts';
 import { listPullRequests } from './feature.ts';
 import { PullRequestStatus } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 
@@ -73,7 +74,7 @@ void describe('listPullRequests', () => {
   void test('should return empty array when no pull requests exist', async () => {
     // Setup mock connection
     const mockGitApi = {
-      getPullRequests: mock.fn(() => Promise.resolve(null)),
+      getPullRequests: mock.fn(() => Promise.resolve([])),
     };
 
     const mockConnection = {
@@ -101,6 +102,26 @@ void describe('listPullRequests', () => {
     });
     assert.strictEqual(mockConnection.getGitApi.mock.callCount(), 1);
     assert.strictEqual(mockGitApi.getPullRequests.mock.callCount(), 1);
+  });
+
+  void test('should throw AzureDevOpsResourceNotFoundError when SDK returns null on HTTP 404', async () => {
+    const mockGitApi = {
+      getPullRequests: mock.fn(() => Promise.resolve(null)),
+    };
+    const mockConnection = {
+      getGitApi: mock.fn(() => Promise.resolve(mockGitApi)),
+    };
+
+    await assert.rejects(
+      () =>
+        listPullRequests(
+          mockConnection as unknown as WebApi,
+          'test-project',
+          'no-such-repo',
+          { projectId: 'test-project', repositoryId: 'no-such-repo' },
+        ),
+      AzureDevOpsResourceNotFoundError,
+    );
   });
 
   void test('should handle all filter options correctly', async () => {
