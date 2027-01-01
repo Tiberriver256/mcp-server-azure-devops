@@ -800,6 +800,15 @@ export function buildOptionsCatalog(profileInput, baseUrl = '', area) {
       v,
       profile.searchPreviewOnly,
     ),
+    loc(
+      '5e9f4d7b-9c2a-4c36-9f63-1e4a52e0d4c8',
+      'search',
+      'commitSearchResults',
+      '{project}/_apis/search/commitsearchresults',
+      1,
+      profile.name === 'services' ? '7.2' : v,
+      profile.name === 'services' ? true : profile.searchPreviewOnly,
+    ),
   ];
 
   // --- Profile-conditional locations ---

@@ -4,10 +4,11 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import { toOutputJsonSchema } from '../../shared/utils/to-json-schema.ts';
 import {
   SearchCodeOutputSchema,
+  SearchCommitsOutputSchema,
   SearchWikiOutputSchema,
   SearchWorkItemsOutputSchema,
 } from './output-schemas.ts';
-import { SearchCodeSchema } from './schemas.ts';
+import { SearchCodeSchema, SearchCommitsSchema } from './schemas.ts';
 
 void describe('search schemas', () => {
   const originalDefaultProject = process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
@@ -58,8 +59,30 @@ void describe('search schemas', () => {
     });
   });
 
+  void describe('SearchCommitsSchema', () => {
+    void it('applies defaults for top (25), skip (0), and includeFacets (false)', () => {
+      const parsed = SearchCommitsSchema.parse({
+        searchText: '  fix auth  ',
+      });
+
+      assert.strictEqual(parsed.searchText, 'fix auth');
+      assert.strictEqual(parsed.top, 25);
+      assert.strictEqual(parsed.skip, 0);
+      assert.strictEqual(parsed.includeFacets, false);
+      assert.strictEqual(parsed.orderBy, undefined);
+      assert.strictEqual(parsed.projectId, undefined);
+    });
+
+    void it('rejects empty or whitespace-only searchText and invalid orderBy', () => {
+      assert.throws(() => SearchCommitsSchema.parse({ searchText: '   ' }));
+      assert.throws(() =>
+        SearchCommitsSchema.parse({ searchText: 'fix', orderBy: 'NEWEST' }),
+      );
+    });
+  });
+
   void describe('search outputSchemas', () => {
-    void it('validates facets: null via AJV across SearchCodeOutputSchema, SearchWikiOutputSchema, and SearchWorkItemsOutputSchema', () => {
+    void it('validates facets: null via AJV across SearchCodeOutputSchema, SearchCommitsOutputSchema, SearchWikiOutputSchema, and SearchWorkItemsOutputSchema', () => {
       const ajv = new AjvJsonSchemaValidator();
       const payload = {
         count: 1,
@@ -69,6 +92,7 @@ void describe('search schemas', () => {
       };
       for (const schema of [
         SearchCodeOutputSchema,
+        SearchCommitsOutputSchema,
         SearchWikiOutputSchema,
         SearchWorkItemsOutputSchema,
       ]) {

@@ -188,7 +188,7 @@ The server advertises `capabilities.completions = {}` and handles `completion/co
 
 ## Asynchronous Tasks (`tasks/get`, `tasks/result`, `tasks/list`, `tasks/cancel`)
 
-The server advertises `capabilities.tasks = { list: {}, cancel: {}, requests: { tools: { call: {} } } }` and marks all 105 tools with `execution: { taskSupport: "optional" }`. Clients can invoke any tool synchronously or pass a `task` object on `tools/call` to run it asynchronously inside the current session.
+The server advertises `capabilities.tasks = { list: {}, cancel: {}, requests: { tools: { call: {} } } }` and marks all 106 tools with `execution: { taskSupport: "optional" }`. Clients can invoke any tool synchronously or pass a `task` object on `tools/call` to run it asynchronously inside the current session.
 
 - **Create (`tools/call` with `task`):** Returns a `CreateTaskResult` immediately (`status: "working"`) while executing the full tool pipeline (Spotlighting, `structuredContent`, `resource_link` blocks, and progress notifications) in the background.
 - **Inspect and list (`tasks/get`, `tasks/list`):** Return task status metadata (`working`, `completed`, `failed`, `cancelled`) with deterministic cursor pagination on `tasks/list`.

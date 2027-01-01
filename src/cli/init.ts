@@ -503,7 +503,7 @@ export async function runInitCli(
           choices: [
             {
               value: 'all',
-              label: 'All 105 tools across 13 toolsets',
+              label: 'All 106 tools across 13 toolsets',
               hint: 'default',
             },
             {

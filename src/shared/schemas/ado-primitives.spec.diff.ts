@@ -33,7 +33,7 @@ interface ParamContract {
 
 /**
  * Exhaustive registry-wide normalization contract for every top-level
- * path, branch, and Git ref parameter across all 105 registered tools.
+ * path, branch, and Git ref parameter across all 106 registered tools.
  *
  * Adding a new tool with a tracked parameter name fails this test until the
  * parameter is explicitly wired to `ado-primitives.ts` and registered here.
@@ -289,7 +289,7 @@ void describe('Registry-wide path, branch, and Git ref normalization contract', 
 
   void it('compiles every registered tool inputSchema cleanly under toJsonSchema (io: input) and AjvJsonSchemaValidator', () => {
     const ajv = new AjvJsonSchemaValidator();
-    assert.strictEqual(allTools.length, 105);
+    assert.strictEqual(allTools.length, 106);
 
     for (const tool of allTools) {
       const schema = toJsonSchema(tool.schema);

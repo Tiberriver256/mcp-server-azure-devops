@@ -615,3 +615,75 @@ export interface WorkItemSearchResponse {
     'System.AreaPath'?: CodeSearchFacet[];
   };
 }
+
+/**
+ * Filter options for searching Git commit messages
+ */
+export interface CommitSearchFilters {
+  projectName?: string[];
+  repositoryName?: string[];
+  branchName?: string[];
+  authorName?: string[];
+  commitStartDate?: string;
+  commitEndDate?: string;
+}
+
+/**
+ * Options for searching Git commits across repositories
+ */
+export interface SearchCommitsOptions {
+  searchText: string;
+  organizationId?: string;
+  projectId?: string;
+  filters?: CommitSearchFilters;
+  orderBy?: 'ASC' | 'DESC';
+  top?: number;
+  skip?: number;
+  includeFacets?: boolean;
+}
+
+/**
+ * Wire request body for `POST /_apis/search/commitSearchResults`
+ */
+export interface CommitSearchRequest {
+  searchText: string;
+  $skip?: number;
+  $top?: number;
+  includeFacets?: boolean;
+  filters: Record<string, string[]>;
+  $orderBy?: Array<{ field: 'commitDate'; sortOrder: 'ASC' | 'DESC' }>;
+}
+
+/**
+ * Commit search result item returned by Azure DevOps Commit Search
+ */
+export interface CommitSearchResult {
+  commitId?: string;
+  comment?: string;
+  author?: {
+    name?: string;
+    email?: string;
+    date?: string;
+  };
+  committer?: {
+    name?: string;
+    email?: string;
+    date?: string;
+  };
+  projectName?: string;
+  repositoryName?: string;
+  branchName?: string;
+  remoteUrl?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Response returned by Azure DevOps Commit Search (`commitSearchResults`)
+ */
+export interface CommitSearchResponse {
+  count: number;
+  results?: CommitSearchResult[];
+  value?: CommitSearchResult[];
+  infoCode?: number | null;
+  facets?: Record<string, unknown> | null;
+}

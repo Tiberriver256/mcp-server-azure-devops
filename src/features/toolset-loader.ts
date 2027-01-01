@@ -60,7 +60,7 @@ export const KNOWN_TOOLS_BY_TOOLSET: Readonly<
     'update_work_item_comment',
     'link_work_item_to_pr',
   ],
-  search: ['search_code', 'search_wiki', 'search_work_items'],
+  search: ['search_code', 'search_commits', 'search_wiki', 'search_work_items'],
   'pull-requests': [
     'create_pull_request',
     'get_pull_request',

@@ -5838,6 +5838,102 @@ export async function createMockAdoServer(options = {}) {
           ],
         });
       }
+      if (restLower[1] === 'commitsearchresults') {
+        const body = reqRecord.parsedBody || {};
+        const filters = body.filters || {};
+        const queryLower = String(searchText || '').toLowerCase();
+        const projectNameFilter = Array.isArray(filters.projectName)
+          ? filters.projectName.map((p) => String(p).toLowerCase())
+          : [];
+        const repoNameFilter = Array.isArray(filters.repositoryName)
+          ? filters.repositoryName.map((r) => String(r).toLowerCase())
+          : [];
+        const authorFilter = Array.isArray(filters.authorName)
+          ? filters.authorName.map((a) => String(a).toLowerCase())
+          : [];
+        const startMs =
+          Array.isArray(filters.commitStartDate) && filters.commitStartDate[0]
+            ? Date.parse(String(filters.commitStartDate[0]))
+            : Number.NaN;
+        const endMs =
+          Array.isArray(filters.commitEndDate) && filters.commitEndDate[0]
+            ? Date.parse(String(filters.commitEndDate[0]))
+            : Number.NaN;
+
+        const defaultProject = state.projects[0];
+        const defaultRepo = state.repositories[0];
+
+        let matched = state.commits.filter((c) => {
+          const commentLower = String(c.comment || '').toLowerCase();
+          if (queryLower && !commentLower.includes(queryLower)) {
+            return false;
+          }
+          if (
+            projectNameFilter.length > 0 &&
+            !projectNameFilter.includes(defaultProject.name.toLowerCase()) &&
+            !projectNameFilter.includes(defaultProject.id.toLowerCase())
+          ) {
+            return false;
+          }
+          if (
+            repoNameFilter.length > 0 &&
+            !repoNameFilter.includes(defaultRepo.name.toLowerCase()) &&
+            !repoNameFilter.includes(defaultRepo.id.toLowerCase())
+          ) {
+            return false;
+          }
+          if (
+            authorFilter.length > 0 &&
+            !authorFilter.includes(String(c.author?.name || '').toLowerCase())
+          ) {
+            return false;
+          }
+          const commitMs = Date.parse(String(c.author?.date || ''));
+          if (Number.isFinite(startMs) && commitMs < startMs) {
+            return false;
+          }
+          if (Number.isFinite(endMs) && commitMs > endMs) {
+            return false;
+          }
+          return true;
+        });
+
+        const orderDir = Array.isArray(body.$orderBy)
+          ? String(body.$orderBy[0]?.sortOrder || '').toUpperCase()
+          : '';
+        if (orderDir === 'ASC' || orderDir === 'DESC') {
+          matched = [...matched].sort((a, b) => {
+            const diff =
+              Date.parse(String(a.author?.date || '')) -
+              Date.parse(String(b.author?.date || ''));
+            return orderDir === 'ASC' ? diff : -diff;
+          });
+        }
+
+        const skip = Math.max(0, Number(body.$skip || 0));
+        const top = Math.max(1, Number(body.$top || 25));
+        const paged = matched.slice(skip, skip + top);
+
+        return sendJson(res, 200, {
+          count: matched.length,
+          infoCode: 0,
+          facets: body.includeFacets ? {} : undefined,
+          results: paged.map((c) => ({
+            commitId: c.commitId,
+            comment: c.comment,
+            author: c.author,
+            committer: c.committer,
+            repository: {
+              id: defaultRepo.id,
+              name: defaultRepo.name,
+            },
+            project: {
+              id: defaultProject.id,
+              name: defaultProject.name,
+            },
+          })),
+        });
+      }
       if (restLower[1] === 'workitemsearchresults') {
         return sendJson(res, 200, {
           count: 1,

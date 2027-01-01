@@ -64,6 +64,21 @@ export async function listCommits(
       return { commits: [] };
     }
 
+    const includeDiffs = options.includeDiffs ?? true;
+    if (!includeDiffs) {
+      const commitsMetadataOnly: CommitWithContent[] = validCommits.map(
+        (commit) => ({
+          commitId: commit.commitId,
+          comment: commit.comment,
+          author: commit.author,
+          committer: commit.committer,
+          url: commit.url,
+          parents: commit.parents,
+        }),
+      );
+      return { commits: commitsMetadataOnly };
+    }
+
     const commitChangesList = await mapWithConcurrency(
       validCommits,
       COMMIT_CHANGES_CONCURRENCY,

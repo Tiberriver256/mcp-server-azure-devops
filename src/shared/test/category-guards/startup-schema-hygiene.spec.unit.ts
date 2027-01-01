@@ -814,14 +814,14 @@ void describe('Category 1 — Lazy Startup & Import-Graph Contract', () => {
     );
   });
 
-  void it('verifies all 105 tools expose valid AJV Draft-07 inputSchema, valid object-rooted outputSchema, description, and annotations before any handler runs', async () => {
+  void it('verifies all 106 tools expose valid AJV Draft-07 inputSchema, valid object-rooted outputSchema, description, and annotations before any handler runs', async () => {
     const modules = await loadFeatureModules(TOOLSET_NAMES);
     const tools = modules.flatMap((mod) => mod.tools);
 
     assert.strictEqual(
       tools.length,
-      105,
-      `Expected 105 registered tools across all 13 toolsets, found ${tools.length}`,
+      106,
+      `Expected 106 registered tools across all 13 toolsets, found ${tools.length}`,
     );
 
     const ajv = new Ajv({ strict: false, allErrors: true, logger: false });
@@ -1043,6 +1043,13 @@ void describe('Category 1 — Breaking Schema-Default & Output-Contract Pinning'
     assert.strictEqual(searchCodeProps.skip?.default, 0);
     assert.strictEqual(searchCodeProps.skip?.minimum, 0);
 
+    const searchCommitsProps = getProps('search_commits');
+    assert.strictEqual(searchCommitsProps.top?.default, 25);
+    assert.strictEqual(searchCommitsProps.top?.minimum, 1);
+    assert.strictEqual(searchCommitsProps.top?.maximum, 1000);
+    assert.strictEqual(searchCommitsProps.skip?.default, 0);
+    assert.strictEqual(searchCommitsProps.includeFacets?.default, false);
+
     const searchWikiProps = getProps('search_wiki');
     assert.strictEqual(searchWikiProps.top?.default, 100);
     assert.strictEqual(searchWikiProps.top?.minimum, 1);
@@ -1154,7 +1161,7 @@ void describe('Category 1 — Breaking Schema-Default & Output-Contract Pinning'
 
     assert.ok(
       checkedDefaults >= 74,
-      `Expected at least 74 Zod .default(...)/.prefault(...) fields across 105 tools, checked ${checkedDefaults}`,
+      `Expected at least 74 Zod .default(...)/.prefault(...) fields across 106 tools, checked ${checkedDefaults}`,
     );
     for (const expectedPrefaultField of [
       'get_file_content.path',
