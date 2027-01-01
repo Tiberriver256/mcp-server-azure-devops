@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.16](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.15...mcp-server-azure-devops-v0.2.16) (2027-01-01)
+
+
+### Features
+
+* add includeDiffs option to list_commits and add search_commits tool ([#604](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/604)) ([3b0eb6c](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/3b0eb6cb451954733c2b0de51426aa0386e7bc9d))
+
+
+### Bug Fixes
+
+* close SDK 404-null and Git non-blob wire fidelity gaps across tools ([#602](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/602)) ([349cf48](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/349cf48c2ecbe793b469d28a2e371431f1a852d1))
+
 ## [0.2.15](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.14...mcp-server-azure-devops-v0.2.15) (2026-12-31)
 
 
