@@ -90,7 +90,7 @@
     "fast-check": "^4.11.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
-    "oxc-parser": "^0.161.0",
+    "oxc-parser": "^0.165.1",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.95.0",
     "rolldown": "^1.6.0",
