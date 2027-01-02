@@ -5,7 +5,7 @@ import type {
   WorkItemLink,
   WorkItemQueryResult,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { listWorkItems } from './feature.ts';
 
 interface LinkGraphCase {
@@ -118,7 +118,7 @@ function makeMockConnection(
 void describe('listWorkItems differential tests vs tree/one-hop & flat-query oracles', () => {
   void it('queryById and queryByWiql produce byte-for-byte identical outputs and batch plans across arbitrary link queries', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom<'tree' | 'oneHop'>('tree', 'oneHop'),
         fc.array(fc.integer({ min: 1, max: 60 }), {
           minLength: 0,
@@ -194,7 +194,7 @@ void describe('listWorkItems differential tests vs tree/one-hop & flat-query ora
 
   void it('link-query pagination and multi-batch >200-ID fetching match an equivalent deduplicated flat query verbatim', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 205, max: 460 }),
         fc.integer({ min: 0, max: 120 }),
         fc.integer({ min: 1, max: 460 }),
@@ -264,7 +264,7 @@ void describe('listWorkItems differential tests vs tree/one-hop & flat-query ora
 
   void it('queryById against a $top-enforcing server matches the unbounded link-query oracle verbatim', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom<'tree' | 'oneHop'>('tree', 'oneHop'),
         fc.array(fc.integer({ min: 1, max: 30 }), {
           minLength: 0,

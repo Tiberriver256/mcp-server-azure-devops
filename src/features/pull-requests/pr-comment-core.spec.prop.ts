@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   normalizeUpdatedPrComment,
   validatePrCommentEditInput,
 } from './pr-comment-core.ts';
 
 void describe('pr-comment-core property tests', () => {
-  void it('validatePrCommentEditInput accepts all positive integer IDs and non-blank content', () => {
-    fc.assert(
+  void it('validatePrCommentEditInput accepts all positive integer IDs and non-blank content', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 1_000_000 }),
         fc.integer({ min: 1, max: 1_000_000 }),
@@ -32,8 +32,8 @@ void describe('pr-comment-core property tests', () => {
     );
   });
 
-  void it('normalizeUpdatedPrComment always preserves positive commentId and fallback content', () => {
-    fc.assert(
+  void it('normalizeUpdatedPrComment always preserves positive commentId and fallback content', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 5000 }),
         fc.integer({ min: 1, max: 5000 }),

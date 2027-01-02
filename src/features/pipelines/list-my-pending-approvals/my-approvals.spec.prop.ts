@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   MY_APPROVAL_STATES,
   buildMyApprovalsRequestUrl,
@@ -8,7 +8,7 @@ import {
 } from './my-approvals.ts';
 
 void describe('my-approvals property tests', () => {
-  void it('orders approvals oldest-first deterministically regardless of input permutation', () => {
+  void it('orders approvals oldest-first deterministically regardless of input permutation', async () => {
     const approvalArb = fc.record({
       id: fc.stringMatching(/^appr-[a-z0-9]{1,8}$/),
       status: fc.constantFrom('pending', 'approved', 'rejected'),
@@ -20,7 +20,7 @@ void describe('my-approvals property tests', () => {
       ),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(approvalArb, { selector: (a) => a.id, maxLength: 25 }),
         fc.constantFrom(...MY_APPROVAL_STATES),
@@ -61,8 +61,8 @@ void describe('my-approvals property tests', () => {
     );
   });
 
-  void it('always embeds required query parameters in buildMyApprovalsRequestUrl', () => {
-    fc.assert(
+  void it('always embeds required query parameters in buildMyApprovalsRequestUrl', async () => {
+    await fc.assert(
       fc.property(
         fc
           .stringMatching(/^[A-Za-z0-9 _-]{1,20}$/)

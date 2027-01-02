@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   ARTIFACT_LINK_REL,
   findArtifactLinkIndexes,
@@ -39,8 +39,8 @@ const relationsArb = fc.array(relationArb, { maxLength: 8 });
 const revArb = fc.option(fc.nat({ max: 1000 }), { nil: undefined });
 
 void describe('pr-link-core property tests', () => {
-  void it('planGuidResolution returns lowercase pre-resolved GUIDs whenever both are valid', () => {
-    fc.assert(
+  void it('planGuidResolution returns lowercase pre-resolved GUIDs whenever both are valid', async () => {
+    await fc.assert(
       fc.property(
         fc.option(fc.string(), { nil: undefined }),
         guidArb,
@@ -63,8 +63,8 @@ void describe('pr-link-core property tests', () => {
     );
   });
 
-  void it('planGuidResolution without GUIDs returns the trimmed repositoryId or throws', () => {
-    fc.assert(
+  void it('planGuidResolution without GUIDs returns the trimmed repositoryId or throws', async () => {
+    await fc.assert(
       fc.property(
         fc.option(fc.string({ maxLength: 12 }), { nil: undefined }),
         (id) => {
@@ -83,8 +83,8 @@ void describe('pr-link-core property tests', () => {
     );
   });
 
-  void it('planGuidResolution rejects exactly one GUID regardless of repositoryId', () => {
-    fc.assert(
+  void it('planGuidResolution rejects exactly one GUID regardless of repositoryId', async () => {
+    await fc.assert(
       fc.property(
         fc.string(),
         guidArb,
@@ -102,8 +102,8 @@ void describe('pr-link-core property tests', () => {
     );
   });
 
-  void it('findArtifactLinkIndexes returns every matching ArtifactLink position in ascending order', () => {
-    fc.assert(
+  void it('findArtifactLinkIndexes returns every matching ArtifactLink position in ascending order', async () => {
+    await fc.assert(
       fc.property(relationsArb, uriArb, (relations, uri) => {
         const indexes = findArtifactLinkIndexes(relations, uri);
         const indexSet = new Set(indexes);
@@ -122,8 +122,8 @@ void describe('pr-link-core property tests', () => {
     );
   });
 
-  void it('add and remove are mutually consistent and report noops without a document', () => {
-    fc.assert(
+  void it('add and remove are mutually consistent and report noops without a document', async () => {
+    await fc.assert(
       fc.property(relationsArb, uriArb, revArb, (relations, uri, rev) => {
         const present = findArtifactLinkIndexes(relations, uri).length > 0;
         const add = planPullRequestLink('add', uri, relations, rev);
@@ -151,8 +151,8 @@ void describe('pr-link-core property tests', () => {
     );
   });
 
-  void it('planning is convergent: after an add, a second add is a noop', () => {
-    fc.assert(
+  void it('planning is convergent: after an add, a second add is a noop', async () => {
+    await fc.assert(
       fc.property(relationsArb, uriArb, revArb, (relations, uri, rev) => {
         const first = planPullRequestLink('add', uri, relations, rev);
         const after = first.changed

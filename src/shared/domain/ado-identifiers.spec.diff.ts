@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   normalizeAdoFolderPath,
   normalizeGitBranchName,
@@ -90,9 +90,9 @@ function oracleBranchPrefix(raw?: string): string {
 }
 
 void describe('ado-identifiers differential tests against independent reference oracle', () => {
-  void it('matches reference oracle across arbitrary slash and backslash strings', () => {
+  void it('matches reference oracle across arbitrary slash and backslash strings', async () => {
     const arb = fc.string({ maxLength: 60 });
-    fc.assert(
+    await fc.assert(
       fc.property(arb, (raw) => {
         assert.strictEqual(normalizeGitRepoPath(raw), oracleSlashPath(raw));
         assert.strictEqual(normalizeWikiPagePath(raw), oracleSlashPath(raw));

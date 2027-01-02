@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   buildMyWorkItemsWiql,
   buildRecentActivityResponse,
@@ -23,8 +23,8 @@ const safeWiqlTextArb = fc
   .filter((s) => s.trim().length > 0 && !hasControlChars(s));
 
 void describe('my-work-items-query property tests', () => {
-  void it('never leaves unescaped single quotes in generated WIQL string literals', () => {
-    fc.assert(
+  void it('never leaves unescaped single quotes in generated WIQL string literals', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom<'assigned' | 'created'>('assigned', 'created'),
         fc.option(safeWiqlTextArb, { nil: undefined }),
@@ -63,7 +63,7 @@ void describe('my-work-items-query property tests', () => {
     );
   });
 
-  void it('sorts work items deterministically regardless of input permutation', () => {
+  void it('sorts work items deterministically regardless of input permutation', async () => {
     const itemArb: fc.Arbitrary<MyWorkItemSummary> = fc.record({
       id: fc.integer({ min: 1, max: 100_000 }),
       changedDate: fc.option(
@@ -74,7 +74,7 @@ void describe('my-work-items-query property tests', () => {
       ),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(itemArb, { selector: (x) => x.id, maxLength: 30 }),
         (items) => {
@@ -87,7 +87,7 @@ void describe('my-work-items-query property tests', () => {
     );
   });
 
-  void it('preserves pagination invariants for recent activity responses', () => {
+  void it('preserves pagination invariants for recent activity responses', async () => {
     const activityArb = fc.record({
       id: fc.integer({ min: 1, max: 10_000 }),
       teamProject: fc.constantFrom('Alpha', 'Beta'),
@@ -99,7 +99,7 @@ void describe('my-work-items-query property tests', () => {
         .map((ms) => new Date(ms)),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(activityArb, { maxLength: 30 }),
         fc.integer({ min: 1, max: 25 }),

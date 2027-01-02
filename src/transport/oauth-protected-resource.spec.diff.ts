@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   buildOAuthResourceMetadataUrl,
   formatBearerChallengeWithResourceMetadata,
@@ -145,8 +145,8 @@ const errorCodeArb = fc.constantFrom(
 );
 
 void describe('RFC 9728 / RFC 6750 WWW-Authenticate challenge differential tests', () => {
-  void it('formatted Bearer challenges parse cleanly under independent RFC 6750/9110 parser oracle with exact resource_metadata and preserved params', () => {
-    fc.assert(
+  void it('formatted Bearer challenges parse cleanly under independent RFC 6750/9110 parser oracle with exact resource_metadata and preserved params', async () => {
+    await fc.assert(
       fc.property(
         originArb,
         scopeArb,

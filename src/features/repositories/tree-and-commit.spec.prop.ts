@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { formatRepositoryTree } from './get-all-repositories-tree/feature.ts';
 import {
   applyLiteralSearchReplace,
@@ -60,8 +60,8 @@ const treeItemsArb = fc
   });
 
 void describe('repositories tree & commit properties', () => {
-  void it('formatRepositoryTree is permutation-invariant on input order and emits exact item lines and summary counts', () => {
-    fc.assert(
+  void it('formatRepositoryTree is permutation-invariant on input order and emits exact item lines and summary counts', async () => {
+    await fc.assert(
       fc.property(segArb, treeItemsArb, (repoName, items) => {
         const stats = {
           directories: items.filter((i) => i.isFolder).length,
@@ -88,8 +88,8 @@ void describe('repositories tree & commit properties', () => {
     );
   });
 
-  void it("applyLiteralSearchReplace treats replacement literally even with $&, $$, $`, $' metacharacters", () => {
-    fc.assert(
+  void it("applyLiteralSearchReplace treats replacement literally even with $&, $$, $`, $' metacharacters", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 30 }),
         fc.string({ minLength: 1, maxLength: 15 }),
@@ -119,8 +119,8 @@ void describe('repositories tree & commit properties', () => {
     );
   });
 
-  void it('normalizeGitDiffPath strips at most one leading git a/ or b/ prefix and preserves nested a/ or b/ directories', () => {
-    fc.assert(
+  void it('normalizeGitDiffPath strips at most one leading git a/ or b/ prefix and preserves nested a/ or b/ directories', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('a/', 'b/'),
         fc.array(fc.oneof(segArb, fc.constantFrom('a', 'b')), {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
 import { Readable } from 'stream';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createTwoFilesPatch } from 'diff';
 import type { WebApi } from 'azure-devops-node-api';
 import { createCommit } from './create-commit/feature.ts';
@@ -11,7 +11,7 @@ const lineArb = fc.stringMatching(/^[a-zA-Z0-9 _.,:;()=+\-*/'"$]{1,40}$/);
 void describe('createCommit differential test: search/replace fast path vs unified-patch path', () => {
   void it('produces identical GitChange payloads between search/replace fast path and createTwoFilesPatch patch path', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(lineArb, { minLength: 1, maxLength: 6 }),
         lineArb,
         lineArb,

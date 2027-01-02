@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { coercePipelineId } from './helpers.ts';
 import { parsePipelineName } from './run-reference.ts';
 import { normalizeBranch } from './list-pipeline-runs/feature.ts';
@@ -13,8 +13,8 @@ import {
 const segmentArb = fc.stringMatching(/^[a-zA-Z0-9._-]{1,14}$/);
 
 void describe('pipelines helpers properties', () => {
-  void it('parsePipelineName treats forward slashes and backslashes identically and prefixes folders with \\', () => {
-    fc.assert(
+  void it('parsePipelineName treats forward slashes and backslashes identically and prefixes folders with \\', async () => {
+    await fc.assert(
       fc.property(
         fc.array(segmentArb, { minLength: 1, maxLength: 4 }),
         fc.boolean(),
@@ -43,8 +43,8 @@ void describe('pipelines helpers properties', () => {
     );
   });
 
-  void it('normalizeBranch is idempotent, returns undefined for whitespace-only inputs, and always starts with refs/', () => {
-    fc.assert(
+  void it('normalizeBranch is idempotent, returns undefined for whitespace-only inputs, and always starts with refs/', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 60 }), (raw) => {
         const once = normalizeBranch(raw);
         if (raw.trim().length === 0) {
@@ -58,8 +58,8 @@ void describe('pipelines helpers properties', () => {
     );
   });
 
-  void it('coercePipelineId accepts only positive safe integers (or pure decimal strings) and rejects trailing garbage / non-integers', () => {
-    fc.assert(
+  void it('coercePipelineId accepts only positive safe integers (or pure decimal strings) and rejects trailing garbage / non-integers', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 1_000_000_000 }), (n) => {
         assert.strictEqual(coercePipelineId(n), n);
         assert.strictEqual(coercePipelineId(`  ${n}  `), n);
@@ -67,7 +67,7 @@ void describe('pipelines helpers properties', () => {
       { numRuns: 100 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.integer({ max: 0 }),
@@ -98,8 +98,8 @@ void describe('pipelines helpers properties', () => {
     );
   });
 
-  void it('makeRelativePath strips longest matching prefix cleanly and never leaves leading slashes', () => {
-    fc.assert(
+  void it('makeRelativePath strips longest matching prefix cleanly and never leaves leading slashes', async () => {
+    await fc.assert(
       fc.property(
         segmentArb,
         fc.array(segmentArb, { minLength: 1, maxLength: 3 }),
@@ -119,8 +119,8 @@ void describe('pipelines helpers properties', () => {
     );
   });
 
-  void it('normalizeArtifactPath & buildContainerPathCandidates normalize separators and produce deduplicated non-empty candidates', () => {
-    fc.assert(
+  void it('normalizeArtifactPath & buildContainerPathCandidates normalize separators and produce deduplicated non-empty candidates', async () => {
+    await fc.assert(
       fc.property(
         segmentArb,
         fc.array(segmentArb, { minLength: 1, maxLength: 3 }),

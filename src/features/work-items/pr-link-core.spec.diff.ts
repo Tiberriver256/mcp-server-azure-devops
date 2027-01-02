@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   findArtifactLinkIndexes,
   planGuidResolution,
@@ -84,8 +84,8 @@ function oracleHasLink(
 }
 
 void describe('pr-link-core differential tests', () => {
-  void it('findArtifactLinkIndexes matches a naive all-matches scan', () => {
-    fc.assert(
+  void it('findArtifactLinkIndexes matches a naive all-matches scan', async () => {
+    await fc.assert(
       fc.property(
         fc.option(fc.array(relationArb, { maxLength: 8 }), { nil: undefined }),
         fc.constantFrom(...URIS),
@@ -112,8 +112,8 @@ void describe('pr-link-core differential tests', () => {
     );
   });
 
-  void it('applying a plan yields the desired link state and replaying it is a noop', () => {
-    fc.assert(
+  void it('applying a plan yields the desired link state and replaying it is a noop', async () => {
+    await fc.assert(
       fc.property(
         fc.array(relationArb, { maxLength: 8 }),
         fc.constantFrom(...URIS),
@@ -160,8 +160,8 @@ void describe('pr-link-core differential tests', () => {
     );
   });
 
-  void it('a stale rev makes the guarded patch fail instead of shifting the remove index', () => {
-    fc.assert(
+  void it('a stale rev makes the guarded patch fail instead of shifting the remove index', async () => {
+    await fc.assert(
       fc.property(
         fc.array(relationArb, { maxLength: 8 }),
         fc.constantFrom(...URIS),
@@ -180,7 +180,7 @@ void describe('pr-link-core differential tests', () => {
     );
   });
 
-  void it('planGuidResolution matches a truth-table oracle', () => {
+  void it('planGuidResolution matches a truth-table oracle', async () => {
     const guid = '11111111-2222-3333-4444-555555555555';
     const guidOrUndefined = fc.constantFrom<string | undefined>(
       guid,
@@ -192,7 +192,7 @@ void describe('pr-link-core differential tests', () => {
       '  ',
       ' repo ',
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         repoArb,
         guidOrUndefined,

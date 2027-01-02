@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { IWorkItemTrackingApi } from 'azure-devops-node-api/WorkItemTrackingApi.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { compileAnalyticsMetricPreset } from '../../../features/analytics/get-analytics-metrics/metric-presets.ts';
 import { buildSingleOpBatchPayload } from '../../../features/analytics/odata-guardrails.ts';
 import { normalizeMyApprovals } from '../../../features/pipelines/list-my-pending-approvals/my-approvals.ts';
@@ -85,8 +85,8 @@ const validateListMyPendingApprovals = ajv.getValidator(
 );
 
 void describe('Category 4 Property Guard 1: HTTP header injection & control-char fuzzing', () => {
-  void it('UpdateWikiPageSchema, CreateWikiPageSchema, and buildUpdateWikiPageRequest reject all CR/LF/NUL/control-char strings cleanly', () => {
-    fc.assert(
+  void it('UpdateWikiPageSchema, CreateWikiPageSchema, and buildUpdateWikiPageRequest reject all CR/LF/NUL/control-char strings cleanly', async () => {
+    await fc.assert(
       fc.property(poisonedHeaderValueArb, (badETag) => {
         const updateParsed = UpdateWikiPageSchema.safeParse({
           wikiId: 'wiki-1',
@@ -122,8 +122,8 @@ void describe('Category 4 Property Guard 1: HTTP header injection & control-char
     );
   });
 
-  void it('accepts safe printable ETags and never emits control characters in If-Match', () => {
-    fc.assert(
+  void it('accepts safe printable ETags and never emits control characters in If-Match', async () => {
+    await fc.assert(
       fc.property(printableAsciiFragmentArb, (safeETag) => {
         const updateParsed = UpdateWikiPageSchema.safeParse({
           wikiId: 'wiki-1',
@@ -150,9 +150,9 @@ void describe('Category 4 Property Guard 1: HTTP header injection & control-char
     );
   });
 
-  void it('buildSingleOpBatchPayload rejects CR, LF, and NUL in target URL and boundary', () => {
+  void it('buildSingleOpBatchPayload rejects CR, LF, and NUL in target URL and boundary', async () => {
     const crLfNulArb = fc.constantFrom('\r', '\n', '\r\n', '\u0000');
-    fc.assert(
+    await fc.assert(
       fc.property(
         printableAsciiFragmentArb,
         crLfNulArb,
@@ -173,8 +173,8 @@ void describe('Category 4 Property Guard 1: HTTP header injection & control-char
     );
   });
 
-  void it('buildMyWorkItemsWiql rejects control characters in projectId, states, and workItemTypes', () => {
-    fc.assert(
+  void it('buildMyWorkItemsWiql rejects control characters in projectId, states, and workItemTypes', async () => {
+    await fc.assert(
       fc.property(poisonedHeaderValueArb, (poisoned) => {
         assert.throws(
           () => buildMyWorkItemsWiql({ mode: 'assigned', projectId: poisoned }),
@@ -197,8 +197,8 @@ void describe('Category 4 Property Guard 1: HTTP header injection & control-char
     );
   });
 
-  void it('createBasicAuthHeader never emits CR/LF/control chars for any arbitrary PAT string', () => {
-    fc.assert(
+  void it('createBasicAuthHeader never emits CR/LF/control chars for any arbitrary PAT string', async () => {
+    await fc.assert(
       fc.property(fc.string({ minLength: 0, maxLength: 64 }), (pat) => {
         const header = createBasicAuthHeader(pat);
         assert.strictEqual(header.startsWith('Basic '), true);
@@ -210,8 +210,8 @@ void describe('Category 4 Property Guard 1: HTTP header injection & control-char
 });
 
 void describe('Category 4 Property Guard 2: Pagination ceiling & AJV outputSchema invariants', () => {
-  void it('WIQL pagination ceiling invariant: hasMore === true implies skip + count < MAX_WIQL_TOP', () => {
-    fc.assert(
+  void it('WIQL pagination ceiling invariant: hasMore === true implies skip + count < MAX_WIQL_TOP', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: MAX_WIQL_TOP - 1 }),
         fc.integer({ min: 1, max: 200 }),
@@ -251,8 +251,8 @@ void describe('Category 4 Property Guard 2: Pagination ceiling & AJV outputSchem
     );
   });
 
-  void it('buildRecentActivityResponse advances strictly when hasMore === true and always passes AJV', () => {
-    fc.assert(
+  void it('buildRecentActivityResponse advances strictly when hasMore === true and always passes AJV', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 60 }),
         fc.integer({ min: 1, max: 40 }),
@@ -295,8 +295,8 @@ void describe('Category 4 Property Guard 2: Pagination ceiling & AJV outputSchem
     );
   });
 
-  void it('normalizeBacklogWorkItems advances strictly when hasMore === true and always passes AJV', () => {
-    fc.assert(
+  void it('normalizeBacklogWorkItems advances strictly when hasMore === true and always passes AJV', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 60 }),
         fc.integer({ min: 1, max: 40 }),
@@ -341,7 +341,7 @@ void describe('Category 4 Property Guard 2: Pagination ceiling & AJV outputSchem
     );
   });
 
-  void it('mergeMyPullRequests never returns count=0 with hasMore=true across all roles, overlaps, invalid IDs, and MAX_COMBINED_MY_PR_FETCH_TOP', () => {
+  void it('mergeMyPullRequests never returns count=0 with hasMore=true across all roles, overlaps, invalid IDs, and MAX_COMBINED_MY_PR_FETCH_TOP', async () => {
     const roleArb = fc.constantFrom(
       'all' as const,
       'author' as const,
@@ -363,7 +363,7 @@ void describe('Category 4 Property Guard 2: Pagination ceiling & AJV outputSchem
       ),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         roleArb,
         fc.array(prEntryArb, { minLength: 0, maxLength: 30 }),
@@ -400,8 +400,8 @@ void describe('Category 4 Property Guard 2: Pagination ceiling & AJV outputSchem
     );
   });
 
-  void it('mergeMyPullRequests, aggregateMyBranches, normalizeMyPipelineRuns, and normalizeMyApprovals always satisfy count bounds and AJV outputSchema', () => {
-    fc.assert(
+  void it('mergeMyPullRequests, aggregateMyBranches, normalizeMyPipelineRuns, and normalizeMyApprovals always satisfy count bounds and AJV outputSchema', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 25 }),
         fc.integer({ min: 1, max: 20 }),
@@ -486,7 +486,7 @@ void describe('Category 4 Property Guard 2: Pagination ceiling & AJV outputSchem
 });
 
 void describe('Category 4 Property Guard 3: Zero-value & whitespace-only boundary parity (#556, #562, #567, #568)', () => {
-  void it('days=0 in compileAnalyticsMetricPreset always emits a lookback filter clause across all 6 metrics', () => {
+  void it('days=0 in compileAnalyticsMetricPreset always emits a lookback filter clause across all 6 metrics', async () => {
     const metricArb = fc.constantFrom(
       'pipeline_pass_rate' as const,
       'pipeline_duration_percentiles' as const,
@@ -499,7 +499,7 @@ void describe('Category 4 Property Guard 3: Zero-value & whitespace-only boundar
       .integer({ min: 1_577_836_800_000, max: 1_893_456_000_000 })
       .map((ms) => new Date(ms));
 
-    fc.assert(
+    await fc.assert(
       fc.property(metricArb, validDateArb, (metric, now) => {
         const compiled = compileAnalyticsMetricPreset(
           { metric, days: 0, scope: 'project', version: 'v4.0-preview' },
@@ -514,8 +514,8 @@ void describe('Category 4 Property Guard 3: Zero-value & whitespace-only boundar
     );
   });
 
-  void it('priority=0 in buildCreatePatchDocument always emits Priority=0 patch operation', () => {
-    fc.assert(
+  void it('priority=0 in buildCreatePatchDocument always emits Priority=0 patch operation', async () => {
+    await fc.assert(
       fc.property(printableAsciiFragmentArb, (title) => {
         const doc = buildCreatePatchDocument({ title, priority: 0 });
         const priorityOp = doc.find(
@@ -540,7 +540,7 @@ void describe('Category 4 Property Guard 3: Zero-value & whitespace-only boundar
       .map((chars) => chars.join(''));
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         whitespaceArb,
         fc.integer({ min: 1, max: 10_000 }),
         async (blankProject, workItemId) => {
@@ -564,7 +564,7 @@ void describe('Category 4 Property Guard 3: Zero-value & whitespace-only boundar
     );
   });
 
-  void it('normalizeUniqueStrings drops blanks, deduplicates case-insensitively preserving first-seen casing, and is idempotent', () => {
+  void it('normalizeUniqueStrings drops blanks, deduplicates case-insensitively preserving first-seen casing, and is idempotent', async () => {
     const entryArb = fc.oneof(
       fc.constant(''),
       fc.constant('   '),
@@ -586,7 +586,7 @@ void describe('Category 4 Property Guard 3: Zero-value & whitespace-only boundar
         .map(([l, core, r]) => `${l}${core}${r}`),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(entryArb, { minLength: 0, maxLength: 20 }),
         (raw) => {

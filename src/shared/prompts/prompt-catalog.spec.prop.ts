@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../errors/azure-devops-errors.ts';
 import {
   PROMPT_NAMES,
@@ -28,8 +28,8 @@ function hasForbiddenControlByte(text: string): boolean {
 }
 
 void describe('prompt-catalog property tests', () => {
-  void it('never leaks Bearer/Basic tokens, URL credentials, or forbidden control bytes in rendered prompts', () => {
-    fc.assert(
+  void it('never leaks Bearer/Basic tokens, URL credentials, or forbidden control bytes in rendered prompts', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...PROMPT_NAMES),
         safeIdentifierArb,
@@ -89,8 +89,8 @@ void describe('prompt-catalog property tests', () => {
     );
   });
 
-  void it('sanitizePromptValue is idempotent and strips all forbidden control bytes', () => {
-    fc.assert(
+  void it('sanitizePromptValue is idempotent and strips all forbidden control bytes', async () => {
+    await fc.assert(
       fc.property(fc.string({ minLength: 0, maxLength: 100 }), (raw) => {
         const once = sanitizePromptValue(raw);
         const twice = sanitizePromptValue(once);
@@ -101,7 +101,7 @@ void describe('prompt-catalog property tests', () => {
     );
   });
 
-  void it('missing or whitespace-only required arguments always fail with AzureDevOpsValidationError', () => {
+  void it('missing or whitespace-only required arguments always fail with AzureDevOpsValidationError', async () => {
     const blankArb = fc
       .array(fc.constantFrom(' ', '\t', '\n', '\r', '\u0000'), {
         minLength: 0,
@@ -109,7 +109,7 @@ void describe('prompt-catalog property tests', () => {
       })
       .map((chars) => chars.join(''));
 
-    fc.assert(
+    await fc.assert(
       fc.property(blankArb, (blank) => {
         assert.throws(
           () =>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   MAX_TASK_TTL_MS,
   MIN_TASK_TTL_MS,
@@ -14,8 +14,8 @@ import {
 } from './task-store-core.ts';
 
 void describe('task-store-core property-based tests', () => {
-  void it('clampTaskTtlMs always returns an integer in [MIN_TASK_TTL_MS, MAX_TASK_TTL_MS]', () => {
-    fc.assert(
+  void it('clampTaskTtlMs always returns an integer in [MIN_TASK_TTL_MS, MAX_TASK_TTL_MS]', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.constant(undefined),
@@ -34,7 +34,7 @@ void describe('task-store-core property-based tests', () => {
     );
   });
 
-  void it('preserves capacity bound, terminal immutability, and full pagination coverage under arbitrary command sequences', () => {
+  void it('preserves capacity bound, terminal immutability, and full pagination coverage under arbitrary command sequences', async () => {
     type Cmd =
       | { kind: 'create'; id: string; dt: number; ttl?: number | null }
       | { kind: 'complete'; id: string; dt: number; failed: boolean }
@@ -65,7 +65,7 @@ void describe('task-store-core property-based tests', () => {
       }),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 4 }),
         fc.array(cmdArb, { minLength: 1, maxLength: 30 }),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   compareText,
   parseIsoDateInput,
@@ -17,8 +17,8 @@ const isoDateArb = fc
   .map((date) => date.toISOString().slice(0, 10));
 
 void describe('planning-primitives properties', () => {
-  void it('round-trips every real calendar date to UTC midnight', () => {
-    fc.assert(
+  void it('round-trips every real calendar date to UTC midnight', async () => {
+    await fc.assert(
       fc.property(isoDateArb, (text) => {
         assert.strictEqual(
           parseIsoDateInput(text, 'f').toISOString(),
@@ -28,8 +28,8 @@ void describe('planning-primitives properties', () => {
     );
   });
 
-  void it('accepts a range exactly when start <= end', () => {
-    fc.assert(
+  void it('accepts a range exactly when start <= end', async () => {
+    await fc.assert(
       fc.property(isoDateArb, isoDateArb, (a, b) => {
         const ordered = a <= b;
         if (ordered) {
@@ -42,8 +42,8 @@ void describe('planning-primitives properties', () => {
     );
   });
 
-  void it('compareText is antisymmetric and agrees with sort order', () => {
-    fc.assert(
+  void it('compareText is antisymmetric and agrees with sort order', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.string(), (a, b) => {
         assert.ok(compareText(a, b) === -compareText(b, a));
         assert.strictEqual(compareText(a, a), 0);
@@ -51,8 +51,8 @@ void describe('planning-primitives properties', () => {
     );
   });
 
-  void it('roundCapacity is idempotent and stays within half a cent', () => {
-    fc.assert(
+  void it('roundCapacity is idempotent and stays within half a cent', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 0, max: 10_000, noNaN: true }), (value) => {
         const rounded = roundCapacity(value);
         assert.strictEqual(roundCapacity(rounded), rounded);

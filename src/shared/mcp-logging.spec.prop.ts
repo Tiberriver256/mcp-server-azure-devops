@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from './errors/azure-devops-errors.ts';
 import {
   DEFAULT_MCP_LOG_LEVEL,
@@ -21,8 +21,8 @@ const logLevelArb: fc.Arbitrary<McpLogLevel> = fc.constantFrom(
 const secretTokenArb = fc.stringMatching(/^[A-Za-z0-9._-]{20,40}$/);
 
 void describe('mcp-logging properties and unit coverage', () => {
-  void it('shouldEmitMcpLog is monotonic in message severity and antimonotonic in threshold', () => {
-    fc.assert(
+  void it('shouldEmitMcpLog is monotonic in message severity and antimonotonic in threshold', async () => {
+    await fc.assert(
       fc.property(logLevelArb, logLevelArb, (msgLevel, minLevel) => {
         const emitted = shouldEmitMcpLog(msgLevel, minLevel);
         assert.strictEqual(
@@ -51,13 +51,13 @@ void describe('mcp-logging properties and unit coverage', () => {
     );
   });
 
-  void it('isMcpLogLevel and parseMcpLogLevel accept all 8 RFC 5424 levels and reject any other input', () => {
+  void it('isMcpLogLevel and parseMcpLogLevel accept all 8 RFC 5424 levels and reject any other input', async () => {
     for (const level of MCP_LOG_LEVELS) {
       assert.strictEqual(isMcpLogLevel(level), true);
       assert.strictEqual(parseMcpLogLevel(level), level);
     }
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc
@@ -83,8 +83,8 @@ void describe('mcp-logging properties and unit coverage', () => {
     );
   });
 
-  void it('sanitizeMcpLogData and formatMcpLogNotification redact Bearer, Basic, and URL secrets recursively without mutating input', () => {
-    fc.assert(
+  void it('sanitizeMcpLogData and formatMcpLogNotification redact Bearer, Basic, and URL secrets recursively without mutating input', async () => {
+    await fc.assert(
       fc.property(logLevelArb, secretTokenArb, (level, secret) => {
         const input = {
           msg: `Authorization: Bearer ${secret}`,

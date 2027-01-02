@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type {
   GitBranchStats,
   GitItem,
@@ -170,8 +170,8 @@ const pipelineRefArb: fc.Arbitrary<PipelineReference | undefined> = fc.option(
 );
 
 void describe('pure core 1: pull-requests check-mapper properties', () => {
-  void it('buildPolicyArtifactId formats exact VSTFS CodeReviewId URI and parseIdFromUri recovers trailing integer', () => {
-    fc.assert(
+  void it('buildPolicyArtifactId formats exact VSTFS CodeReviewId URI and parseIdFromUri recovers trailing integer', async () => {
+    await fc.assert(
       fc.property(segArb, positiveIntArb, (projectId, prId) => {
         const uri = buildPolicyArtifactId(projectId, prId);
         assert.strictEqual(
@@ -184,8 +184,8 @@ void describe('pure core 1: pull-requests check-mapper properties', () => {
     );
   });
 
-  void it('parseNumeric handles finite numbers & numeric strings and rejects NaN/Infinity/blank', () => {
-    fc.assert(
+  void it('parseNumeric handles finite numbers & numeric strings and rejects NaN/Infinity/blank', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: -1_000_000, max: 1_000_000 }), (n) => {
         assert.strictEqual(parseNumeric(n), n);
         assert.strictEqual(parseNumeric(`  ${n}  `), n);
@@ -198,8 +198,8 @@ void describe('pure core 1: pull-requests check-mapper properties', () => {
     }
   });
 
-  void it('parsePipelineReferenceFromUrl enforces query precedence, pathname branches, and malformed URL fallback', () => {
-    fc.assert(
+  void it('parsePipelineReferenceFromUrl enforces query precedence, pathname branches, and malformed URL fallback', async () => {
+    await fc.assert(
       fc.property(
         positiveIntArb,
         positiveIntArb,
@@ -256,8 +256,8 @@ void describe('pure core 1: pull-requests check-mapper properties', () => {
     }
   });
 
-  void it('extractPipelineReferenceFromObject enforces direct field precedence over nested and URL fallbacks', () => {
-    fc.assert(
+  void it('extractPipelineReferenceFromObject enforces direct field precedence over nested and URL fallbacks', async () => {
+    await fc.assert(
       fc.property(
         positiveIntArb,
         positiveIntArb,
@@ -334,8 +334,8 @@ void describe('pure core 1: pull-requests check-mapper properties', () => {
     assert.strictEqual(extractPipelineReferenceFromObject({}), undefined);
   });
 
-  void it('mergePipelineReferences is associative with left-most defined precedence', () => {
-    fc.assert(
+  void it('mergePipelineReferences is associative with left-most defined precedence', async () => {
+    await fc.assert(
       fc.property(pipelineRefArb, pipelineRefArb, pipelineRefArb, (a, b, c) => {
         const left = mergePipelineReferences(mergePipelineReferences(a, b), c);
         const right = mergePipelineReferences(a, mergePipelineReferences(b, c));
@@ -347,7 +347,7 @@ void describe('pure core 1: pull-requests check-mapper properties', () => {
     );
   });
 
-  void it('mapStatusRecord preserves targetUrl > context > properties precedence and maps every SDK GitStatusState to its camelCase name', () => {
+  void it('mapStatusRecord preserves targetUrl > context > properties precedence and maps every SDK GitStatusState to its camelCase name', async () => {
     const expectedGitStatusNames: ReadonlyArray<
       readonly [GitStatusState, string]
     > = [
@@ -364,7 +364,7 @@ void describe('pure core 1: pull-requests check-mapper properties', () => {
     ).length;
     assert.strictEqual(expectedGitStatusNames.length, sdkNumericStateCount);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...expectedGitStatusNames),
         positiveIntArb,
@@ -410,7 +410,7 @@ void describe('pure core 1: pull-requests check-mapper properties', () => {
     );
   });
 
-  void it('mapEvaluationRecord preserves settings > context > URL precedence and maps every SDK PolicyEvaluationStatus to its camelCase name', () => {
+  void it('mapEvaluationRecord preserves settings > context > URL precedence and maps every SDK PolicyEvaluationStatus to its camelCase name', async () => {
     const expectedPolicyStatusNames: ReadonlyArray<
       readonly [PolicyEvaluationStatus, string]
     > = [
@@ -426,7 +426,7 @@ void describe('pure core 1: pull-requests check-mapper properties', () => {
     ).length;
     assert.strictEqual(expectedPolicyStatusNames.length, sdkNumericPolicyCount);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...expectedPolicyStatusNames),
         positiveIntArb,
@@ -510,8 +510,8 @@ void describe('pure core 2: pipelines test-results-aggregator properties', () =>
     ['Point', ResultDetails.Point],
   ];
 
-  void it('resolveTestOutcomes deduplicates preserving first-seen order and matches SDK TestOutcome values', () => {
-    fc.assert(
+  void it('resolveTestOutcomes deduplicates preserving first-seen order and matches SDK TestOutcome values', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom(...outcomePairs), {
           minLength: 1,
@@ -540,8 +540,8 @@ void describe('pure core 2: pipelines test-results-aggregator properties', () =>
     assert.throws(() => resolveTestOutcomes([]), AzureDevOpsValidationError);
   });
 
-  void it('resolveTestResultsQueryOptions computes effectivePerRunTop independently, obeys API ceilings, and rejects invalid options', () => {
-    fc.assert(
+  void it('resolveTestResultsQueryOptions computes effectivePerRunTop independently, obeys API ceilings, and rejects invalid options', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: MAX_TOTAL_RESULTS }),
         fc.constantFrom(...detailsPairs),
@@ -590,7 +590,7 @@ void describe('pure core 2: pipelines test-results-aggregator properties', () =>
     );
 
     // Invalid maxResults: <= 0, > MAX_TOTAL_RESULTS, non-integer, NaN
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.integer({ min: -1000, max: 0 }),
@@ -615,7 +615,7 @@ void describe('pure core 2: pipelines test-results-aggregator properties', () =>
     );
 
     // Invalid skip: negative or non-integer
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.integer({ min: -1000, max: -1 }),
@@ -633,8 +633,8 @@ void describe('pure core 2: pipelines test-results-aggregator properties', () =>
     );
   });
 
-  void it('computeFailedTestsCount strictly enforces 4-tier precedence, Aborted/Error stats, and zero floor when passed > total', () => {
-    fc.assert(
+  void it('computeFailedTestsCount strictly enforces 4-tier precedence, Aborted/Error stats, and zero floor when passed > total', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 500 }),
         fc.integer({ min: 0, max: 500 }),
@@ -710,8 +710,8 @@ void describe('pure core 2: pipelines test-results-aggregator properties', () =>
     );
   });
 
-  void it('summarizeTestRuns and aggregateBuildTestResults obey declarative truncation invariant, item ordering, and null/nested edge cases', () => {
-    fc.assert(
+  void it('summarizeTestRuns and aggregateBuildTestResults obey declarative truncation invariant, item ordering, and null/nested edge cases', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({
@@ -885,8 +885,8 @@ void describe('pure core 2: pipelines test-results-aggregator properties', () =>
 });
 
 void describe('pure core 3: pipelines artifact-mapping properties', () => {
-  void it('extractContainerInfo and mapBuildArtifact parse containerId and optional rootPath', () => {
-    fc.assert(
+  void it('extractContainerInfo and mapBuildArtifact parse containerId and optional rootPath', async () => {
+    await fc.assert(
       fc.property(
         positiveIntArb,
         fc.array(segArb, { minLength: 0, maxLength: 3 }),
@@ -916,8 +916,8 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
     );
   });
 
-  void it('makeRelativePath strips longest matching prefix regardless of prefix array order', () => {
-    fc.assert(
+  void it('makeRelativePath strips longest matching prefix regardless of prefix array order', async () => {
+    await fc.assert(
       fc.property(
         segArb,
         segArb,
@@ -938,8 +938,8 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
     );
   });
 
-  void it('mapContainerItems deduplicates, sorts with localeCompare, and enforces maxItems cap', () => {
-    fc.assert(
+  void it('mapContainerItems deduplicates, sorts with localeCompare, and enforces maxItems cap', async () => {
+    await fc.assert(
       fc.property(
         segArb,
         fc.array(
@@ -986,7 +986,7 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
     );
   });
 
-  void it('mapZipArtifactEntries synthesizes implicit parent folders for prefix-free file paths, sorts, and caps at maxItems', () => {
+  void it('mapZipArtifactEntries synthesizes implicit parent folders for prefix-free file paths, sorts, and caps at maxItems', async () => {
     // Prefix-free file paths: directory segments contain no '.', final leaf ends with '.bin'
     const prefixFreeFilePartsArb = fc
       .tuple(
@@ -995,7 +995,7 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
       )
       .map(([dirs, leaf]) => [...dirs, leaf]);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         dirSegArb,
         fc.uniqueArray(prefixFreeFilePartsArb, {
@@ -1097,8 +1097,8 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
     ]);
   });
 
-  void it('mergeArtifactItemResults deduplicates across batches, sorts, and tracks truncation', () => {
-    fc.assert(
+  void it('mergeArtifactItemResults deduplicates across batches, sorts, and tracks truncation', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({
@@ -1149,8 +1149,8 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
     );
   });
 
-  void it('Wave A pure core: normalizeArtifactPath, buildContainerPathCandidates, and selectZipEntry invariants', () => {
-    fc.assert(
+  void it('Wave A pure core: normalizeArtifactPath, buildContainerPathCandidates, and selectZipEntry invariants', async () => {
+    await fc.assert(
       fc.property(
         dirSegArb,
         fc.option(dirSegArb, { nil: undefined }),
@@ -1238,8 +1238,8 @@ void describe('pure core 4: repositories list-branches branch-query properties',
     .array(segArb, { minLength: 1, maxLength: 3 })
     .map((parts) => parts.join('/'));
 
-  void it('normalizeBranchFilter is idempotent across nested slash branches and never produces double heads/ or refs/heads/ prefixes', () => {
-    fc.assert(
+  void it('normalizeBranchFilter is idempotent across nested slash branches and never produces double heads/ or refs/heads/ prefixes', async () => {
+    await fc.assert(
       fc.property(
         fc.option(
           fc.oneof(
@@ -1263,8 +1263,8 @@ void describe('pure core 4: repositories list-branches branch-query properties',
     );
   });
 
-  void it('isLegacyRefsApiVersion & resolveRefsRequestUrl strip $top and continuationToken iff major < 6, handle -preview.N and malformed URLs', () => {
-    fc.assert(
+  void it('isLegacyRefsApiVersion & resolveRefsRequestUrl strip $top and continuationToken iff major < 6, handle -preview.N and malformed URLs', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 10 }),
         fc.integer({ min: 0, max: 3 }),
@@ -1315,8 +1315,8 @@ void describe('pure core 4: repositories list-branches branch-query properties',
     assert.strictEqual(stripLegacyPaginationParams('not a url'), 'not a url');
   });
 
-  void it('buildListBranchesQuery validates repositoryId, top, whitespace filter with includeMyBranches, and latestStatusesOnly', () => {
-    fc.assert(
+  void it('buildListBranchesQuery validates repositoryId, top, whitespace filter with includeMyBranches, and latestStatusesOnly', async () => {
+    await fc.assert(
       fc.property(
         segArb,
         fc.option(
@@ -1388,7 +1388,7 @@ void describe('pure core 4: repositories list-branches branch-query properties',
     }
 
     // Out-of-range or non-integer top throws
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.integer({ min: -100, max: 0 }),
@@ -1412,8 +1412,8 @@ void describe('pure core 4: repositories list-branches branch-query properties',
     );
   });
 
-  void it('mapBranchRefs and enrichBranchesWithStats handle nested slash names and partial/missing stats', () => {
-    fc.assert(
+  void it('mapBranchRefs and enrichBranchesWithStats handle nested slash names and partial/missing stats', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(nestedBranchNameArb, { minLength: 1, maxLength: 8 }),
         fc.array(segArb, { maxLength: 4 }),
@@ -1487,13 +1487,13 @@ void describe('pure core 4: repositories list-branches branch-query properties',
 });
 
 void describe('pure core 5: repositories tree-builder properties', () => {
-  void it('compareGitItems places all folders strictly before files and orders identically typed paths with localeCompare', () => {
+  void it('compareGitItems places all folders strictly before files and orders identically typed paths with localeCompare', async () => {
     const gitItemArb: fc.Arbitrary<GitItem> = fc.record({
       path: segArb.map((s) => `/${s}`),
       isFolder: fc.boolean(),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(gitItemArb, gitItemArb, (a, b) => {
         assert.strictEqual(compareGitItems(a, a), 0);
         assert.strictEqual(compareGitItems(b, b), 0);
@@ -1512,8 +1512,8 @@ void describe('pure core 5: repositories tree-builder properties', () => {
     );
   });
 
-  void it('buildFullRepositoryTree, createTreeStructure, and formatRepositoryTree preserve concrete hierarchy and ASCII lines', () => {
-    fc.assert(
+  void it('buildFullRepositoryTree, createTreeStructure, and formatRepositoryTree preserve concrete hierarchy and ASCII lines', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(
           fc.record({
@@ -1661,8 +1661,8 @@ void describe('pure core 5: repositories tree-builder properties', () => {
     );
   });
 
-  void it('processTreeLevel enforces fileMatcher on files only, excludes Bad items and excludedPath, and tracks exact stats & expansion', () => {
-    fc.assert(
+  void it('processTreeLevel enforces fileMatcher on files only, excludes Bad items and excludedPath, and tracks exact stats & expansion', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(
           fc.record({
@@ -1739,7 +1739,7 @@ void describe('pure core 5: repositories tree-builder properties', () => {
 });
 
 void describe('in-place export 6: manage-pull-request-reviewers properties', () => {
-  void it('collectReviewerEntries drops whitespace-only entries, honors id > reviewer and explicit whitespace id, preserves order across reviewers + legacy reviewerId, and scopes isRequired overrides', () => {
+  void it('collectReviewerEntries drops whitespace-only entries, honors id > reviewer and explicit whitespace id, preserves order across reviewers + legacy reviewerId, and scopes isRequired overrides', async () => {
     const blankArb = fc.constantFrom('', '   ', '\t', ' \n ');
     const blankReviewerInputArb: fc.Arbitrary<ReviewerInput> = fc.oneof(
       blankArb,
@@ -1751,7 +1751,7 @@ void describe('in-place export 6: manage-pull-request-reviewers properties', () 
     );
 
     // (a) Whitespace-only inputs always produce []
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(blankReviewerInputArb, { maxLength: 8 }),
         fc.option(blankArb, { nil: undefined }),
@@ -1771,7 +1771,7 @@ void describe('in-place export 6: manage-pull-request-reviewers properties', () 
     );
 
     // (b) & (c) id beats reviewer when both present; explicit whitespace id suppresses reviewer fallback; undefined id uses reviewer
-    fc.assert(
+    await fc.assert(
       fc.property(
         segArb,
         segArb,
@@ -1823,7 +1823,7 @@ void describe('in-place export 6: manage-pull-request-reviewers properties', () 
     );
 
     // (d) & (e) Ordering preserved across reviewers array + legacy reviewerId; entry-level isRequired vs top-level fallback
-    fc.assert(
+    await fc.assert(
       fc.property(
         segArb,
         segArb,
@@ -1874,8 +1874,8 @@ void describe('in-place export 6: manage-pull-request-reviewers properties', () 
     );
   });
 
-  void it('finalizeReviewerMutationResults partitions results, rethrows single all-fail error, and aggregates multi-fail errors', () => {
-    fc.assert(
+  void it('finalizeReviewerMutationResults partitions results, rethrows single all-fail error, and aggregates multi-fail errors', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom<'add' | 'update' | 'remove'>('add', 'update', 'remove'),
         fc.array(
@@ -1951,7 +1951,7 @@ void describe('in-place export 6: manage-pull-request-reviewers properties', () 
 });
 
 void describe('in-place export 7: test-plans test-cases properties', () => {
-  void it('buildCreateTestCasePatch enforces invariants and emits all optional field/steps/relation patch ops', () => {
+  void it('buildCreateTestCasePatch enforces invariants and emits all optional field/steps/relation patch ops', async () => {
     const stepArb = fc.record({
       action: fc.string({ minLength: 1, maxLength: 24 }),
       expectedResult: fc.option(fc.string({ maxLength: 24 }), {
@@ -1959,7 +1959,7 @@ void describe('in-place export 7: test-plans test-cases properties', () => {
       }),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         segArb,
         fc.option(fc.oneof(fc.constant(''), segArb), { nil: undefined }),
@@ -2106,7 +2106,7 @@ void describe('in-place export 7: test-plans test-cases properties', () => {
     );
   });
 
-  void it('wrapSuiteAttachFailure preserves error subclass and wraps non-Error throwables into AzureDevOpsError', () => {
+  void it('wrapSuiteAttachFailure preserves error subclass and wraps non-Error throwables into AzureDevOpsError', async () => {
     const errorFactories = [
       {
         ctor: AzureDevOpsValidationError,
@@ -2130,7 +2130,7 @@ void describe('in-place export 7: test-plans test-cases properties', () => {
       },
     ] as const;
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         positiveIntArb,
         positiveIntArb,
@@ -2178,7 +2178,7 @@ void describe('Wave A pure core 8: analytics metric-presets properties', () => {
     'work_item_counts',
   ] as const;
 
-  void it('compileAnalyticsMetricPreset is deterministic, formats UTC bounds independently, passes validateAnalyticsQuery across optional filter subsets, and executes filterRow & enrichRow', () => {
+  void it('compileAnalyticsMetricPreset is deterministic, formats UTC bounds independently, passes validateAnalyticsQuery across optional filter subsets, and executes filterRow & enrichRow', async () => {
     const labelArb = fc.string({
       unit: fc.constantFrom('a', 'B', '1', "'", ' ', '/', '-'),
       minLength: 1,
@@ -2186,7 +2186,7 @@ void describe('Wave A pure core 8: analytics metric-presets properties', () => {
     });
     const pad2 = (n: number): string => String(n).padStart(2, '0');
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...metricNames),
         fc.integer({ min: 1_577_836_800_000, max: 1_924_905_600_000 }),
@@ -2373,8 +2373,8 @@ void describe('Wave A pure core 8: analytics metric-presets properties', () => {
 });
 
 void describe('Wave A pure core 9: create-commit commit-staging properties', () => {
-  void it('stageCommitChanges composes multi-edit search/replace cleanly and cancels add+delete pairs', () => {
-    fc.assert(
+  void it('stageCommitChanges composes multi-edit search/replace cleanly and cancels add+delete pairs', async () => {
+    await fc.assert(
       fc.property(
         dirSegArb,
         fc.stringMatching(/^[a-zA-Z0-9 _-]{3,16}$/),
@@ -2450,7 +2450,7 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
     );
   });
 
-  void it('randomized stateful command sequences over stageCommitChanges, applyStagedChange, and getRequiredHeadFetch satisfy all 6 staging invariants', () => {
+  void it('randomized stateful command sequences over stageCommitChanges, applyStagedChange, and getRequiredHeadFetch satisfy all 6 staging invariants', async () => {
     const makeAddPatch = (relPath: string, line: string): string =>
       [
         '--- /dev/null',
@@ -2511,7 +2511,7 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
       token: dirSegArb,
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.tuple(fc.boolean(), fc.boolean(), fc.boolean()),
         fc.tuple(dirSegArb, dirSegArb, dirSegArb),
@@ -2741,7 +2741,7 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
     );
 
     // Direct property targeting all 6 invariants deterministically on every run
-    fc.assert(
+    await fc.assert(
       fc.property(dirSegArb, dirSegArb, dirSegArb, (fileSlug, v1, v2) => {
         const relPath = `src/${fileSlug}.txt`;
         const missingPath = `src/missing-${fileSlug}.txt`;
@@ -2842,7 +2842,7 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
     );
   });
 
-  void it('planCommitHeadFetches produces the exact same ordered HEAD fetch set as sequential getRequiredHeadFetch calls', () => {
+  void it('planCommitHeadFetches produces the exact same ordered HEAD fetch set as sequential getRequiredHeadFetch calls', async () => {
     const makeAddPatch = (relPath: string, line: string): string =>
       [
         '--- /dev/null',
@@ -2884,7 +2884,7 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
       token: dirSegArb,
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(commandArb, { minLength: 0, maxLength: 16 }),
         (commands) => {
@@ -2985,8 +2985,8 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
 });
 
 void describe('Wave A pure core 10: shared http-primitives properties', () => {
-  void it('isSameOrigin enforces http/https schemes and rejects credentials', () => {
-    fc.assert(
+  void it('isSameOrigin enforces http/https schemes and rejects credentials', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('http:', 'https:'),
         fc.constantFrom('dev.azure.com', 'ado.corp.local', '127.0.0.1'),
@@ -3033,8 +3033,8 @@ void describe('Wave A pure core 10: shared http-primitives properties', () => {
     );
   });
 
-  void it('sanitizeUrlForError strips credentials/query/hash, buildRequestUrl preserves hash, and extractHeader is case-insensitive', () => {
-    fc.assert(
+  void it('sanitizeUrlForError strips credentials/query/hash, buildRequestUrl preserves hash, and extractHeader is case-insensitive', async () => {
+    await fc.assert(
       fc.property(
         dirSegArb,
         dirSegArb,
@@ -3083,7 +3083,7 @@ void describe('Wave A pure core 10: shared http-primitives properties', () => {
     assert.strictEqual(extractHeader(null, 'etag'), undefined);
   });
 
-  void it('parseRetryAfterValue always returns a valid Date bounded in [nowMs, nowMs + 86_400_000] with strict numeric/date/fallback rules', () => {
+  void it('parseRetryAfterValue always returns a valid Date bounded in [nowMs, nowMs + 86_400_000] with strict numeric/date/fallback rules', async () => {
     const MAX_WINDOW_MS = 86_400_000;
     const DEFAULT_FALLBACK_MS = 60_000;
     const nowMsArb = fc.integer({ min: 0, max: 4_102_444_800_000 });
@@ -3099,7 +3099,7 @@ void describe('Wave A pure core 10: shared http-primitives properties', () => {
     };
 
     // Non-negative integer strings (in-range, > 86400, and huge overflow strings)
-    fc.assert(
+    await fc.assert(
       fc.property(
         nowMsArb,
         fc.integer({ min: 0, max: 86_400 }),
@@ -3130,7 +3130,7 @@ void describe('Wave A pure core 10: shared http-primitives properties', () => {
     );
 
     // Negative, float, scientific-notation, signed positive, malformed, blank, and undefined inputs fall back to nowMs + 60_000
-    fc.assert(
+    await fc.assert(
       fc.property(
         nowMsArb,
         fc.oneof(
@@ -3164,7 +3164,7 @@ void describe('Wave A pure core 10: shared http-primitives properties', () => {
     );
 
     // Past, in-window, and far-future RFC 9110 IMF-fixdate HTTP-dates
-    fc.assert(
+    await fc.assert(
       fc.property(
         nowMsArb,
         fc.integer({ min: 1, max: 100_000 }),
@@ -3204,11 +3204,11 @@ void describe('Wave A pure core 10: shared http-primitives properties', () => {
     );
   });
 
-  void it('extractETag and extractRawETag handle weak, strong, unquoted, whitespace-padded, case-insensitive, and blank/undefined ETags', () => {
+  void it('extractETag and extractRawETag handle weak, strong, unquoted, whitespace-padded, case-insensitive, and blank/undefined ETags', async () => {
     const etagTokenArb = fc.stringMatching(/^[a-zA-Z0-9._:-]{1,20}$/);
     const headerKeyArb = fc.constantFrom('etag', 'ETag', 'ETAG', 'eTaG');
 
-    fc.assert(
+    await fc.assert(
       fc.property(etagTokenArb, headerKeyArb, (tag, key) => {
         const strongHeader = `"${tag}"`;
         const weakHeader = `W/"${tag}"`;
@@ -3278,8 +3278,8 @@ void describe('Wave A pure core 10: shared http-primitives properties', () => {
 void describe('Wave A pure core 11: transport http-security-policy properties', () => {
   const octetArb = fc.integer({ min: 0, max: 255 });
 
-  void it('parseIpAddress and normalizeTrustedProxies match IPv4 and IPv4-mapped IPv6 CIDRs consistently', () => {
-    fc.assert(
+  void it('parseIpAddress and normalizeTrustedProxies match IPv4 and IPv4-mapped IPv6 CIDRs consistently', async () => {
+    await fc.assert(
       fc.property(
         octetArb,
         octetArb,
@@ -3330,14 +3330,14 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     );
   });
 
-  void it('normalizeTrustedProxies matches exact IPv4/IPv6 entries and full 8-hextet vs compressed IPv6 CIDRs consistently', () => {
+  void it('normalizeTrustedProxies matches exact IPv4/IPv6 entries and full 8-hextet vs compressed IPv6 CIDRs consistently', async () => {
     const hextetArb = fc
       .integer({ min: 1, max: 0xffff })
       .map((n) => n.toString(16));
     const pad4 = (hex: string): string => hex.padStart(4, '0');
     const portArb = fc.integer({ min: 1, max: 65535 });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         octetArb,
         octetArb,
@@ -3414,7 +3414,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     );
   });
 
-  void it('normalizeClientIp and resolveClientRateLimitKeyFromParts enforce anti-spoofing, blank XFF fallback, rightmost untrusted hop, and all-trusted hop rules', () => {
+  void it('normalizeClientIp and resolveClientRateLimitKeyFromParts enforce anti-spoofing, blank XFF fallback, rightmost untrusted hop, and all-trusted hop rules', async () => {
     const portArb = fc.integer({ min: 1, max: 65535 });
     const hextetArb = fc
       .integer({ min: 1, max: 0xffff })
@@ -3430,7 +3430,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     );
 
     // 1. Untrusted rawRemoteAddress OR empty/undefined trustedProxies ignores arbitrary spoofed XFF strings and arrays
-    fc.assert(
+    await fc.assert(
       fc.property(
         ipv4InNetArb(203),
         fc.boolean(),
@@ -3491,7 +3491,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     );
 
     // 2. Trusted peer: blank/missing XFF returns remoteIp; mixed hops pick rightmost untrusted hop stripping :port and [IPv6]:port; all-trusted hops return hops[0]
-    fc.assert(
+    await fc.assert(
       fc.property(
         ipv4InNetArb(10),
         ipv4InNetArb(10),
@@ -3578,8 +3578,8 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     );
   });
 
-  void it('timingSafeTokenEqual is reflexive, symmetric, distinct, and length-invariant across UTF-8 strings', () => {
-    fc.assert(
+  void it('timingSafeTokenEqual is reflexive, symmetric, distinct, and length-invariant across UTF-8 strings', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 64 }),
         fc.string({ maxLength: 64 }),
@@ -3597,7 +3597,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     );
   });
 
-  void it('validateHttpServerSecurityConfig fails closed on non-loopback and non-canonical loopback hosts unless authToken or allowUnauthenticated is set', () => {
+  void it('validateHttpServerSecurityConfig fails closed on non-loopback and non-canonical loopback hosts unless authToken or allowUnauthenticated is set', async () => {
     const portArb = fc.option(fc.integer({ min: 1, max: 65535 }), {
       nil: undefined,
     });
@@ -3620,7 +3620,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     );
     const blankTokenArb = fc.constantFrom(undefined, '', '   ', '\t');
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         loopbackArb,
         portArb,
@@ -3643,7 +3643,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
       { numRuns: 100 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         nonLoopbackArb,
         blankTokenArb,
@@ -3663,7 +3663,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
       { numRuns: 100 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         nonLoopbackArb,
         dirSegArb,
@@ -3682,13 +3682,13 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     );
   });
 
-  void it('validateHostAndOriginHeaders enforces port-agnostic loopback and allowlist checks while rejecting DNS-rebinding and malformed headers', () => {
+  void it('validateHostAndOriginHeaders enforces port-agnostic loopback and allowlist checks while rejecting DNS-rebinding and malformed headers', async () => {
     const portArb = fc.option(fc.integer({ min: 1, max: 65535 }), {
       nil: undefined,
     });
     const hostLabelArb = fc.stringMatching(/^[a-z][a-z0-9-]{0,10}[a-z0-9]$/);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom('localhost', 'LOCALHOST', '127.0.0.1', '[::1]'),
         portArb,
@@ -3715,7 +3715,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
       { numRuns: 120 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         hostLabelArb,
         portArb,
@@ -3820,7 +3820,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     }
   });
 
-  void it('compileHostOriginPolicy produces exact validation equivalence with raw HostAndOriginValidationOptions', () => {
+  void it('compileHostOriginPolicy produces exact validation equivalence with raw HostAndOriginValidationOptions', async () => {
     const portArb = fc.option(fc.integer({ min: 1, max: 65535 }), {
       nil: undefined,
     });
@@ -3867,7 +3867,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
         ),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.option(fc.oneof(hostCandidateArb, fc.constant(['localhost'])), {
           nil: undefined,
@@ -3895,10 +3895,10 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
     );
   });
 
-  void it('verifyHttpBearerAuthHeaders enforces case-insensitive Bearer, X-API-Key fallback only when Authorization is absent, and constant-time equality', () => {
+  void it('verifyHttpBearerAuthHeaders enforces case-insensitive Bearer, X-API-Key fallback only when Authorization is absent, and constant-time equality', async () => {
     const tokenArb = fc.stringMatching(/^[a-zA-Z0-9._~+/-]{4,40}$/);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         tokenArb,
         tokenArb,
@@ -3993,7 +3993,7 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
 });
 
 void describe('pure core 12: work errors mapWorkApiError properties', () => {
-  void it('mapWorkApiError passes existing AzureDevOpsError subclasses through unchanged and maps HTTP 400/203/401/403/404/5xx accurately', () => {
+  void it('mapWorkApiError passes existing AzureDevOpsError subclasses through unchanged and maps HTTP 400/203/401/403/404/5xx accurately', async () => {
     const adoFactories = [
       (m: string) => new AzureDevOpsError(m),
       (m: string) => new AzureDevOpsValidationError(m),
@@ -4003,7 +4003,7 @@ void describe('pure core 12: work errors mapWorkApiError properties', () => {
     ] as const;
 
     // Pass-through identity for existing AzureDevOpsError subclasses
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...adoFactories),
         segArb,
@@ -4033,7 +4033,7 @@ void describe('pure core 12: work errors mapWorkApiError properties', () => {
       fc.constant({ status: undefined, ctor: AzureDevOpsError }),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         statusMappingArb,
         fc.constantFrom('statusCode', 'response'),

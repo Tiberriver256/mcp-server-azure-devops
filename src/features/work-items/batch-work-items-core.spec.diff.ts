@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   WorkItemErrorPolicy,
   WorkItemExpand,
@@ -133,8 +133,8 @@ void describe('batch-work-items-core differential tests', () => {
     });
   });
 
-  void it('parseAsOf matches the strict-regex and Date.UTC oracle on generated strings', () => {
-    fc.assert(
+  void it('parseAsOf matches the strict-regex and Date.UTC oracle on generated strings', async () => {
+    await fc.assert(
       fc.property(dateTimeStringArb, (input) => {
         const expected = oracleParseAsOf(input);
         if (expected === null) {
@@ -151,8 +151,8 @@ void describe('batch-work-items-core differential tests', () => {
     );
   });
 
-  void it('parseAsOf matches the oracle on mutated strings', () => {
-    fc.assert(
+  void it('parseAsOf matches the oracle on mutated strings', async () => {
+    await fc.assert(
       fc.property(mutatedStringArb, (input) => {
         const expected = oracleParseAsOf(input);
         if (expected === null) {
@@ -195,7 +195,7 @@ void describe('batch-work-items-core differential tests', () => {
     }
   });
 
-  void it('orderBatchResults matches a naive find-based oracle', () => {
+  void it('orderBatchResults matches a naive find-based oracle', async () => {
     type Row = { id?: number; tag: number };
     const rowArb = fc.option(
       fc.record(
@@ -204,7 +204,7 @@ void describe('batch-work-items-core differential tests', () => {
       ),
       { nil: undefined },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 1, max: 8 }), { maxLength: 12 }),
         fc.oneof(

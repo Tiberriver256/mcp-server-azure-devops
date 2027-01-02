@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { compileGlobMatcher } from './glob.ts';
 
 function matchSingleSegment(segment: string, patternSegment: string): boolean {
@@ -142,8 +142,8 @@ const singleStarGlobPatternArb = globPatternArb.filter(
 );
 
 void describe('glob differential tests vs independent RegExp oracle', () => {
-  void it('compileGlobMatcher agrees identically with independent RegExp oracle across randomized patterns & paths', () => {
-    fc.assert(
+  void it('compileGlobMatcher agrees identically with independent RegExp oracle across randomized patterns & paths', async () => {
+    await fc.assert(
       fc.property(singleStarGlobPatternArb, repoNameArb, (pattern, value) => {
         const expected = referenceGlobMatch(value, pattern);
         const compiled = compileGlobMatcher(pattern);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   commentThreadStatusMapper,
   commentTypeMapper,
@@ -31,7 +31,7 @@ const PROTO_KEYS = [
 
 void describe('shared/enums properties', () => {
   for (const [name, mapper] of ALL_MAPPERS) {
-    void it(`${name} satisfies bijection, arbitrary random casing, and Object.prototype safety`, () => {
+    void it(`${name} satisfies bijection, arbitrary random casing, and Object.prototype safety`, async () => {
       // Prototype keys must NEVER resolve to functions or numbers
       for (const protoKey of PROTO_KEYS) {
         assert.strictEqual(mapper.toEnum(protoKey), undefined);
@@ -50,7 +50,7 @@ void describe('shared/enums properties', () => {
             .join(''),
         }));
 
-      fc.assert(
+      await fc.assert(
         fc.property(caseFlipArb, ({ canonical, mixed }) => {
           const enumVal = mapper.toEnum(mixed);
           assert.ok(typeof enumVal === 'number');
@@ -62,7 +62,7 @@ void describe('shared/enums properties', () => {
 
       // Unknown numbers always fall back to 'unknown'
       const knownNumbers = new Set(mapper.keys.map((k) => mapper.toEnum(k)!));
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc
             .integer({ min: -1000, max: 1000 })

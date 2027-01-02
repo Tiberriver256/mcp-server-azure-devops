@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   appendTestStepsXml,
   formatTestStepsXml,
@@ -22,8 +22,8 @@ const stepArb = fc.record(
 );
 
 void describe('test-case-steps-core property tests', () => {
-  void it('parseTestStepsXml(formatTestStepsXml(steps)) round-trips losslessly for arbitrary XML chars', () => {
-    fc.assert(
+  void it('parseTestStepsXml(formatTestStepsXml(steps)) round-trips losslessly for arbitrary XML chars', async () => {
+    await fc.assert(
       fc.property(
         fc.array(stepArb, { minLength: 0, maxLength: 25 }),
         (steps) => {
@@ -40,8 +40,8 @@ void describe('test-case-steps-core property tests', () => {
     );
   });
 
-  void it('mergeTestCaseSteps preserves order and exact lengths for replace and append', () => {
-    fc.assert(
+  void it('mergeTestCaseSteps preserves order and exact lengths for replace and append', async () => {
+    await fc.assert(
       fc.property(
         fc.array(stepArb, { minLength: 0, maxLength: 20 }),
         fc.array(stepArb, { minLength: 1, maxLength: 20 }),
@@ -61,8 +61,8 @@ void describe('test-case-steps-core property tests', () => {
     );
   });
 
-  void it('appendTestStepsXml preserves arbitrary <compref> nodes verbatim and produces strictly increasing IDs with matching last', () => {
-    fc.assert(
+  void it('appendTestStepsXml preserves arbitrary <compref> nodes verbatim and produces strictly increasing IDs with matching last', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 2, max: 50 }),
         fc.integer({ min: 100, max: 9999 }),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { execFileSync } from 'child_process';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { readZipArchive } from './zip-reader.ts';
 import { buildTestZip } from '../test/zip-builder.ts';
 
@@ -130,7 +130,7 @@ void describe(
       }
     });
 
-    void it('agrees bidirectionally with Python zipfile across 30 fast-check generated multi-file archives', () => {
+    void it('agrees bidirectionally with Python zipfile across 30 fast-check generated multi-file archives', async () => {
       const segArb = fc.stringMatching(/^[a-zA-Z0-9._-]{1,10}$/);
       const archiveArb = fc.uniqueArray(
         fc.record({
@@ -143,7 +143,7 @@ void describe(
         { selector: (e) => e.name, minLength: 1, maxLength: 6 },
       );
 
-      const sampledArchives = fc.sample(archiveArb, {
+      const sampledArchives = await fc.sample(archiveArb, {
         numRuns: 30,
         seed: 20261124,
       });

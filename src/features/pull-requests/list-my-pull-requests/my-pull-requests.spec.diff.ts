@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { WebApi } from 'azure-devops-node-api';
 import type { GitPullRequest } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
@@ -37,7 +37,7 @@ function oracleMergeIds(
 }
 
 void describe('my-pull-requests differential tests and AJV outputSchema validation', () => {
-  void it('matches independent merge/sort/slice oracle across randomized PR sets', () => {
+  void it('matches independent merge/sort/slice oracle across randomized PR sets', async () => {
     const prArb: fc.Arbitrary<GitPullRequest> = fc.record({
       pullRequestId: fc.integer({ min: 1, max: 100 }),
       creationDate: fc
@@ -45,7 +45,7 @@ void describe('my-pull-requests differential tests and AJV outputSchema validati
         .map((ms) => new Date(ms)),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(prArb, {
           selector: (p) => p.pullRequestId ?? 0,

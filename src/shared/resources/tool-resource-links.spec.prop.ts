@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   buildAdoEventResourceUri,
   parseAdoEventResourceUri,
@@ -28,8 +28,8 @@ const pathArb = fc
 const positiveIdArb = fc.integer({ min: 1, max: 1_000_000 });
 
 void describe('tool-resource-links properties and unit coverage', () => {
-  void it('get_file_content generates canonical ado:// URIs across default, branch, commit, and tag refs and detects directory mimeType', () => {
-    fc.assert(
+  void it('get_file_content generates canonical ado:// URIs across default, branch, commit, and tag refs and detects directory mimeType', async () => {
+    await fc.assert(
       fc.property(
         safeOrgArb,
         safeSegmentArb,
@@ -94,8 +94,8 @@ void describe('tool-resource-links properties and unit coverage', () => {
     );
   });
 
-  void it('get_wiki_page generates canonical ado:// URIs with text/markdown mimeType', () => {
-    fc.assert(
+  void it('get_wiki_page generates canonical ado:// URIs with text/markdown mimeType', async () => {
+    await fc.assert(
       fc.property(
         safeOrgArb,
         safeSegmentArb,
@@ -123,8 +123,8 @@ void describe('tool-resource-links properties and unit coverage', () => {
     );
   });
 
-  void it('get_pull_request, get_work_item, and get_pipeline_run emit canonical URIs respecting eventsEnabled', () => {
-    fc.assert(
+  void it('get_pull_request, get_work_item, and get_pipeline_run emit canonical URIs respecting eventsEnabled', async () => {
+    await fc.assert(
       fc.property(
         safeOrgArb,
         safeSegmentArb,
@@ -477,10 +477,10 @@ void describe('tool-resource-links properties and unit coverage', () => {
     });
   });
 
-  void it('never leaks control-byte-smuggled Bearer tokens or URL credentials in resource_link.name', () => {
+  void it('never leaks control-byte-smuggled Bearer tokens or URL credentials in resource_link.name', async () => {
     const tokenSecretArb = fc.stringMatching(/^[A-Za-z0-9._-]{20,36}$/);
     const ctrlByteArb = fc.constantFrom('\u0000', '\u0007', '\u001b', '\u007f');
-    fc.assert(
+    await fc.assert(
       fc.property(
         safeOrgArb,
         safeSegmentArb,
@@ -511,7 +511,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
     );
   });
 
-  void it('never throws on malformed inputs such as lone UTF-16 surrogates or slash-only branch versions', () => {
+  void it('never throws on malformed inputs such as lone UTF-16 surrogates or slash-only branch versions', async () => {
     const malformedStringArb = fc.oneof(
       fc.constant('\uD800'),
       fc.constant('\uDFFF'),
@@ -528,7 +528,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
       'get_work_item',
       'get_pipeline_run',
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         toolArb,
         malformedStringArb,

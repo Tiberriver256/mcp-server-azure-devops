@@ -13,7 +13,9 @@ import type {
 } from 'typed-rest-client/Interfaces.js';
 import type {
   AuthFactoryDependencies,
+  AzureIdentityModule,
   CachedAccessToken,
+  TokenCredentialLike,
 } from './auth-factory.ts';
 import {
   createAuthClient,
@@ -23,10 +25,6 @@ import {
   formatOrgUrlForLog,
   isLocationLookupFailure,
   RefreshingBearerCredentialHandler,
-} from './auth-factory.ts';
-import type {
-  AzureIdentityModule,
-  TokenCredentialLike,
 } from './auth-factory.ts';
 import { createAzureDevOpsSession } from '../session/azure-devops-session.ts';
 import {

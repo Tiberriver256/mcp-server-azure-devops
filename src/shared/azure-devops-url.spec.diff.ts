@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   getOrgNameFromUrl,
   resolveAzureDevOpsBaseUrls,
@@ -86,7 +86,7 @@ const serverHostArb = fc
   .map(([sub, dom]) => `${sub}.${dom}`);
 
 void describe('azure-devops-url differential tests vs independent RFC-3986 grammar oracle', () => {
-  void it('agrees with RFC-3986 grammar oracle across cloud, legacy visualstudio.com, and on-prem URLs', () => {
+  void it('agrees with RFC-3986 grammar oracle across cloud, legacy visualstudio.com, and on-prem URLs', async () => {
     const scenarioArb = fc.oneof(
       // dev.azure.com
       fc
@@ -118,7 +118,7 @@ void describe('azure-devops-url differential tests vs independent RFC-3986 gramm
         })),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(scenarioArb, ({ url, projectId }) => {
         const expected = oracleResolveUrl(url, projectId);
         assert.ok(expected !== null);

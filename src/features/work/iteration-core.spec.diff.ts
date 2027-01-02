@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { validateIterationName } from './iteration-core.ts';
 
 const DOCUMENTED_FORBIDDEN = '\\/:*?"<>|#$&+';
@@ -27,8 +27,8 @@ function oracleAccepts(name: string): boolean {
 }
 
 void describe('iteration-core differential tests', () => {
-  void it('agrees with a character-by-character reference of the documented naming rules', () => {
-    fc.assert(
+  void it('agrees with a character-by-character reference of the documented naming rules', async () => {
+    await fc.assert(
       fc.property(
         fc.string({
           unit: fc.oneof(

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   buildBranchArtifactUri,
   buildCommitArtifactUri,
@@ -41,8 +41,8 @@ function oracleEncodeBranch(name: string): string {
 }
 
 void describe('vstfs-artifact-uri differential tests', () => {
-  void it('pull request URIs match the regex grammar and carry the same fields', () => {
-    fc.assert(
+  void it('pull request URIs match the regex grammar and carry the same fields', async () => {
+    await fc.assert(
       fc.property(
         guidArb,
         guidArb,
@@ -72,8 +72,8 @@ void describe('vstfs-artifact-uri differential tests', () => {
     );
   });
 
-  void it('commit URIs match the regex grammar for SHA-1 and SHA-256 ids', () => {
-    fc.assert(
+  void it('commit URIs match the regex grammar for SHA-1 and SHA-256 ids', async () => {
+    await fc.assert(
       fc.property(
         guidArb,
         guidArb,
@@ -103,7 +103,7 @@ void describe('vstfs-artifact-uri differential tests', () => {
     );
   });
 
-  void it('branch URIs equal an oracle that encodes each path segment separately', () => {
+  void it('branch URIs equal an oracle that encodes each path segment separately', async () => {
     const branchArb = fc
       .array(fc.string({ minLength: 1, maxLength: 8 }), {
         minLength: 1,
@@ -113,7 +113,7 @@ void describe('vstfs-artifact-uri differential tests', () => {
       .filter(
         (s) => s.trim() === s && s !== '' && !s.startsWith('refs/heads/'),
       );
-    fc.assert(
+    await fc.assert(
       fc.property(
         guidArb,
         guidArb,
@@ -142,7 +142,7 @@ void describe('vstfs-artifact-uri differential tests', () => {
     );
   });
 
-  void it('normalizeRawArtifactUris matches a naive quadratic oracle', () => {
+  void it('normalizeRawArtifactUris matches a naive quadratic oracle', async () => {
     const uriArb = fc
       .constantFrom(
         'vstfs:///A/1',
@@ -154,7 +154,7 @@ void describe('vstfs-artifact-uri differential tests', () => {
       .chain((base) =>
         fc.constantFrom('', ' ', '\t').map((pad) => `${pad}${base}${pad}`),
       );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(uriArb, { maxLength: 10 }), (uris) => {
         const expected: string[] = [];
         for (const raw of uris) {
@@ -172,8 +172,8 @@ void describe('vstfs-artifact-uri differential tests', () => {
     );
   });
 
-  void it('normalizeRawArtifactUris accepts exactly the strings a regex oracle accepts', () => {
-    fc.assert(
+  void it('normalizeRawArtifactUris accepts exactly the strings a regex oracle accepts', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string({ maxLength: 14 }),
@@ -195,7 +195,7 @@ void describe('vstfs-artifact-uri differential tests', () => {
     );
   });
 
-  void it('mapArtifactQueryResult matches a naive scan oracle with last-key-wins on case collisions', () => {
+  void it('mapArtifactQueryResult matches a naive scan oracle with last-key-wins on case collisions', async () => {
     const keyArb = fc.constantFrom(
       'vstfs:///a/1',
       'VSTFS:///A/1',
@@ -210,7 +210,7 @@ void describe('vstfs-artifact-uri differential tests', () => {
         id: fc.option(fc.integer({ min: -2, max: 6 }), { nil: undefined }),
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(keyArb, { maxLength: 6 }),
         fc.array(fc.tuple(keyArb, fc.array(refArb, { maxLength: 6 })), {
@@ -252,8 +252,8 @@ void describe('vstfs-artifact-uri differential tests', () => {
     );
   });
 
-  void it('collectUniqueWorkItemIds matches a filter-based oracle', () => {
-    fc.assert(
+  void it('collectUniqueWorkItemIds matches a filter-based oracle', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.array(fc.nat({ max: 15 }), { maxLength: 6 }), {
           maxLength: 6,

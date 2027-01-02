@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   formatOrgUrlForLog,
   getOrgNameFromUrl,
@@ -16,8 +16,8 @@ const serverHostArb = fc
   .map(([label, tld]) => `${label}.${tld}`);
 
 void describe('azure-devops-url properties', () => {
-  void it('Services dev.azure.com & *.visualstudio.com URLs resolve idempotently with almsearch host', () => {
-    fc.assert(
+  void it('Services dev.azure.com & *.visualstudio.com URLs resolve idempotently with almsearch host', async () => {
+    await fc.assert(
       fc.property(
         slugArb,
         fc.option(slugArb, { nil: undefined }),
@@ -51,8 +51,8 @@ void describe('azure-devops-url properties', () => {
     );
   });
 
-  void it('On-premises Azure DevOps Server URLs keep coreBaseUrl === searchBaseUrl and resolve idempotently', () => {
-    fc.assert(
+  void it('On-premises Azure DevOps Server URLs keep coreBaseUrl === searchBaseUrl and resolve idempotently', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('http', 'https'),
         serverHostArb,
@@ -86,8 +86,8 @@ void describe('azure-devops-url properties', () => {
     );
   });
 
-  void it('Project suffix in Server URL is stripped into projectFromUrl when matching options.projectId', () => {
-    fc.assert(
+  void it('Project suffix in Server URL is stripped into projectFromUrl when matching options.projectId', async () => {
+    await fc.assert(
       fc.property(
         serverHostArb,
         slugArb.filter((s) => s.toLowerCase() !== 'tfs'),
@@ -110,8 +110,8 @@ void describe('azure-devops-url properties', () => {
     );
   });
 
-  void it('Malformed percent-encoding always throws AzureDevOpsValidationError (never URIError)', () => {
-    fc.assert(
+  void it('Malformed percent-encoding always throws AzureDevOpsValidationError (never URIError)', async () => {
+    await fc.assert(
       fc.property(
         slugArb,
         fc.constantFrom('%E0%A4%A', '%ZZ', '%2', '%', '%C0%AF'),
@@ -128,8 +128,8 @@ void describe('azure-devops-url properties', () => {
     );
   });
 
-  void it('formatOrgUrlForLog never leaks embedded userinfo credentials, query params, or fragments', () => {
-    fc.assert(
+  void it('formatOrgUrlForLog never leaks embedded userinfo credentials, query params, or fragments', async () => {
+    await fc.assert(
       fc.property(
         slugArb.filter((s) => s.length >= 6),
         slugArb.filter((s) => s.length >= 8),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { parseIsoDateInput, roundCapacity } from './planning-primitives.ts';
 
 function oracleIsRealDate(year: number, month: number, day: number): boolean {
@@ -24,8 +24,8 @@ function oracleIsRealDate(year: number, month: number, day: number): boolean {
 }
 
 void describe('planning-primitives differential tests', () => {
-  void it('agrees with an independent Gregorian calendar oracle on date-only input', () => {
-    fc.assert(
+  void it('agrees with an independent Gregorian calendar oracle on date-only input', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1900, max: 2200 }),
         fc.integer({ min: 0, max: 14 }),
@@ -46,8 +46,8 @@ void describe('planning-primitives differential tests', () => {
     );
   });
 
-  void it('roundCapacity matches integer-cent rounding of the same value', () => {
-    fc.assert(
+  void it('roundCapacity matches integer-cent rounding of the same value', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 2_400_000 }), (cents) => {
         assert.strictEqual(roundCapacity(cents / 100), cents / 100);
       }),

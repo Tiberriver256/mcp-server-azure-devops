@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { describe, it, mock } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { IGitApi } from 'azure-devops-node-api/GitApi.js';
 import type { GitChange } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { GitObjectType } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
@@ -182,7 +182,7 @@ const syntheticEntryArb: fc.Arbitrary<SyntheticEntry> = fc.oneof(
 void describe('Category 5 property: Git diff builders never fetch blobs for non-blob entries', () => {
   void it('buildGitChangesDiffs and buildBatchGitChangesDiffs preserve exact blob-only subset and never touch non-blob objectIds', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.array(syntheticEntryArb, { maxLength: 8 }), {
           minLength: 1,
           maxLength: 4,

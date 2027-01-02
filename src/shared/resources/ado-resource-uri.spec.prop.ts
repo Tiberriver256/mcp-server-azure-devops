@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   buildAdoResourceUri,
   buildAdoWorkItemTypeResourceUri,
@@ -50,8 +50,8 @@ const parsedUriArb: fc.Arbitrary<ParsedAdoResourceUri> = fc.record({
 });
 
 void describe('ado-resource-uri properties', () => {
-  void it('round-trips parseAdoResourceUri(buildAdoResourceUri(x)) === x across all 5 ref kinds including slashed branches/tags', () => {
-    fc.assert(
+  void it('round-trips parseAdoResourceUri(buildAdoResourceUri(x)) === x across all 5 ref kinds including slashed branches/tags', async () => {
+    await fc.assert(
       fc.property(parsedUriArb, (input) => {
         const uri = buildAdoResourceUri(input);
         const reparsed = parseAdoResourceUri(uri);
@@ -63,8 +63,8 @@ void describe('ado-resource-uri properties', () => {
     );
   });
 
-  void it('rejects any non-ado: protocol with AzureDevOpsResourceNotFoundError', () => {
-    fc.assert(
+  void it('rejects any non-ado: protocol with AzureDevOpsResourceNotFoundError', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('http', 'https', 'file', 'ftp', 'git', 'ssh'),
         orgArb,
@@ -84,8 +84,8 @@ void describe('ado-resource-uri properties', () => {
     );
   });
 
-  void it('getMimeType always returns a valid type/subtype string and is case-insensitive on extension', () => {
-    fc.assert(
+  void it('getMimeType always returns a valid type/subtype string and is case-insensitive on extension', async () => {
+    await fc.assert(
       fc.property(
         filePathArb,
         fc.constantFrom(
@@ -109,7 +109,7 @@ void describe('ado-resource-uri properties', () => {
     );
   });
 
-  void it('round-trips buildAdoWorkItemTypeResourceUri and parseAdoWorkItemTypeResourceUri including spaces and special characters', () => {
+  void it('round-trips buildAdoWorkItemTypeResourceUri and parseAdoWorkItemTypeResourceUri including spaces and special characters', async () => {
     const workItemTypeArb = fc
       .stringMatching(/^[a-zA-Z0-9][a-zA-Z0-9._ /+-]{0,24}$/)
       .filter((s) => s.trim().length > 0);
@@ -120,7 +120,7 @@ void describe('ado-resource-uri properties', () => {
         workItemType: workItemTypeArb,
       });
 
-    fc.assert(
+    await fc.assert(
       fc.property(workItemTypeUriArb, (input) => {
         const uri = buildAdoWorkItemTypeResourceUri(input);
         assert.strictEqual(isAdoWorkItemTypeResourceUri(uri), true);

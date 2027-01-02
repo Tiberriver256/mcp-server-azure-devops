@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { handleResponseError, redactSecrets } from './handle-request-error.ts';
 import { HttpError, sanitizeUrlForError } from '../http/http-client.ts';
 import { formatOrgUrlForLog } from '../azure-devops-url.ts';
@@ -23,8 +23,8 @@ void describe('error & log secret-redaction security properties', () => {
     mock.restoreAll();
   });
 
-  void it('SECURITY INVARIANT: arbitrary Basic/Bearer tokens (any casing) and URL userinfo never survive redactSecrets or handleResponseError (neither response nor stderr)', () => {
-    fc.assert(
+  void it('SECURITY INVARIANT: arbitrary Basic/Bearer tokens (any casing) and URL userinfo never survive redactSecrets or handleResponseError (neither response nor stderr)', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('Basic', 'Bearer', 'basic', 'bearer', 'BEARER'),
         fc.constantFrom('user:', ':', ''),
@@ -54,8 +54,8 @@ void describe('error & log secret-redaction security properties', () => {
     );
   });
 
-  void it('HttpError and sanitizeUrlForError strip credentials and query tokens from URLs', () => {
-    fc.assert(
+  void it('HttpError and sanitizeUrlForError strip credentials and query tokens from URLs', async () => {
+    await fc.assert(
       fc.property(patArb, patArb, (pass, sasSig) => {
         const rawUrl = `https://pat:${pass}@dev.azure.com/myorg/_apis/projects?sig=${sasSig}&api-version=7.1`;
         const sanitized = sanitizeUrlForError(rawUrl);

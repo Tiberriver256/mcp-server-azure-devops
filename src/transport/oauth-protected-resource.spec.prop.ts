@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../shared/errors/azure-devops-errors.ts';
 import {
   OAUTH_PROTECTED_RESOURCE_WELL_KNOWN_PATH,
@@ -31,8 +31,8 @@ const guidArb = fc.stringMatching(
 );
 
 void describe('RFC 9728 OAuth Protected Resource Metadata properties and unit coverage', () => {
-  void it('classifyHttpRoute matches both root and path-suffixed well-known URLs and rejects unrelated well-known paths', () => {
-    fc.assert(
+  void it('classifyHttpRoute matches both root and path-suffixed well-known URLs and rejects unrelated well-known paths', async () => {
+    await fc.assert(
       fc.property(
         pathSegmentArb,
         fc.constantFrom('GET', 'POST', 'HEAD', 'get'),
@@ -80,8 +80,8 @@ void describe('RFC 9728 OAuth Protected Resource Metadata properties and unit co
     );
   });
 
-  void it('resolveRequestOrigin honors X-Forwarded-Proto ONLY from trusted proxies and falls back safely on invalid Host', () => {
-    fc.assert(
+  void it('resolveRequestOrigin honors X-Forwarded-Proto ONLY from trusted proxies and falls back safely on invalid Host', async () => {
+    await fc.assert(
       fc.property(
         hostArb,
         fc.constantFrom('http', 'https', 'HTTPS, http', 'ftp', ''),
@@ -166,8 +166,8 @@ void describe('RFC 9728 OAuth Protected Resource Metadata properties and unit co
     );
   });
 
-  void it('buildOAuthProtectedResourceMetadata and evaluateOAuthProtectedResourceResponse enforce RFC 9728 shape, 404 when disabled, and 405 on non-GET', () => {
-    fc.assert(
+  void it('buildOAuthProtectedResourceMetadata and evaluateOAuthProtectedResourceResponse enforce RFC 9728 shape, 404 when disabled, and 405 on non-GET', async () => {
+    await fc.assert(
       fc.property(
         guidArb,
         guidArb,
