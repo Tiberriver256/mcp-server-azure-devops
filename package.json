@@ -87,7 +87,7 @@
     "@commitlint/prompt-cli": "^21.2.4",
     "@hegeldev/hegel": "^0.6.7",
     "@types/node": "^26.6.12",
-    "fast-check": "^4.11.0",
+    "fast-check": "^5.0.1",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
     "oxc-parser": "^0.165.1",
