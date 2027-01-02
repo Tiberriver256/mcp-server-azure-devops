@@ -73,7 +73,6 @@ import {
 } from './shared/session/azure-devops-session.ts';
 import type {
   CreateSessionOptions,
-  DetectedGitRemoteInfo,
   ReportProgressFn,
   ToolContext,
 } from './shared/session/azure-devops-session.ts';
@@ -216,9 +215,9 @@ const toolCatalogMemoCache = new WeakMap<
 >();
 
 function buildToolCatalogCacheKey(options: {
-  readonly toolsets?: readonly string[];
-  readonly enabledTools?: readonly string[];
-  readonly disabledTools?: readonly string[];
+  readonly toolsets?: readonly string[] | undefined;
+  readonly enabledTools?: readonly string[] | undefined;
+  readonly disabledTools?: readonly string[] | undefined;
   readonly readOnly: boolean;
   readonly supportsTasks: boolean;
 }): string {
@@ -235,9 +234,9 @@ function getOrResolveMemoizedToolCatalog(
   featureModules: readonly FeatureModule[],
   allKnownToolNames: ReadonlySet<string>,
   options: {
-    readonly toolsets?: readonly string[];
-    readonly enabledTools?: readonly string[];
-    readonly disabledTools?: readonly string[];
+    readonly toolsets?: readonly string[] | undefined;
+    readonly enabledTools?: readonly string[] | undefined;
+    readonly disabledTools?: readonly string[] | undefined;
     readonly readOnly: boolean;
     readonly supportsTasks: boolean;
   },
@@ -369,7 +368,9 @@ class StatelessTaskGuardServer extends Server {
 
 function buildServerInstructions(session: ToolContext): string {
   return buildServerInstructionsText({
-    defaultProject: session.config.defaultProject,
+    ...(session.config.defaultProject !== undefined
+      ? { defaultProject: session.config.defaultProject }
+      : {}),
     baseUrlType: session.baseUrls.type,
     spotlighting: session.config.spotlighting !== false,
   });
@@ -435,8 +436,12 @@ export function createAzureDevOpsServerFromModules(
       eventEngineInitPromise = loadEventEngineModule().then(
         ({ EventEngine: EventEngineCtor }) => {
           const created = new EventEngineCtor({
-            bufferSize: config.eventBufferSize,
-            pollIntervalMs: config.eventPollIntervalMs,
+            ...(config.eventBufferSize !== undefined
+              ? { bufferSize: config.eventBufferSize }
+              : {}),
+            ...(config.eventPollIntervalMs !== undefined
+              ? { pollIntervalMs: config.eventPollIntervalMs }
+              : {}),
           });
           eventEngine = created;
           if (serverClosed && ownsEventEngine) {
@@ -639,14 +644,30 @@ export function createAzureDevOpsServerFromModules(
       let hint: WorkspaceHint | undefined;
       try {
         const rootsResult = await server.listRoots();
-        const localPaths = parseFileRootUris(rootsResult.roots ?? []);
+        const localPaths = parseFileRootUris(
+          (rootsResult.roots ?? []).map((root) => ({
+            uri: root.uri,
+            ...(root.name !== undefined ? { name: root.name } : {}),
+          })),
+        );
         if (localPaths.length > 0) {
-          const detectGitRemote: (
-            cwd: string,
-          ) =>
-            | DetectedGitRemoteInfo
+          const detectGitRemote: (cwd: string) =>
+            | {
+                readonly orgUrl: string;
+                readonly project?: string | undefined;
+                readonly repository?: string | undefined;
+                readonly isCloud: boolean;
+              }
             | undefined
-            | Promise<DetectedGitRemoteInfo | undefined> =
+            | Promise<
+                | {
+                    readonly orgUrl: string;
+                    readonly project?: string | undefined;
+                    readonly repository?: string | undefined;
+                    readonly isCloud: boolean;
+                  }
+                | undefined
+              > =
             sessionDeps?.detectGitRemote ??
             (await loadLazy('./cli/probe.js', () => import('./cli/probe.ts')))
               .detectAzureDevOpsFromGitCwdAsync;
@@ -658,8 +679,12 @@ export function createAzureDevOpsServerFromModules(
                 detected.push({
                   path: localPath,
                   orgUrl: remote.orgUrl,
-                  project: remote.project,
-                  repository: remote.repository,
+                  ...(remote.project !== undefined
+                    ? { project: remote.project }
+                    : {}),
+                  ...(remote.repository !== undefined
+                    ? { repository: remote.repository }
+                    : {}),
                   isCloud: remote.isCloud,
                 });
               }
@@ -768,9 +793,11 @@ export function createAzureDevOpsServerFromModules(
           (value): value is string =>
             typeof value === 'string' && value.trim().length > 0,
         );
-        const cacheKey = buildCompletionCacheKey('projects', {
-          organizationId: resolveCompletionOrgKey(target.organizationId),
-        });
+        const orgKey = resolveCompletionOrgKey(target.organizationId);
+        const cacheKey = buildCompletionCacheKey(
+          'projects',
+          orgKey !== undefined ? { organizationId: orgKey } : {},
+        );
         return await getCachedCompletionCandidates(
           cacheKey,
           async () => {
@@ -802,8 +829,9 @@ export function createAzureDevOpsServerFromModules(
           workspaceHint.project.toLowerCase() === projectId.toLowerCase()
             ? [workspaceHint.repository]
             : [];
+        const orgKey = resolveCompletionOrgKey(target.organizationId);
         const cacheKey = buildCompletionCacheKey('repositories', {
-          organizationId: resolveCompletionOrgKey(target.organizationId),
+          ...(orgKey !== undefined ? { organizationId: orgKey } : {}),
           projectId,
         });
         return await getCachedCompletionCandidates(
@@ -830,9 +858,10 @@ export function createAzureDevOpsServerFromModules(
           target.projectId ??
           session.config.defaultProject ??
           workspaceHint?.project;
+        const orgKey = resolveCompletionOrgKey(target.organizationId);
         const cacheKey = buildCompletionCacheKey('teams', {
-          organizationId: resolveCompletionOrgKey(target.organizationId),
-          projectId,
+          ...(orgKey !== undefined ? { organizationId: orgKey } : {}),
+          ...(projectId !== undefined ? { projectId } : {}),
         });
         return await getCachedCompletionCandidates(cacheKey, async () => {
           const [connection, { listTeams }] = await Promise.all([
@@ -860,8 +889,9 @@ export function createAzureDevOpsServerFromModules(
         if (!projectId || !repositoryId) {
           return [];
         }
+        const orgKey = resolveCompletionOrgKey(target.organizationId);
         const cacheKey = buildCompletionCacheKey('branches', {
-          organizationId: resolveCompletionOrgKey(target.organizationId),
+          ...(orgKey !== undefined ? { organizationId: orgKey } : {}),
           projectId,
           repositoryId,
         });
@@ -889,8 +919,9 @@ export function createAzureDevOpsServerFromModules(
         if (!projectId) {
           return [];
         }
+        const orgKey = resolveCompletionOrgKey(target.organizationId);
         const cacheKey = buildCompletionCacheKey('work-item-types', {
-          organizationId: resolveCompletionOrgKey(target.organizationId),
+          ...(orgKey !== undefined ? { organizationId: orgKey } : {}),
           projectId,
         });
         return await getCachedCompletionCandidates(cacheKey, async () => {
@@ -990,13 +1021,15 @@ export function createAzureDevOpsServerFromModules(
   server.setRequestHandler(GetPromptRequestSchema, async (request) => {
     try {
       const workspaceHint = await resolveWorkspaceHint();
+      const defaultProject =
+        session.config.defaultProject ?? workspaceHint?.project;
+      const defaultRepository = workspaceHint?.repository;
       const rendered = renderPrompt(
         request.params.name,
         request.params.arguments,
         {
-          defaultProject:
-            session.config.defaultProject ?? workspaceHint?.project,
-          defaultRepository: workspaceHint?.repository,
+          ...(defaultProject !== undefined ? { defaultProject } : {}),
+          ...(defaultRepository !== undefined ? { defaultRepository } : {}),
         },
       );
       return {
@@ -1022,7 +1055,19 @@ export function createAzureDevOpsServerFromModules(
 
   server.setRequestHandler(CompleteRequestSchema, async (request) => {
     try {
-      const target = resolveCompletionTarget(request.params);
+      const completionArgs = request.params.context?.arguments;
+      const target = resolveCompletionTarget({
+        ref: request.params.ref,
+        argument: request.params.argument,
+        ...(request.params.context !== undefined
+          ? {
+              context:
+                completionArgs !== undefined
+                  ? { arguments: completionArgs }
+                  : {},
+            }
+          : {}),
+      });
       const workspaceHint =
         target.kind === 'none' ? undefined : await resolveWorkspaceHint();
       const candidates = await lookupCompletionCandidates(
@@ -1053,7 +1098,7 @@ export function createAzureDevOpsServerFromModules(
 
   server.setRequestHandler(LoggingSetLevelRequestSchema, (request, extra) => {
     try {
-      const level = parseMcpLogLevel(request.params?.level);
+      const level = parseMcpLogLevel(request.params?.['level']);
       const key = extra?.sessionId ?? sessionId;
       sessionLogLevels.set(key, level);
       return {};
@@ -1131,9 +1176,7 @@ export function createAzureDevOpsServerFromModules(
             const catalog = buildProjectWorkItemFieldCatalog({
               projectId: targetProject,
               workItemTypes,
-              fieldDefinitions: Array.isArray(fieldDefinitions)
-                ? fieldDefinitions
-                : undefined,
+              ...(Array.isArray(fieldDefinitions) ? { fieldDefinitions } : {}),
             });
 
             if (
@@ -1341,10 +1384,12 @@ export function createAzureDevOpsServerFromModules(
                 import('./features/work-items/get-work-item-type/feature.ts'),
             ),
           ]);
+          const sessionCache =
+            session.sharedMetadataCache ?? session.sessionCache;
           const metadata = await getWorkItemType(connection, {
             projectId: parsedType.project,
             workItemType: parsedType.workItemType,
-            sessionCache: session.sharedMetadataCache ?? session.sessionCache,
+            ...(sessionCache !== undefined ? { sessionCache } : {}),
             organizationKey: parsedType.organization,
           });
           return {
@@ -1476,13 +1521,15 @@ export function createAzureDevOpsServerFromModules(
     toolName: string,
     rawArgs: unknown,
     options: {
-      readonly signal?: AbortSignal;
-      readonly progressToken?: string | number;
-      readonly sendNotification?: (notification: {
-        method: 'notifications/progress';
-        params: Record<string, unknown>;
-      }) => Promise<void>;
-      readonly requestSessionId?: string;
+      readonly signal?: AbortSignal | undefined;
+      readonly progressToken?: string | number | undefined;
+      readonly sendNotification?:
+        | ((notification: {
+            method: 'notifications/progress';
+            params: Record<string, unknown>;
+          }) => Promise<void>)
+        | undefined;
+      readonly requestSessionId?: string | undefined;
     },
   ): Promise<McpCallToolResult> => {
     try {
@@ -1566,15 +1613,19 @@ export function createAzureDevOpsServerFromModules(
         const resultText =
           firstBlock && firstBlock.type === 'text' ? firstBlock.text : '';
         try {
+          const organization =
+            session.baseUrls.organization ?? session.baseUrls.collection;
+          const defaultProject =
+            session.config.defaultProject ?? workspaceHint?.project;
           const resourceLinks = deriveToolResourceLinks({
             toolName,
             rawArgs,
             resultText,
-            structuredContent: rawResult.structuredContent,
-            organization:
-              session.baseUrls.organization ?? session.baseUrls.collection,
-            defaultProject:
-              session.config.defaultProject ?? workspaceHint?.project,
+            ...(rawResult.structuredContent !== undefined
+              ? { structuredContent: rawResult.structuredContent }
+              : {}),
+            ...(organization !== undefined ? { organization } : {}),
+            ...(defaultProject !== undefined ? { defaultProject } : {}),
             eventsEnabled,
           });
           if (resourceLinks.length > 0) {

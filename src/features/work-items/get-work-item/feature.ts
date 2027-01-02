@@ -15,10 +15,10 @@ import {
 import type { ParsedWorkItemFormLayout } from '../form-layout.ts';
 
 export interface GetWorkItemFeatureOptions {
-  readonly fields?: readonly string[];
-  readonly includeHiddenFields?: boolean;
-  readonly sessionCache?: SharedMetadataCacheHandle;
-  readonly organizationKey?: string;
+  readonly fields?: readonly string[] | undefined;
+  readonly includeHiddenFields?: boolean | undefined;
+  readonly sessionCache?: SharedMetadataCacheHandle | undefined;
+  readonly organizationKey?: string | undefined;
 }
 
 export interface ProjectedWorkItem extends WorkItem {

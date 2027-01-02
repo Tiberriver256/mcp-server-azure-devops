@@ -101,22 +101,22 @@ function getStringLiteralValue(node: unknown): string | null {
   if (!isAstNode(node)) {
     return null;
   }
-  if (node.type === 'Literal' && typeof node.value === 'string') {
-    return node.value;
+  if (node.type === 'Literal' && typeof node['value'] === 'string') {
+    return node['value'];
   }
   if (node.type === 'TemplateLiteral') {
-    const expressions = node.expressions;
-    const quasis = node.quasis;
+    const expressions = node['expressions'];
+    const quasis = node['quasis'];
     if (
       Array.isArray(expressions) &&
       expressions.length === 0 &&
       Array.isArray(quasis) &&
       quasis.length === 1 &&
       isAstNode(quasis[0]) &&
-      typeof quasis[0].value === 'object' &&
-      quasis[0].value !== null
+      typeof quasis[0]['value'] === 'object' &&
+      quasis[0]['value'] !== null
     ) {
-      const val = quasis[0].value as { cooked?: unknown; raw?: unknown };
+      const val = quasis[0]['value'] as { cooked?: unknown; raw?: unknown };
       if (typeof val.cooked === 'string') {
         return val.cooked;
       }
@@ -132,11 +132,11 @@ function getExportedOrImportedName(node: unknown): string | null {
   if (!isAstNode(node)) {
     return null;
   }
-  if (node.type === 'Identifier' && typeof node.name === 'string') {
-    return node.name;
+  if (node.type === 'Identifier' && typeof node['name'] === 'string') {
+    return node['name'];
   }
-  if (node.type === 'Literal' && typeof node.value === 'string') {
-    return node.value;
+  if (node.type === 'Literal' && typeof node['value'] === 'string') {
+    return node['value'];
   }
   return null;
 }
@@ -149,7 +149,7 @@ function unwrapRuntimeExpression(node: unknown): AstNode | null {
       current.type === 'ParenthesizedExpression' ||
       TS_RUNTIME_EXPRESSION_WRAPPERS.has(current.type)
     ) {
-      current = current.expression;
+      current = current['expression'];
       continue;
     }
     return current;
@@ -158,25 +158,28 @@ function unwrapRuntimeExpression(node: unknown): AstNode | null {
 }
 
 function getStaticMemberPropertyName(member: AstNode): string | null {
-  if (member.computed === true) {
-    return getStringLiteralValue(unwrapRuntimeExpression(member.property));
+  if (member['computed'] === true) {
+    return getStringLiteralValue(unwrapRuntimeExpression(member['property']));
   }
-  if (isAstNode(member.property) && member.property.type === 'Identifier') {
-    return typeof member.property.name === 'string'
-      ? member.property.name
+  if (
+    isAstNode(member['property']) &&
+    member['property'].type === 'Identifier'
+  ) {
+    return typeof member['property']['name'] === 'string'
+      ? member['property']['name']
       : null;
   }
   return null;
 }
 
 function getStaticPropertyKeyName(prop: AstNode): string | null {
-  if (prop.computed === true) {
-    return getStringLiteralValue(unwrapRuntimeExpression(prop.key));
+  if (prop['computed'] === true) {
+    return getStringLiteralValue(unwrapRuntimeExpression(prop['key']));
   }
-  if (isAstNode(prop.key) && prop.key.type === 'Identifier') {
-    return typeof prop.key.name === 'string' ? prop.key.name : null;
+  if (isAstNode(prop['key']) && prop['key'].type === 'Identifier') {
+    return typeof prop['key']['name'] === 'string' ? prop['key']['name'] : null;
   }
-  return getStringLiteralValue(prop.key);
+  return getStringLiteralValue(prop['key']);
 }
 
 function collectPatternBindings(pattern: unknown, target: Set<string>): void {
@@ -185,36 +188,36 @@ function collectPatternBindings(pattern: unknown, target: Set<string>): void {
   }
   switch (pattern.type) {
     case 'Identifier':
-      if (typeof pattern.name === 'string') {
-        target.add(pattern.name);
+      if (typeof pattern['name'] === 'string') {
+        target.add(pattern['name']);
       }
       return;
     case 'AssignmentPattern':
-      collectPatternBindings(pattern.left, target);
+      collectPatternBindings(pattern['left'], target);
       return;
     case 'RestElement':
-      collectPatternBindings(pattern.argument, target);
+      collectPatternBindings(pattern['argument'], target);
       return;
     case 'TSParameterProperty':
-      collectPatternBindings(pattern.parameter, target);
+      collectPatternBindings(pattern['parameter'], target);
       return;
     case 'ArrayPattern':
-      if (Array.isArray(pattern.elements)) {
-        for (const el of pattern.elements) {
+      if (Array.isArray(pattern['elements'])) {
+        for (const el of pattern['elements']) {
           collectPatternBindings(el, target);
         }
       }
       return;
     case 'ObjectPattern':
-      if (Array.isArray(pattern.properties)) {
-        for (const prop of pattern.properties) {
+      if (Array.isArray(pattern['properties'])) {
+        for (const prop of pattern['properties']) {
           if (!isAstNode(prop)) {
             continue;
           }
           if (prop.type === 'RestElement') {
-            collectPatternBindings(prop.argument, target);
+            collectPatternBindings(prop['argument'], target);
           } else if (prop.type === 'Property') {
-            collectPatternBindings(prop.value, target);
+            collectPatternBindings(prop['value'], target);
           }
         }
       }
@@ -232,57 +235,57 @@ function collectStatementScopeBindings(
     if (!isAstNode(stmt)) {
       continue;
     }
-    if (stmt.declare === true) {
+    if (stmt['declare'] === true) {
       continue;
     }
     if (
       stmt.type === 'VariableDeclaration' &&
-      Array.isArray(stmt.declarations)
+      Array.isArray(stmt['declarations'])
     ) {
-      for (const decl of stmt.declarations) {
+      for (const decl of stmt['declarations']) {
         if (isAstNode(decl)) {
-          collectPatternBindings(decl.id, target);
+          collectPatternBindings(decl['id'], target);
         }
       }
     } else if (
       (stmt.type === 'FunctionDeclaration' ||
         stmt.type === 'ClassDeclaration') &&
-      isAstNode(stmt.id) &&
-      stmt.id.type === 'Identifier' &&
-      typeof stmt.id.name === 'string'
+      isAstNode(stmt['id']) &&
+      stmt['id'].type === 'Identifier' &&
+      typeof stmt['id']['name'] === 'string'
     ) {
-      target.add(stmt.id.name);
+      target.add(stmt['id']['name']);
     } else if (
       stmt.type === 'ImportDeclaration' &&
-      stmt.importKind !== 'type' &&
-      Array.isArray(stmt.specifiers)
+      stmt['importKind'] !== 'type' &&
+      Array.isArray(stmt['specifiers'])
     ) {
-      for (const spec of stmt.specifiers) {
+      for (const spec of stmt['specifiers']) {
         if (!isAstNode(spec)) {
           continue;
         }
-        if (spec.type === 'ImportSpecifier' && spec.importKind === 'type') {
+        if (spec.type === 'ImportSpecifier' && spec['importKind'] === 'type') {
           continue;
         }
         if (
-          isAstNode(spec.local) &&
-          spec.local.type === 'Identifier' &&
-          typeof spec.local.name === 'string'
+          isAstNode(spec['local']) &&
+          spec['local'].type === 'Identifier' &&
+          typeof spec['local']['name'] === 'string'
         ) {
-          target.add(spec.local.name);
+          target.add(spec['local']['name']);
         }
       }
     } else if (
       stmt.type === 'ExportNamedDeclaration' &&
-      stmt.exportKind !== 'type' &&
-      isAstNode(stmt.declaration)
+      stmt['exportKind'] !== 'type' &&
+      isAstNode(stmt['declaration'])
     ) {
-      collectStatementScopeBindings([stmt.declaration], target);
+      collectStatementScopeBindings([stmt['declaration']], target);
     } else if (
       stmt.type === 'ExportDefaultDeclaration' &&
-      isAstNode(stmt.declaration)
+      isAstNode(stmt['declaration'])
     ) {
-      collectStatementScopeBindings([stmt.declaration], target);
+      collectStatementScopeBindings([stmt['declaration']], target);
     }
   }
 }
@@ -305,7 +308,7 @@ function extractRuntimeImportsFromProgram(
   program: AstNode,
 ): readonly RuntimeImport[] {
   const results: RuntimeImport[] = [];
-  const body = Array.isArray(program.body) ? program.body : [];
+  const body = Array.isArray(program['body']) ? program['body'] : [];
 
   for (const stmt of body) {
     if (!isAstNode(stmt)) {
@@ -313,14 +316,16 @@ function extractRuntimeImportsFromProgram(
     }
 
     if (stmt.type === 'ImportDeclaration') {
-      if (stmt.importKind === 'type') {
+      if (stmt['importKind'] === 'type') {
         continue;
       }
-      const specifier = getStringLiteralValue(stmt.source);
+      const specifier = getStringLiteralValue(stmt['source']);
       if (specifier === null) {
         continue;
       }
-      const specifiers = Array.isArray(stmt.specifiers) ? stmt.specifiers : [];
+      const specifiers = Array.isArray(stmt['specifiers'])
+        ? stmt['specifiers']
+        : [];
       if (specifiers.length === 0) {
         results.push({
           specifier,
@@ -347,11 +352,11 @@ function extractRuntimeImportsFromProgram(
           hasNamespace = true;
           runtimeCount += 1;
         } else if (spec.type === 'ImportSpecifier') {
-          if (spec.importKind === 'type') {
+          if (spec['importKind'] === 'type') {
             continue;
           }
           runtimeCount += 1;
-          const importedName = getExportedOrImportedName(spec.imported);
+          const importedName = getExportedOrImportedName(spec['imported']);
           if (importedName === 'default') {
             hasDefault = true;
           } else if (importedName !== null) {
@@ -372,15 +377,17 @@ function extractRuntimeImportsFromProgram(
       continue;
     }
 
-    if (stmt.type === 'ExportNamedDeclaration' && stmt.source !== null) {
-      if (stmt.exportKind === 'type') {
+    if (stmt.type === 'ExportNamedDeclaration' && stmt['source'] !== null) {
+      if (stmt['exportKind'] === 'type') {
         continue;
       }
-      const specifier = getStringLiteralValue(stmt.source);
+      const specifier = getStringLiteralValue(stmt['source']);
       if (specifier === null) {
         continue;
       }
-      const specifiers = Array.isArray(stmt.specifiers) ? stmt.specifiers : [];
+      const specifiers = Array.isArray(stmt['specifiers'])
+        ? stmt['specifiers']
+        : [];
       if (specifiers.length === 0) {
         results.push({
           specifier,
@@ -396,11 +403,11 @@ function extractRuntimeImportsFromProgram(
       let runtimeCount = 0;
 
       for (const spec of specifiers) {
-        if (!isAstNode(spec) || spec.exportKind === 'type') {
+        if (!isAstNode(spec) || spec['exportKind'] === 'type') {
           continue;
         }
         runtimeCount += 1;
-        const localName = getExportedOrImportedName(spec.local);
+        const localName = getExportedOrImportedName(spec['local']);
         if (localName === 'default') {
           hasDefault = true;
         } else if (localName !== null) {
@@ -421,10 +428,10 @@ function extractRuntimeImportsFromProgram(
     }
 
     if (stmt.type === 'ExportAllDeclaration') {
-      if (stmt.exportKind === 'type') {
+      if (stmt['exportKind'] === 'type') {
         continue;
       }
-      const specifier = getStringLiteralValue(stmt.source);
+      const specifier = getStringLiteralValue(stmt['source']);
       if (specifier !== null) {
         results.push({
           specifier,
@@ -439,11 +446,13 @@ function extractRuntimeImportsFromProgram(
 
     if (
       stmt.type === 'TSImportEqualsDeclaration' &&
-      stmt.importKind !== 'type' &&
-      isAstNode(stmt.moduleReference) &&
-      stmt.moduleReference.type === 'TSExternalModuleReference'
+      stmt['importKind'] !== 'type' &&
+      isAstNode(stmt['moduleReference']) &&
+      stmt['moduleReference'].type === 'TSExternalModuleReference'
     ) {
-      const specifier = getStringLiteralValue(stmt.moduleReference.expression);
+      const specifier = getStringLiteralValue(
+        stmt['moduleReference']['expression'],
+      );
       if (specifier !== null) {
         results.push({
           specifier,
@@ -484,7 +493,7 @@ function isUnboundIdentifier(
   return (
     node !== null &&
     node.type === 'Identifier' &&
-    node.name === name &&
+    node['name'] === name &&
     !isBound(name)
   );
 }
@@ -553,7 +562,7 @@ export function findDirectPurityViolations(
 
   function isBound(name: string): boolean {
     for (let i = scopes.length - 1; i >= 0; i -= 1) {
-      if (scopes[i].has(name)) {
+      if (scopes[i]?.has(name)) {
         return true;
       }
     }
@@ -574,8 +583,8 @@ export function findDirectPurityViolations(
     if (!isAstNode(node)) {
       return;
     }
-    if (Array.isArray(node.decorators)) {
-      for (const dec of node.decorators) {
+    if (Array.isArray(node['decorators'])) {
+      for (const dec of node['decorators']) {
         visitNode(dec);
       }
     }
@@ -586,30 +595,30 @@ export function findDirectPurityViolations(
         }
         return;
       case 'AssignmentPattern':
-        visitPattern(node.left, isBinding);
-        visitNode(node.right);
+        visitPattern(node['left'], isBinding);
+        visitNode(node['right']);
         return;
       case 'RestElement':
-        visitPattern(node.argument, isBinding);
+        visitPattern(node['argument'], isBinding);
         return;
       case 'TSParameterProperty':
-        visitPattern(node.parameter, isBinding);
+        visitPattern(node['parameter'], isBinding);
         return;
       case 'ArrayPattern':
-        if (Array.isArray(node.elements)) {
-          for (const el of node.elements) {
+        if (Array.isArray(node['elements'])) {
+          for (const el of node['elements']) {
             visitPattern(el, isBinding);
           }
         }
         return;
       case 'ObjectPattern':
-        if (Array.isArray(node.properties)) {
-          for (const prop of node.properties) {
+        if (Array.isArray(node['properties'])) {
+          for (const prop of node['properties']) {
             if (!isAstNode(prop)) {
               continue;
             }
             if (prop.type === 'RestElement') {
-              visitPattern(prop.argument, isBinding);
+              visitPattern(prop['argument'], isBinding);
             } else if (prop.type === 'Property') {
               const keyName = getStaticPropertyKeyName(prop);
               if (
@@ -620,10 +629,10 @@ export function findDirectPurityViolations(
                   `${fileLabel}: forbidden destructured property "${keyName}"`,
                 );
               }
-              if (prop.computed === true) {
-                visitNode(prop.key);
+              if (prop['computed'] === true) {
+                visitNode(prop['key']);
               }
-              visitPattern(prop.value, isBinding);
+              visitPattern(prop['value'], isBinding);
             }
           }
         }
@@ -659,35 +668,35 @@ export function findDirectPurityViolations(
     }
     const node = raw;
 
-    if (node.declare === true) {
+    if (node['declare'] === true) {
       return;
     }
 
     if (node.type.startsWith('TS')) {
       if (TS_RUNTIME_EXPRESSION_WRAPPERS.has(node.type)) {
-        visitNode(node.expression);
+        visitNode(node['expression']);
         return;
       }
       if (node.type === 'TSExportAssignment') {
-        visitNode(node.expression);
+        visitNode(node['expression']);
         return;
       }
       if (
         node.type === 'TSImportEqualsDeclaration' &&
-        node.importKind !== 'type' &&
-        isAstNode(node.moduleReference) &&
-        node.moduleReference.type === 'TSExternalModuleReference'
+        node['importKind'] !== 'type' &&
+        isAstNode(node['moduleReference']) &&
+        node['moduleReference'].type === 'TSExternalModuleReference'
       ) {
         violations.push(`${fileLabel}: forbidden TypeScript require() import`);
         return;
       }
       if (node.type === 'TSParameterProperty') {
-        if (Array.isArray(node.decorators)) {
-          for (const dec of node.decorators) {
+        if (Array.isArray(node['decorators'])) {
+          for (const dec of node['decorators']) {
             visitNode(dec);
           }
         }
-        visitPattern(node.parameter, true);
+        visitPattern(node['parameter'], true);
         return;
       }
       return;
@@ -696,7 +705,7 @@ export function findDirectPurityViolations(
     switch (node.type) {
       case 'Program': {
         const scope = pushScope();
-        const body = Array.isArray(node.body) ? node.body : [];
+        const body = Array.isArray(node['body']) ? node['body'] : [];
         collectStatementScopeBindings(body, scope);
         for (const stmt of body) {
           visitNode(stmt);
@@ -713,20 +722,20 @@ export function findDirectPurityViolations(
         return;
 
       case 'ExportNamedDeclaration': {
-        if (node.exportKind === 'type') {
+        if (node['exportKind'] === 'type') {
           return;
         }
-        if (node.source !== null) {
+        if (node['source'] !== null) {
           return;
         }
-        if (node.declaration !== null) {
-          visitNode(node.declaration);
+        if (node['declaration'] !== null) {
+          visitNode(node['declaration']);
           return;
         }
-        if (Array.isArray(node.specifiers)) {
-          for (const spec of node.specifiers) {
-            if (isAstNode(spec) && spec.exportKind !== 'type') {
-              visitNode(spec.local);
+        if (Array.isArray(node['specifiers'])) {
+          for (const spec of node['specifiers']) {
+            if (isAstNode(spec) && spec['exportKind'] !== 'type') {
+              visitNode(spec['local']);
             }
           }
         }
@@ -734,16 +743,16 @@ export function findDirectPurityViolations(
       }
 
       case 'ExportDefaultDeclaration': {
-        visitNode(node.declaration);
+        visitNode(node['declaration']);
         return;
       }
 
       case 'VariableDeclaration': {
-        if (Array.isArray(node.declarations)) {
-          for (const decl of node.declarations) {
+        if (Array.isArray(node['declarations'])) {
+          for (const decl of node['declarations']) {
             if (isAstNode(decl)) {
-              visitPattern(decl.id, true);
-              visitNode(decl.init);
+              visitPattern(decl['id'], true);
+              visitNode(decl['init']);
             }
           }
         }
@@ -752,7 +761,7 @@ export function findDirectPurityViolations(
 
       case 'BlockStatement': {
         const scope = pushScope();
-        const body = Array.isArray(node.body) ? node.body : [];
+        const body = Array.isArray(node['body']) ? node['body'] : [];
         collectStatementScopeBindings(body, scope);
         for (const stmt of body) {
           visitNode(stmt);
@@ -764,26 +773,26 @@ export function findDirectPurityViolations(
       case 'FunctionDeclaration':
       case 'FunctionExpression':
       case 'ArrowFunctionExpression': {
-        if (node.body === null || node.body === undefined) {
+        if (node['body'] === null || node['body'] === undefined) {
           return;
         }
         const scope = pushScope();
         if (
           node.type === 'FunctionExpression' &&
-          isAstNode(node.id) &&
-          node.id.type === 'Identifier' &&
-          typeof node.id.name === 'string'
+          isAstNode(node['id']) &&
+          node['id'].type === 'Identifier' &&
+          typeof node['id']['name'] === 'string'
         ) {
-          scope.add(node.id.name);
+          scope.add(node['id']['name']);
         }
-        const params = Array.isArray(node.params) ? node.params : [];
+        const params = Array.isArray(node['params']) ? node['params'] : [];
         for (const param of params) {
           collectPatternBindings(param, scope);
         }
         for (const param of params) {
           visitPattern(param, true);
         }
-        visitNode(node.body);
+        visitNode(node['body']);
         popScope();
         return;
       }
@@ -792,19 +801,19 @@ export function findDirectPurityViolations(
       case 'ClassExpression': {
         const scope = pushScope();
         if (
-          isAstNode(node.id) &&
-          node.id.type === 'Identifier' &&
-          typeof node.id.name === 'string'
+          isAstNode(node['id']) &&
+          node['id'].type === 'Identifier' &&
+          typeof node['id']['name'] === 'string'
         ) {
-          scope.add(node.id.name);
+          scope.add(node['id']['name']);
         }
-        visitNode(node.superClass);
-        if (Array.isArray(node.decorators)) {
-          for (const dec of node.decorators) {
+        visitNode(node['superClass']);
+        if (Array.isArray(node['decorators'])) {
+          for (const dec of node['decorators']) {
             visitNode(dec);
           }
         }
-        visitNode(node.body);
+        visitNode(node['body']);
         popScope();
         return;
       }
@@ -812,21 +821,21 @@ export function findDirectPurityViolations(
       case 'MethodDefinition':
       case 'PropertyDefinition':
       case 'AccessorProperty': {
-        if (Array.isArray(node.decorators)) {
-          for (const dec of node.decorators) {
+        if (Array.isArray(node['decorators'])) {
+          for (const dec of node['decorators']) {
             visitNode(dec);
           }
         }
-        if (node.computed === true) {
-          visitNode(node.key);
+        if (node['computed'] === true) {
+          visitNode(node['key']);
         }
-        visitNode(node.value);
+        visitNode(node['value']);
         return;
       }
 
       case 'StaticBlock': {
         const scope = pushScope();
-        const body = Array.isArray(node.body) ? node.body : [];
+        const body = Array.isArray(node['body']) ? node['body'] : [];
         collectStatementScopeBindings(body, scope);
         for (const stmt of body) {
           visitNode(stmt);
@@ -837,13 +846,16 @@ export function findDirectPurityViolations(
 
       case 'ForStatement': {
         const scope = pushScope();
-        if (isAstNode(node.init) && node.init.type === 'VariableDeclaration') {
-          collectStatementScopeBindings([node.init], scope);
+        if (
+          isAstNode(node['init']) &&
+          node['init'].type === 'VariableDeclaration'
+        ) {
+          collectStatementScopeBindings([node['init']], scope);
         }
-        visitNode(node.init);
-        visitNode(node.test);
-        visitNode(node.update);
-        visitNode(node.body);
+        visitNode(node['init']);
+        visitNode(node['test']);
+        visitNode(node['update']);
+        visitNode(node['body']);
         popScope();
         return;
       }
@@ -851,43 +863,49 @@ export function findDirectPurityViolations(
       case 'ForInStatement':
       case 'ForOfStatement': {
         const scope = pushScope();
-        if (isAstNode(node.left) && node.left.type === 'VariableDeclaration') {
-          collectStatementScopeBindings([node.left], scope);
-          visitNode(node.left);
+        if (
+          isAstNode(node['left']) &&
+          node['left'].type === 'VariableDeclaration'
+        ) {
+          collectStatementScopeBindings([node['left']], scope);
+          visitNode(node['left']);
         } else {
-          visitPattern(node.left, false);
+          visitPattern(node['left'], false);
         }
-        visitNode(node.right);
-        visitNode(node.body);
+        visitNode(node['right']);
+        visitNode(node['body']);
         popScope();
         return;
       }
 
       case 'CatchClause': {
         const scope = pushScope();
-        if (node.param !== null && node.param !== undefined) {
-          collectPatternBindings(node.param, scope);
-          visitPattern(node.param, true);
+        if (node['param'] !== null && node['param'] !== undefined) {
+          collectPatternBindings(node['param'], scope);
+          visitPattern(node['param'], true);
         }
-        visitNode(node.body);
+        visitNode(node['body']);
         popScope();
         return;
       }
 
       case 'SwitchStatement': {
-        visitNode(node.discriminant);
+        visitNode(node['discriminant']);
         const scope = pushScope();
-        const cases = Array.isArray(node.cases) ? node.cases : [];
+        const cases = Array.isArray(node['cases']) ? node['cases'] : [];
         for (const switchCase of cases) {
-          if (isAstNode(switchCase) && Array.isArray(switchCase.consequent)) {
-            collectStatementScopeBindings(switchCase.consequent, scope);
+          if (
+            isAstNode(switchCase) &&
+            Array.isArray(switchCase['consequent'])
+          ) {
+            collectStatementScopeBindings(switchCase['consequent'], scope);
           }
         }
         for (const switchCase of cases) {
           if (isAstNode(switchCase)) {
-            visitNode(switchCase.test);
-            if (Array.isArray(switchCase.consequent)) {
-              for (const stmt of switchCase.consequent) {
+            visitNode(switchCase['test']);
+            if (Array.isArray(switchCase['consequent'])) {
+              for (const stmt of switchCase['consequent']) {
                 visitNode(stmt);
               }
             }
@@ -898,29 +916,29 @@ export function findDirectPurityViolations(
       }
 
       case 'LabeledStatement': {
-        visitNode(node.body);
+        visitNode(node['body']);
         return;
       }
 
       case 'AssignmentExpression': {
-        visitPattern(node.left, false);
-        visitNode(node.right);
+        visitPattern(node['left'], false);
+        visitNode(node['right']);
         return;
       }
 
       case 'ObjectExpression': {
-        if (Array.isArray(node.properties)) {
-          for (const prop of node.properties) {
+        if (Array.isArray(node['properties'])) {
+          for (const prop of node['properties']) {
             if (!isAstNode(prop)) {
               continue;
             }
             if (prop.type === 'SpreadElement') {
-              visitNode(prop.argument);
+              visitNode(prop['argument']);
             } else if (prop.type === 'Property') {
-              if (prop.computed === true) {
-                visitNode(prop.key);
+              if (prop['computed'] === true) {
+                visitNode(prop['key']);
               }
-              visitNode(prop.value);
+              visitNode(prop['value']);
             }
           }
         }
@@ -929,44 +947,47 @@ export function findDirectPurityViolations(
 
       case 'ImportExpression': {
         violations.push(`${fileLabel}: forbidden dynamic import() expression`);
-        visitNode(node.source);
+        visitNode(node['source']);
         return;
       }
 
       case 'BinaryExpression': {
-        visitNode(node.left);
+        visitNode(node['left']);
         if (!(
-          node.operator === 'instanceof' &&
-          isAstNode(node.right) &&
-          isUnboundIdentifier(node.right, 'Date', isBound)
+          node['operator'] === 'instanceof' &&
+          isAstNode(node['right']) &&
+          isUnboundIdentifier(node['right'], 'Date', isBound)
         )) {
-          visitNode(node.right);
+          visitNode(node['right']);
         }
         return;
       }
 
       case 'CallExpression': {
-        const callee = unwrapRuntimeExpression(node.callee);
+        const callee = unwrapRuntimeExpression(node['callee']);
         let handledDirectCallee = false;
 
         if (
-          isAstNode(node.callee) &&
-          node.callee.type === 'MemberExpression' &&
-          node.callee.computed !== true &&
-          node.callee.optional !== true &&
-          isAstNode(node.callee.object) &&
-          isUnboundIdentifier(node.callee.object, 'Date', isBound) &&
-          isAstNode(node.callee.property) &&
-          node.callee.property.type === 'Identifier' &&
-          (node.callee.property.name === 'parse' ||
-            node.callee.property.name === 'UTC')
+          isAstNode(node['callee']) &&
+          node['callee'].type === 'MemberExpression' &&
+          node['callee']['computed'] !== true &&
+          node['callee']['optional'] !== true &&
+          isAstNode(node['callee']['object']) &&
+          isUnboundIdentifier(node['callee']['object'], 'Date', isBound) &&
+          isAstNode(node['callee']['property']) &&
+          node['callee']['property'].type === 'Identifier' &&
+          (node['callee']['property']['name'] === 'parse' ||
+            node['callee']['property']['name'] === 'UTC')
         ) {
           handledDirectCallee = true;
         } else if (callee !== null && callee.type === 'Identifier') {
-          if (callee.name === 'require' || callee.name === 'createRequire') {
-            violations.push(`${fileLabel}: forbidden ${callee.name}() call`);
+          if (
+            callee['name'] === 'require' ||
+            callee['name'] === 'createRequire'
+          ) {
+            violations.push(`${fileLabel}: forbidden ${callee['name']}() call`);
             handledDirectCallee = true;
-          } else if (callee.name === 'Date' && !isBound('Date')) {
+          } else if (callee['name'] === 'Date' && !isBound('Date')) {
             violations.push(
               `${fileLabel}: forbidden bare Date() call (reads wall-clock time)`,
             );
@@ -980,10 +1001,10 @@ export function findDirectPurityViolations(
         }
 
         if (!handledDirectCallee) {
-          visitNode(node.callee);
+          visitNode(node['callee']);
         }
-        if (Array.isArray(node.arguments)) {
-          for (const arg of node.arguments) {
+        if (Array.isArray(node['arguments'])) {
+          for (const arg of node['arguments']) {
             visitNode(arg);
           }
         }
@@ -994,10 +1015,12 @@ export function findDirectPurityViolations(
         let handledDirectCallee = false;
 
         if (
-          isAstNode(node.callee) &&
-          isUnboundIdentifier(node.callee, 'Date', isBound)
+          isAstNode(node['callee']) &&
+          isUnboundIdentifier(node['callee'], 'Date', isBound)
         ) {
-          const args = Array.isArray(node.arguments) ? node.arguments : [];
+          const args = Array.isArray(node['arguments'])
+            ? node['arguments']
+            : [];
           if (args.length === 0) {
             violations.push(
               `${fileLabel}: forbidden new Date() without arguments`,
@@ -1012,7 +1035,7 @@ export function findDirectPurityViolations(
               isUnboundIdentifier(firstArg, 'undefined', isBound) ||
               (firstArg !== null &&
                 firstArg.type === 'UnaryExpression' &&
-                firstArg.operator === 'void');
+                firstArg['operator'] === 'void');
             if (isUndefinedArg) {
               violations.push(
                 `${fileLabel}: forbidden new Date(undefined) call`,
@@ -1023,10 +1046,10 @@ export function findDirectPurityViolations(
         }
 
         if (!handledDirectCallee) {
-          visitNode(node.callee);
+          visitNode(node['callee']);
         }
-        if (Array.isArray(node.arguments)) {
-          for (const arg of node.arguments) {
+        if (Array.isArray(node['arguments'])) {
+          for (const arg of node['arguments']) {
             visitNode(arg);
           }
         }
@@ -1034,7 +1057,7 @@ export function findDirectPurityViolations(
       }
 
       case 'MemberExpression': {
-        const obj = unwrapRuntimeExpression(node.object);
+        const obj = unwrapRuntimeExpression(node['object']);
         const propName = getStaticMemberPropertyName(node);
         let skipObjectVisit = false;
 
@@ -1061,7 +1084,7 @@ export function findDirectPurityViolations(
           }
         } else if (
           isUnboundIdentifier(obj, 'Buffer', isBound) &&
-          node.computed === true &&
+          node['computed'] === true &&
           propName === null
         ) {
           violations.push(
@@ -1082,14 +1105,14 @@ export function findDirectPurityViolations(
             skipObjectVisit = true;
           }
         } else if (
-          node.computed !== true &&
-          isAstNode(node.object) &&
-          isUnboundIdentifier(node.object, 'Math', isBound) &&
-          isAstNode(node.property) &&
-          node.property.type === 'Identifier' &&
-          typeof node.property.name === 'string'
+          node['computed'] !== true &&
+          isAstNode(node['object']) &&
+          isUnboundIdentifier(node['object'], 'Math', isBound) &&
+          isAstNode(node['property']) &&
+          node['property'].type === 'Identifier' &&
+          typeof node['property']['name'] === 'string'
         ) {
-          if (node.property.name === 'random') {
+          if (node['property']['name'] === 'random') {
             violations.push(
               `${fileLabel}: forbidden nondeterministic Math.random`,
             );
@@ -1120,25 +1143,25 @@ export function findDirectPurityViolations(
         }
 
         if (!skipObjectVisit) {
-          visitNode(node.object);
+          visitNode(node['object']);
         }
-        if (node.computed === true) {
-          visitNode(node.property);
+        if (node['computed'] === true) {
+          visitNode(node['property']);
         }
         return;
       }
 
       case 'Identifier': {
-        if (typeof node.name === 'string' && !isBound(node.name)) {
-          if (FORBIDDEN_GLOBAL_IDENTIFIERS.has(node.name)) {
+        if (typeof node['name'] === 'string' && !isBound(node['name'])) {
+          if (FORBIDDEN_GLOBAL_IDENTIFIERS.has(node['name'])) {
             violations.push(
-              `${fileLabel}: forbidden nondeterministic/I/O global "${node.name}"`,
+              `${fileLabel}: forbidden nondeterministic/I/O global "${node['name']}"`,
             );
-          } else if (node.name === 'Date') {
+          } else if (node['name'] === 'Date') {
             violations.push(
               `${fileLabel}: forbidden unbound Date reference (only new Date(value), Date.parse(...), Date.UTC(...), and instanceof Date are allowed)`,
             );
-          } else if (node.name === 'Math') {
+          } else if (node['name'] === 'Math') {
             violations.push(
               `${fileLabel}: forbidden unbound Math reference (only non-computed Math.<member> except Math.random is allowed)`,
             );

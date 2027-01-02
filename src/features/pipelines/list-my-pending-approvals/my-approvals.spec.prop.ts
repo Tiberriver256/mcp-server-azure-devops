@@ -44,6 +44,7 @@ void describe('my-approvals property tests', () => {
           for (let i = 1; i < forward.approvals.length; i += 1) {
             const prev = forward.approvals[i - 1];
             const curr = forward.approvals[i];
+            assert.ok(prev && curr);
             const prevMs = prev.createdOn
               ? Date.parse(prev.createdOn)
               : Number.POSITIVE_INFINITY;

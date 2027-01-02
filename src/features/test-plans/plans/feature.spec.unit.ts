@@ -113,7 +113,7 @@ void describe('test-plans/plans feature unit', () => {
       state: 'Active',
       buildId: 123,
     });
-    assert.deepStrictEqual(createParams.owner, { id: 'user-guid' });
+    assert.deepStrictEqual(createParams['owner'], { id: 'user-guid' });
     assert.strictEqual(callArgs[1], 'MyProject');
   });
 

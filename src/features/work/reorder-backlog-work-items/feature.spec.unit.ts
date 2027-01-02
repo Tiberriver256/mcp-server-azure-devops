@@ -36,8 +36,6 @@ void describe('reorderBacklogWorkItems', () => {
         {
           ids: [3, 4],
           previousId: 9,
-          nextId: undefined,
-          iterationPath: undefined,
         },
         { project: 'Demo', team: 'T' },
       ],
@@ -70,11 +68,9 @@ void describe('reorderBacklogWorkItems', () => {
     assert.deepStrictEqual(reorderIterationWorkItems.mock.calls[0]?.arguments, [
       {
         ids: [3],
-        previousId: undefined,
-        nextId: undefined,
         iterationPath: 'Demo\\Sprint 2',
       },
-      { project: 'Demo', team: undefined },
+      { project: 'Demo' },
       ITERATION_ID,
     ]);
     assert.strictEqual(reorderBacklogApi.mock.callCount(), 0);

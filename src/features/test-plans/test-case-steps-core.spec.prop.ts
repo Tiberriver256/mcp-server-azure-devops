@@ -83,9 +83,11 @@ void describe('test-case-steps-core property tests', () => {
 
           const ids = [
             ...result.matchAll(/<(?:step|compref)\b[^>]*\bid="(\d+)"/g),
-          ].map((m) => Number.parseInt(m[1], 10));
+          ].map((m) => Number.parseInt(m[1] ?? '', 10));
           for (let i = 1; i < ids.length; i += 1) {
-            assert.ok(ids[i] > ids[i - 1]);
+            const curr = ids[i];
+            const prev = ids[i - 1];
+            assert.ok(curr !== undefined && prev !== undefined && curr > prev);
           }
           assert.strictEqual(ids[ids.length - 1], expectedLast);
           assert.deepStrictEqual(parseTestStepsXml(result), normalized);

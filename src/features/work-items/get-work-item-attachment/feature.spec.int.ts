@@ -43,7 +43,7 @@ void describe(
       connection = testConnection;
 
       const projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
       const uniqueTitle = `Download Attachment Test Work Item ${new Date().toISOString()}`;
 
       const createOptions: CreateWorkItemOptions = {
@@ -84,7 +84,11 @@ void describe(
         throw new Error('Failed to upload attachment for download tests');
       }
       const urlParts = attachmentRelation.url.split('/');
-      uploadedAttachmentId = urlParts[urlParts.length - 1];
+      const parsedId = urlParts[urlParts.length - 1];
+      if (!parsedId) {
+        throw new Error('Failed to parse attachment ID from URL');
+      }
+      uploadedAttachmentId = parsedId;
 
       downloadPath = path.join(tempDir, `downloaded-${Date.now()}.txt`);
     });

@@ -9,7 +9,7 @@ const execFileAsync = promisify(execFile);
 
 export interface DetectedGitRemote {
   readonly orgUrl: string;
-  readonly project?: string;
+  readonly project?: string | undefined;
   readonly isCloud: boolean;
 }
 
@@ -31,7 +31,7 @@ export function parseAzureDevOpsGitRemote(
     /^(?:git@)?ssh\.dev\.azure\.com:v3\/([^/]+)\/([^/]+)\/[^/]+$/i.exec(
       trimmed,
     );
-  if (cloudSsh) {
+  if (cloudSsh && cloudSsh[1] !== undefined && cloudSsh[2] !== undefined) {
     return {
       orgUrl: `https://dev.azure.com/${cloudSsh[1]}`,
       project: decodeSafe(cloudSsh[2]),
@@ -44,7 +44,7 @@ export function parseAzureDevOpsGitRemote(
     /^[^@]+@vs-ssh\.visualstudio\.com:v3\/([^/]+)\/([^/]+)\/[^/]+$/i.exec(
       trimmed,
     );
-  if (legacySsh) {
+  if (legacySsh && legacySsh[1] !== undefined && legacySsh[2] !== undefined) {
     return {
       orgUrl: `https://dev.azure.com/${legacySsh[1]}`,
       project: decodeSafe(legacySsh[2]),
@@ -88,12 +88,16 @@ export function parseAzureDevOpsGitRemote(
 
   // Cloud dev.azure.com/{org}/{project}/_git/{repo}
   if (host === 'dev.azure.com') {
-    if (segments.length < 1) {
+    const org = segments[0];
+    if (org === undefined) {
       return undefined;
     }
-    const org = segments[0];
     const gitIdx = segments.findIndex((s) => s.toLowerCase() === '_git');
-    const project = gitIdx >= 2 ? decodeSafe(segments[1]) : undefined;
+    const projectSeg = segments[1];
+    const project =
+      gitIdx >= 2 && projectSeg !== undefined
+        ? decodeSafe(projectSeg)
+        : undefined;
     return {
       orgUrl: `https://dev.azure.com/${org}`,
       project,
@@ -108,11 +112,15 @@ export function parseAzureDevOpsGitRemote(
       return undefined;
     }
     const gitIdx = segments.findIndex((s) => s.toLowerCase() === '_git');
+    const firstSeg = segments[0];
+    const secondSeg = segments[1];
     const project =
-      gitIdx >= 1 && segments[0].toLowerCase() !== 'defaultcollection'
-        ? decodeSafe(segments[0])
-        : gitIdx >= 2
-          ? decodeSafe(segments[1])
+      gitIdx >= 1 &&
+      firstSeg !== undefined &&
+      firstSeg.toLowerCase() !== 'defaultcollection'
+        ? decodeSafe(firstSeg)
+        : gitIdx >= 2 && secondSeg !== undefined
+          ? decodeSafe(secondSeg)
           : undefined;
     return {
       orgUrl: `https://dev.azure.com/${org}`,
@@ -126,7 +134,11 @@ export function parseAzureDevOpsGitRemote(
   if (gitIdx < 2) {
     return undefined;
   }
-  const project = decodeSafe(segments[gitIdx - 1]);
+  const projectSeg = segments[gitIdx - 1];
+  if (projectSeg === undefined) {
+    return undefined;
+  }
+  const project = decodeSafe(projectSeg);
   const collectionSegments = segments.slice(0, gitIdx - 1);
   if (collectionSegments.length === 0) {
     return undefined;
@@ -238,9 +250,9 @@ export type ConnectionProbeResult =
 export interface ConnectionProbeInput {
   readonly orgUrl: string;
   readonly pat: string;
-  readonly preferredApiVersion?: string;
-  readonly fetchImpl?: typeof fetch;
-  readonly timeoutMs?: number;
+  readonly preferredApiVersion?: string | undefined;
+  readonly fetchImpl?: typeof fetch | undefined;
+  readonly timeoutMs?: number | undefined;
 }
 
 function labelForApiVersion(version: string, isCloud: boolean): string {

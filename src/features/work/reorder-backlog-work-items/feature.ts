@@ -10,19 +10,19 @@ import { assertValidIterationId } from '../get-iteration-work-items/feature.ts';
 
 export interface ReorderBacklogWorkItemsOptions {
   readonly projectId: string;
-  readonly teamId?: string;
+  readonly teamId?: string | undefined;
   readonly ids: readonly number[];
-  readonly previousId?: number;
-  readonly nextId?: number;
-  readonly iterationPath?: string;
-  readonly iterationId?: string;
+  readonly previousId?: number | undefined;
+  readonly nextId?: number | undefined;
+  readonly iterationPath?: string | undefined;
+  readonly iterationId?: string | undefined;
 }
 
 export interface ReorderBacklogWorkItemsResult {
   projectId: string;
-  teamId?: string;
+  teamId?: string | undefined;
   scope: 'backlog' | 'iteration';
-  iterationId?: string;
+  iterationId?: string | undefined;
   count: number;
   results: ReorderedWorkItem[];
 }
@@ -41,7 +41,10 @@ export async function reorderBacklogWorkItems(
       ? undefined
       : assertValidIterationId(options.iterationId);
   const operation = validateReorderRequest(options);
-  const teamContext: TeamContext = { project: projectId, team: teamId };
+  const teamContext: TeamContext = {
+    project: projectId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
+  };
 
   try {
     const workApi = await connection.getWorkApi();

@@ -33,7 +33,7 @@ void describe(
     const uniqueBranchName = `comments-fetch-branch-${timestamp}-${randomSuffix}`;
 
     before(async () => {
-      projectName = process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '';
+      projectName = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '';
       if (!projectName) {
         throw new Error(
           'AZURE_DEVOPS_DEFAULT_PROJECT must be set for this test',
@@ -50,15 +50,16 @@ void describe(
 
       const gitApi = await connection.getGitApi();
 
-      repositoryId = process.env.AZURE_DEVOPS_DEFAULT_REPOSITORY || '';
+      repositoryId = process.env['AZURE_DEVOPS_DEFAULT_REPOSITORY'] || '';
       if (!repositoryId) {
         const repos = await gitApi.getRepositories(projectName);
-        if (!repos || repos.length === 0 || !repos[0].id) {
+        const firstRepo = repos?.[0];
+        if (!firstRepo?.id) {
           throw new Error(
             'No repositories found. Set AZURE_DEVOPS_DEFAULT_REPOSITORY to run pull request integration tests.',
           );
         }
-        repositoryId = repos[0].id;
+        repositoryId = firstRepo.id;
       }
 
       const repository = await gitApi.getRepository(repositoryId, projectName);
@@ -77,11 +78,12 @@ void describe(
         projectName,
       );
 
-      if (!commits || commits.length === 0 || !commits[0].commitId) {
+      const firstCommit = commits?.[0];
+      if (!firstCommit?.commitId) {
         throw new Error('No commits found in repository');
       }
 
-      const baseCommitId = commits[0].commitId;
+      const baseCommitId = firstCommit.commitId;
 
       // Create the branch
       const refUpdate = {
@@ -96,11 +98,7 @@ void describe(
         projectName,
       );
 
-      if (
-        !updateResult ||
-        updateResult.length === 0 ||
-        !updateResult[0].success
-      ) {
+      if (!updateResult?.[0]?.success) {
         throw new Error('Failed to create new branch');
       }
 
@@ -237,12 +235,14 @@ void describe(
         assert.ok(threads.length > 0);
 
         const firstThread = threads[0];
+        assert.ok(firstThread);
         assert.notStrictEqual(firstThread.id, undefined);
         assert.notStrictEqual(firstThread.comments, undefined);
         assert.strictEqual(Array.isArray(firstThread.comments), true);
-        assert.ok(firstThread.comments!.length > 0);
+        assert.ok(firstThread.comments && firstThread.comments.length > 0);
 
-        const firstComment = firstThread.comments![0];
+        const firstComment = firstThread.comments[0];
+        assert.ok(firstComment);
         assert.notStrictEqual(firstComment.content, undefined);
         assert.notStrictEqual(firstComment.id, undefined);
         assert.notStrictEqual(firstComment.publishedDate, undefined);
@@ -279,12 +279,14 @@ void describe(
         assert.strictEqual(threads.length, 1);
 
         const thread = threads[0];
+        assert.ok(thread);
         assert.strictEqual(thread.id, testThreadId);
         assert.notStrictEqual(thread.comments, undefined);
         assert.strictEqual(Array.isArray(thread.comments), true);
-        assert.ok(thread.comments!.length > 0);
+        assert.ok(thread.comments && thread.comments.length > 0);
 
-        const comment = thread.comments![0];
+        const comment = thread.comments[0];
+        assert.ok(comment);
         assert.strictEqual(
           comment.content,
           `Test comment thread ${timestamp}-${randomSuffix}`,
@@ -333,12 +335,14 @@ void describe(
         assert.ok(paginatedThreads.length <= allThreads.length);
 
         const thread = paginatedThreads[0];
+        assert.ok(thread);
         assert.notStrictEqual(thread.id, undefined);
         assert.notStrictEqual(thread.comments, undefined);
         assert.strictEqual(Array.isArray(thread.comments), true);
-        assert.ok(thread.comments!.length > 0);
+        assert.ok(thread.comments && thread.comments.length > 0);
 
-        const comment = thread.comments![0];
+        const comment = thread.comments[0];
+        assert.ok(comment);
         assert.ok(Object.hasOwn(comment, 'filePath'));
         assert.ok(Object.hasOwn(comment, 'rightFileStart'));
         assert.ok(Object.hasOwn(comment, 'rightFileEnd'));

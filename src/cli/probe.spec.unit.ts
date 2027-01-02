@@ -291,8 +291,8 @@ void describe('probe', () => {
       { mode: 0o755 },
     );
 
-    const prevPath = process.env.PATH ?? '';
-    process.env.PATH = `${binDir}${path.delimiter}${prevPath}`;
+    const prevPath = process.env['PATH'] ?? '';
+    process.env['PATH'] = `${binDir}${path.delimiter}${prevPath}`;
     try {
       // Measure sync blocking baseline: timers cannot fire until execFileSync returns
       let syncTicks = 0;
@@ -342,7 +342,7 @@ void describe('probe', () => {
         `Expected async max timer gap (${asyncMaxGapMs}ms) to be well below sync block (${syncElapsedMs}ms)`,
       );
     } finally {
-      process.env.PATH = prevPath;
+      process.env['PATH'] = prevPath;
     }
   });
 });

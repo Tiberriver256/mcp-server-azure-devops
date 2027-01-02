@@ -51,8 +51,8 @@ function normalizeAttributes(
   if (!raw) {
     return undefined;
   }
-  const startDate = toIsoDateString(raw.startDate);
-  const finishDate = toIsoDateString(raw.finishDate);
+  const startDate = toIsoDateString(raw['startDate']);
+  const finishDate = toIsoDateString(raw['finishDate']);
   if (startDate === undefined && finishDate === undefined) {
     return undefined;
   }

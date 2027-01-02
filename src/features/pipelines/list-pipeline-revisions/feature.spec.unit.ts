@@ -26,7 +26,7 @@ void describe('listPipelineRevisions handler unit tests', () => {
     });
 
     assert.strictEqual(getDefinitionRevisions.mock.callCount(), 1);
-    assert.deepStrictEqual(getDefinitionRevisions.mock.calls[0].arguments, [
+    assert.deepStrictEqual(getDefinitionRevisions.mock.calls[0]?.arguments, [
       'MyProj',
       15,
     ]);

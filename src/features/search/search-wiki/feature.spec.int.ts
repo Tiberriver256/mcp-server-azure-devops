@@ -28,7 +28,7 @@ void describe(
       }
       connection = testConnection;
       projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
     });
 
     void test('should search wiki content', async () => {
@@ -44,9 +44,11 @@ void describe(
       assert.notStrictEqual(result.count, undefined);
       assert.strictEqual(Array.isArray(result.results), true);
       if (result.results.length > 0) {
-        assert.notStrictEqual(result.results[0].fileName, undefined);
-        assert.notStrictEqual(result.results[0].path, undefined);
-        assert.notStrictEqual(result.results[0].project, undefined);
+        const firstResult = result.results[0];
+        assert.ok(firstResult);
+        assert.notStrictEqual(firstResult.fileName, undefined);
+        assert.notStrictEqual(firstResult.path, undefined);
+        assert.notStrictEqual(firstResult.project, undefined);
       }
     });
 

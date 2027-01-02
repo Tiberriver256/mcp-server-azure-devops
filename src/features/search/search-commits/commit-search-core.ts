@@ -65,7 +65,7 @@ export function buildCommitSearchRequest(params: {
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly apiVersion: string;
   readonly options: SearchCommitsOptions;
-  readonly defaultProject?: string;
+  readonly defaultProject?: string | undefined;
 }): {
   readonly method: 'POST';
   readonly url: string;
@@ -97,12 +97,12 @@ export function buildCommitSearchRequest(params: {
     ...(options.filters?.projectName ?? []),
   ]);
   if (projectNames.length > 0) {
-    filters.projectName = projectNames;
+    filters['projectName'] = projectNames;
   }
 
   const repositoryNames = dedupeTrimmedValues(options.filters?.repositoryName);
   if (repositoryNames.length > 0) {
-    filters.repositoryName = repositoryNames;
+    filters['repositoryName'] = repositoryNames;
   }
 
   const branchNames = dedupeTrimmedValues(
@@ -110,12 +110,12 @@ export function buildCommitSearchRequest(params: {
     normalizeGitBranchName,
   );
   if (branchNames.length > 0) {
-    filters.branchName = branchNames;
+    filters['branchName'] = branchNames;
   }
 
   const authorNames = dedupeTrimmedValues(options.filters?.authorName);
   if (authorNames.length > 0) {
-    filters.authorName = authorNames;
+    filters['authorName'] = authorNames;
   }
 
   const commitStartDate = validateIsoDateFilter(
@@ -136,10 +136,10 @@ export function buildCommitSearchRequest(params: {
     );
   }
   if (commitStartDate) {
-    filters.commitStartDate = [commitStartDate];
+    filters['commitStartDate'] = [commitStartDate];
   }
   if (commitEndDate) {
-    filters.commitEndDate = [commitEndDate];
+    filters['commitEndDate'] = [commitEndDate];
   }
 
   const body: CommitSearchRequest = {

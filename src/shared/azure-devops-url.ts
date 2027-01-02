@@ -4,19 +4,19 @@ export type AzureDevOpsUrlType = 'services' | 'server';
 
 export interface AzureDevOpsBaseUrls {
   type: AzureDevOpsUrlType;
-  organization?: string;
-  collection?: string;
-  instanceBaseUrl?: string;
+  organization?: string | undefined;
+  collection?: string | undefined;
+  instanceBaseUrl?: string | undefined;
   coreBaseUrl: string;
   searchBaseUrl: string;
   identityBaseUrl: string;
   analyticsBaseUrl: string;
-  projectFromUrl?: string;
+  projectFromUrl?: string | undefined;
 }
 
 export interface AzureDevOpsUrlOptions {
-  organizationId?: string;
-  projectId?: string;
+  organizationId?: string | undefined;
+  projectId?: string | undefined;
 }
 
 const DEV_AZURE_HOST = 'dev.azure.com';
@@ -179,8 +179,8 @@ function extractServerInfo(
   projectId?: string,
 ): {
   instanceSegments: string[];
-  collection?: string;
-  projectFromUrl?: string;
+  collection?: string | undefined;
+  projectFromUrl?: string | undefined;
 } {
   const segments = getPathSegments(url);
   const normalizedProject = projectId?.toLowerCase();
@@ -191,6 +191,9 @@ function extractServerInfo(
 
   if (segments.length === 1) {
     const [segment] = segments;
+    if (segment === undefined) {
+      return { instanceSegments: [] };
+    }
     if (segment.toLowerCase() === 'tfs') {
       return { instanceSegments: [segment] };
     }
@@ -198,6 +201,9 @@ function extractServerInfo(
   }
 
   const lastSegment = segments[segments.length - 1];
+  if (lastSegment === undefined) {
+    return { instanceSegments: [] };
+  }
   if (normalizedProject && lastSegment.toLowerCase() === normalizedProject) {
     const collection = segments[segments.length - 2];
     const instanceSegments = segments.slice(0, -2);

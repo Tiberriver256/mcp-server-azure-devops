@@ -482,7 +482,11 @@ void describe('getAllRepositoriesTree', () => {
       },
       {
         reportProgress: (progress, total, message) => {
-          progressEvents.push({ progress, total, message });
+          progressEvents.push({
+            progress,
+            ...(total !== undefined ? { total } : {}),
+            ...(message !== undefined ? { message } : {}),
+          });
           return Promise.resolve();
         },
       },

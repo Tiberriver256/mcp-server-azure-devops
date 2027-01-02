@@ -33,14 +33,14 @@ import type {
 } from './my-work-items-query.ts';
 
 export interface ListMyWorkItemsOptions {
-  readonly mode?: MyWorkItemMode;
-  readonly projectId?: string;
-  readonly states?: readonly string[];
-  readonly workItemTypes?: readonly string[];
-  readonly excludeClosed?: boolean;
-  readonly activityTypes?: readonly WorkItemActivityType[];
-  readonly top?: number;
-  readonly skip?: number;
+  readonly mode?: MyWorkItemMode | undefined;
+  readonly projectId?: string | undefined;
+  readonly states?: readonly string[] | undefined;
+  readonly workItemTypes?: readonly string[] | undefined;
+  readonly excludeClosed?: boolean | undefined;
+  readonly activityTypes?: readonly WorkItemActivityType[] | undefined;
+  readonly top?: number | undefined;
+  readonly skip?: number | undefined;
 }
 
 /**
@@ -135,15 +135,19 @@ export async function listMyWorkItems(
       (batch) => witApi.getWorkItems(batch, fields, undefined, undefined),
       {
         batchSize: MAX_WORK_ITEM_BATCH_SIZE,
-        signal: execution?.signal,
-        onBatchComplete: reportProgress
-          ? (completed, total) =>
-              reportProgress(
-                completed,
-                total,
-                `Fetched work item batch ${completed} of ${total}`,
-              )
-          : undefined,
+        ...(execution?.signal !== undefined
+          ? { signal: execution.signal }
+          : {}),
+        ...(reportProgress
+          ? {
+              onBatchComplete: (completed: number, total: number) =>
+                reportProgress(
+                  completed,
+                  total,
+                  `Fetched work item batch ${completed} of ${total}`,
+                ),
+            }
+          : {}),
       },
     );
 

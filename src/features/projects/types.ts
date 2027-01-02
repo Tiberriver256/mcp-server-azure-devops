@@ -16,22 +16,22 @@ export type ProjectStateFilter =
  * Options for listing projects
  */
 export interface ListProjectsOptions {
-  stateFilter?: ProjectStateFilter;
-  top?: number;
-  skip?: number;
-  continuationToken?: number;
+  stateFilter?: ProjectStateFilter | undefined;
+  top?: number | undefined;
+  skip?: number | undefined;
+  continuationToken?: number | undefined;
 }
 
 /**
  * Options for listing teams
  */
 export interface ListTeamsOptions {
-  projectId?: string;
-  allProjects?: boolean;
-  mine?: boolean;
-  top?: number;
-  skip?: number;
-  expandIdentity?: boolean;
+  projectId?: string | undefined;
+  allProjects?: boolean | undefined;
+  mine?: boolean | undefined;
+  top?: number | undefined;
+  skip?: number | undefined;
+  expandIdentity?: boolean | undefined;
 }
 
 // Re-export TeamProject and WebApiTeam types for convenience

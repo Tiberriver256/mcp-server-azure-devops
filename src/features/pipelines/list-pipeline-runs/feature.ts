@@ -81,7 +81,7 @@ function normalizeRunResult(value: unknown): string | undefined {
 }
 
 function getRunBranch(run: Run): string | undefined {
-  const selfRepo = run.resources?.repositories?.self;
+  const selfRepo = run.resources?.repositories?.['self'];
   const refName =
     selfRepo && typeof selfRepo.refName === 'string'
       ? selfRepo.refName.trim()

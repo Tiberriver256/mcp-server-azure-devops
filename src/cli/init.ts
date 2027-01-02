@@ -139,7 +139,7 @@ function getBooleanOption(
 
 function parseNodeMajor(nodeVersion: string): number {
   const match = /^v?(\d+)/.exec(nodeVersion.trim());
-  return match ? Number.parseInt(match[1], 10) : 0;
+  return match?.[1] !== undefined ? Number.parseInt(match[1], 10) : 0;
 }
 
 function validateOrgUrlInput(raw: string): string | undefined {
@@ -204,6 +204,9 @@ function writePatScopeGuidance(
   });
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (line === undefined) {
+      continue;
+    }
     writeLine(io, i === 0 ? paint(io, 'cyan', line) : paint(io, 'dim', line));
   }
 }
@@ -600,7 +603,7 @@ export async function runInitCli(
 
     // 4. Credentials, API Version, and Live Connection Verification
     let pat: string | undefined =
-      opts.pat ?? (nonInteractive ? env.AZURE_DEVOPS_PAT : undefined);
+      opts.pat ?? (nonInteractive ? env['AZURE_DEVOPS_PAT'] : undefined);
     let apiVersion: string | undefined =
       opts['api-version']?.trim() || undefined;
     let discoveredProjects: readonly ProbeProjectItem[] = [];
@@ -1226,7 +1229,7 @@ export async function runDoctorCli(
 
   // 2. Locate and parse env file (without mutating global process.env)
   const explicitEnvFile =
-    opts.config ?? (baseEnv.AZURE_DEVOPS_ENV_FILE?.trim() || undefined);
+    opts.config ?? (baseEnv['AZURE_DEVOPS_ENV_FILE']?.trim() || undefined);
   const candidateEnvFile = explicitEnvFile
     ? path.resolve(pathContext.cwd, explicitEnvFile)
     : (() => {
@@ -1296,7 +1299,7 @@ export async function runDoctorCli(
   }
 
   // 3. Validate NODE_EXTRA_CA_CERTS if configured
-  const extraCaCerts = effectiveEnv.NODE_EXTRA_CA_CERTS?.trim();
+  const extraCaCerts = effectiveEnv['NODE_EXTRA_CA_CERTS']?.trim();
   if (extraCaCerts) {
     if (isPlaceholderValue(extraCaCerts)) {
       fail(
@@ -1315,7 +1318,7 @@ export async function runDoctorCli(
   }
 
   // 4. Validate AZURE_DEVOPS_ORG_URL
-  const orgUrl = effectiveEnv.AZURE_DEVOPS_ORG_URL?.trim() ?? '';
+  const orgUrl = effectiveEnv['AZURE_DEVOPS_ORG_URL']?.trim() ?? '';
   let isCloud = true;
   if (!orgUrl) {
     fail(
@@ -1350,7 +1353,7 @@ export async function runDoctorCli(
   let doctorReadOnly = false;
   try {
     doctorToolsets = resolveSelectedToolsets(
-      parseCsvList(effectiveEnv.AZURE_DEVOPS_TOOLSETS),
+      parseCsvList(effectiveEnv['AZURE_DEVOPS_TOOLSETS']),
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -1359,7 +1362,7 @@ export async function runDoctorCli(
   try {
     doctorReadOnly =
       parseBooleanOption(
-        effectiveEnv.AZURE_DEVOPS_READ_ONLY,
+        effectiveEnv['AZURE_DEVOPS_READ_ONLY'],
         'AZURE_DEVOPS_READ_ONLY',
       ) ?? false;
   } catch (err) {
@@ -1369,7 +1372,7 @@ export async function runDoctorCli(
 
   // 6. Validate auth method & compatibility
   const rawAuth =
-    effectiveEnv.AZURE_DEVOPS_AUTH_METHOD?.trim().toLowerCase() ||
+    effectiveEnv['AZURE_DEVOPS_AUTH_METHOD']?.trim().toLowerCase() ||
     'azure-identity';
   if (!VALID_AUTH_METHODS.has(rawAuth)) {
     fail(
@@ -1385,7 +1388,7 @@ export async function runDoctorCli(
 
   // 7. Validate HTTP placeholder settings when transport=http
   const transport =
-    effectiveEnv.AZURE_DEVOPS_TRANSPORT?.trim().toLowerCase() || 'stdio';
+    effectiveEnv['AZURE_DEVOPS_TRANSPORT']?.trim().toLowerCase() || 'stdio';
   if (transport === 'http') {
     for (const httpKey of [
       'AZURE_DEVOPS_HTTP_AUTH_TOKEN',
@@ -1403,7 +1406,7 @@ export async function runDoctorCli(
 
   // 8. Auth-specific checks & live probe
   if (rawAuth === 'pat') {
-    const pat = effectiveEnv.AZURE_DEVOPS_PAT?.trim();
+    const pat = effectiveEnv['AZURE_DEVOPS_PAT']?.trim();
     if (!pat) {
       fail('AZURE_DEVOPS_PAT is missing for pat authentication.');
     } else if (isPlaceholderValue(pat)) {
@@ -1415,7 +1418,7 @@ export async function runDoctorCli(
         orgUrl,
         pat,
         preferredApiVersion:
-          effectiveEnv.AZURE_DEVOPS_API_VERSION?.trim() || undefined,
+          effectiveEnv['AZURE_DEVOPS_API_VERSION']?.trim() || undefined,
       });
       if (probe.ok) {
         pass(
@@ -1453,7 +1456,8 @@ export async function runDoctorCli(
     }
   } else if (rawAuth === 'entra-obo') {
     const mode =
-      effectiveEnv.AZURE_DEVOPS_HTTP_MODE?.trim().toLowerCase() || 'stateful';
+      effectiveEnv['AZURE_DEVOPS_HTTP_MODE']?.trim().toLowerCase() ||
+      'stateful';
     if (transport !== 'http' || mode !== 'stateless') {
       fail(
         'entra-obo requires AZURE_DEVOPS_TRANSPORT=http and AZURE_DEVOPS_HTTP_MODE=stateless.',
@@ -1461,8 +1465,8 @@ export async function runDoctorCli(
     } else {
       pass('entra-obo HTTP stateless transport settings are valid.');
     }
-    const tenantId = effectiveEnv.AZURE_DEVOPS_OBO_TENANT_ID?.trim();
-    const clientId = effectiveEnv.AZURE_DEVOPS_OBO_CLIENT_ID?.trim();
+    const tenantId = effectiveEnv['AZURE_DEVOPS_OBO_TENANT_ID']?.trim();
+    const clientId = effectiveEnv['AZURE_DEVOPS_OBO_CLIENT_ID']?.trim();
     if (!tenantId || !clientId) {
       fail(
         'entra-obo requires AZURE_DEVOPS_OBO_TENANT_ID and AZURE_DEVOPS_OBO_CLIENT_ID.',
@@ -1478,15 +1482,15 @@ export async function runDoctorCli(
     const oboCredEntries = [
       [
         'AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID',
-        effectiveEnv.AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID?.trim(),
+        effectiveEnv['AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID']?.trim(),
       ],
       [
         'AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH',
-        effectiveEnv.AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH?.trim(),
+        effectiveEnv['AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH']?.trim(),
       ],
       [
         'AZURE_DEVOPS_OBO_CLIENT_SECRET',
-        effectiveEnv.AZURE_DEVOPS_OBO_CLIENT_SECRET?.trim(),
+        effectiveEnv['AZURE_DEVOPS_OBO_CLIENT_SECRET']?.trim(),
       ],
     ].filter((entry): entry is [string, string] => Boolean(entry[1]));
 
@@ -1499,22 +1503,25 @@ export async function runDoctorCli(
         `entra-obo allows only one app credential; found ${oboCredEntries.map(([k]) => k).join(', ')}.`,
       );
     } else {
-      const [credKey, credVal] = oboCredEntries[0];
-      if (isPlaceholderValue(credVal)) {
-        fail(
-          `${credKey} still contains a <PLACEHOLDER> value. Replace it with a real credential.`,
-        );
-      } else if (credKey === 'AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH') {
-        try {
-          fs.accessSync(credVal, fs.constants.R_OK);
-          pass(`entra-obo certificate file readable: ${credVal}`);
-        } catch {
+      const firstCred = oboCredEntries[0];
+      if (firstCred !== undefined) {
+        const [credKey, credVal] = firstCred;
+        if (isPlaceholderValue(credVal)) {
           fail(
-            `AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH is missing or unreadable: ${credVal}`,
+            `${credKey} still contains a <PLACEHOLDER> value. Replace it with a real credential.`,
           );
+        } else if (credKey === 'AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH') {
+          try {
+            fs.accessSync(credVal, fs.constants.R_OK);
+            pass(`entra-obo certificate file readable: ${credVal}`);
+          } catch {
+            fail(
+              `AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH is missing or unreadable: ${credVal}`,
+            );
+          }
+        } else {
+          pass(`entra-obo app credential configured (${credKey}).`);
         }
-      } else {
-        pass(`entra-obo app credential configured (${credKey}).`);
       }
     }
   }

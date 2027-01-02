@@ -20,6 +20,9 @@ function parseEnvelope(wrapped: string): {
 } {
   const match = ENVELOPE_REGEX.exec(wrapped);
   assert.ok(match, `Wrapped output did not match wire contract: ${wrapped}`);
+  assert.ok(
+    match[1] !== undefined && match[2] !== undefined && match[3] !== undefined,
+  );
   return {
     nonce: match[1],
     source: match[2],
@@ -170,8 +173,10 @@ void describe('wrapToolResultWithSpotlighting', () => {
     assert.strictEqual(input.content[1]?.text, 'second');
 
     assert.strictEqual(wrapped.content.length, 2);
-    const p1 = parseEnvelope(wrapped.content[0].text);
-    const p2 = parseEnvelope(wrapped.content[1].text);
+    const [w0, w1] = wrapped.content;
+    assert.ok(w0 !== undefined && w1 !== undefined);
+    const p1 = parseEnvelope(w0.text);
+    const p2 = parseEnvelope(w1.text);
     assert.strictEqual(p1.payload, 'first');
     assert.strictEqual(p2.payload, 'second');
     assert.strictEqual(p1.source, 'AZURE DEVOPS TOOL get_work_item');
@@ -230,7 +235,9 @@ void describe('wrapToolResultWithSpotlighting', () => {
 
     assert.strictEqual(twice, once);
     assert.strictEqual(twice.content[0]?.text, once.content[0]?.text);
-    const parsed = parseEnvelope(twice.content[0].text);
+    const twiceFirst = twice.content[0];
+    assert.ok(twiceFirst !== undefined);
+    const parsed = parseEnvelope(twiceFirst.text);
     assert.strictEqual(parsed.source, 'SOURCE A');
     assert.strictEqual(parsed.payload, 'secret-free payload');
   });
@@ -242,12 +249,14 @@ void describe('wrapToolResultWithSpotlighting', () => {
     const wrapped = wrapToolResultWithSpotlighting(original, 'TEST');
     const serialized = JSON.stringify(wrapped);
 
+    const wrappedFirst = wrapped.content[0];
+    assert.ok(wrappedFirst !== undefined);
     assert.deepStrictEqual(Object.keys(wrapped), ['content']);
     assert.deepStrictEqual(wrapped, {
-      content: [{ type: 'text', text: wrapped.content[0].text }],
+      content: [{ type: 'text', text: wrappedFirst.text }],
     });
     assert.deepStrictEqual(JSON.parse(serialized), {
-      content: [{ type: 'text', text: wrapped.content[0].text }],
+      content: [{ type: 'text', text: wrappedFirst.text }],
     });
   });
 
@@ -289,18 +298,18 @@ void describe('wrapToolResultWithSpotlighting', () => {
 
     assert.notStrictEqual(wrapped, original);
     assert.strictEqual(wrapped.content.length, 2);
-    assert.strictEqual(wrapped.content[0].type, 'text');
-    const parsed = parseEnvelope(wrapped.content[0].text);
+    const wrappedBlock0 = wrapped.content[0];
+    assert.ok(wrappedBlock0 !== undefined && wrappedBlock0.type === 'text');
+    const parsed = parseEnvelope(wrappedBlock0.text);
     assert.strictEqual(parsed.source, 'AZURE DEVOPS TOOL get_work_item');
     assert.deepStrictEqual(JSON.parse(parsed.payload), structuredContent);
     assert.strictEqual(wrapped.content[1], resourceLink);
     assert.strictEqual(wrapped.structuredContent, structuredContent);
     assert.deepStrictEqual(wrapped.structuredContent, structuredContent);
     // Input object text was not mutated
-    assert.strictEqual(
-      original.content[0].type === 'text' ? original.content[0].text : '',
-      JSON.stringify(structuredContent),
-    );
+    const originalBlock0 = original.content[0];
+    assert.ok(originalBlock0 !== undefined && originalBlock0.type === 'text');
+    assert.strictEqual(originalBlock0.text, JSON.stringify(structuredContent));
     // Idempotent second call preserves everything untouched
     assert.strictEqual(
       wrapToolResultWithSpotlighting(wrapped, 'SECOND'),

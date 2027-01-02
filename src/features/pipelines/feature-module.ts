@@ -125,7 +125,7 @@ const loadRenamePipeline = createLazyLoader(
 );
 
 async function withResolvedRun<
-  T extends RunReferenceInput & { projectId?: string },
+  T extends RunReferenceInput & { projectId?: string | undefined },
 >(
   ctx: ToolContext,
   connection: WebApi,
@@ -134,7 +134,7 @@ async function withResolvedRun<
   Omit<T, 'pipelineName' | 'buildNumber'> & {
     projectId: string;
     runId: number;
-    pipelineId?: number;
+    pipelineId?: number | undefined;
   }
 > {
   const {
@@ -155,7 +155,7 @@ async function withResolvedRun<
 
 async function withResolvedPipeline<
   T extends Pick<RunReferenceInput, 'pipelineId' | 'pipelineName'> & {
-    projectId?: string;
+    projectId?: string | undefined;
   },
 >(
   ctx: ToolContext,
@@ -366,7 +366,7 @@ export const pipelinesFeature: FeatureModule = {
           !Array.isArray(result)
             ? Object.fromEntries(Object.entries(result))
             : {};
-        const rawLines = recordResult.value;
+        const rawLines = recordResult['value'];
         const lines = Array.isArray(rawLines)
           ? rawLines.filter((line): line is string => typeof line === 'string')
           : [];

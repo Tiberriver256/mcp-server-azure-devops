@@ -104,8 +104,8 @@ void describe('pipeline-revisions-core unit tests', () => {
         desc.revisions.map((r) => r.revision),
         [3, 2],
       );
-      assert.strictEqual(desc.revisions[0].changeType, 'update');
-      assert.strictEqual(desc.revisions[1].changeType, undefined);
+      assert.strictEqual(desc.revisions[0]?.changeType, 'update');
+      assert.strictEqual(desc.revisions[1]?.changeType, undefined);
 
       const asc = normalizePipelineRevisions(raw, {
         projectId: 'MyProj',
@@ -117,8 +117,8 @@ void describe('pipeline-revisions-core unit tests', () => {
         asc.revisions.map((r) => r.revision),
         [0, 1, 2, 3],
       );
-      assert.strictEqual(asc.revisions[1].changeType, 'add');
-      assert.deepStrictEqual(asc.revisions[1].changedBy, {
+      assert.strictEqual(asc.revisions[1]?.changeType, 'add');
+      assert.deepStrictEqual(asc.revisions[1]?.changedBy, {
         id: 'u1',
         displayName: 'Alice',
         uniqueName: 'alice@corp.com',

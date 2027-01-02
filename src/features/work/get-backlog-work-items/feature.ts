@@ -13,18 +13,18 @@ import { hydrateWorkItems } from '../hydrate-work-items.ts';
 
 export interface GetBacklogWorkItemsOptions {
   readonly projectId: string;
-  readonly teamId?: string;
+  readonly teamId?: string | undefined;
   readonly backlogId: string;
-  readonly includeWorkItemDetails?: boolean;
-  readonly fields?: readonly string[];
-  readonly top?: number;
-  readonly skip?: number;
+  readonly includeWorkItemDetails?: boolean | undefined;
+  readonly fields?: readonly string[] | undefined;
+  readonly top?: number | undefined;
+  readonly skip?: number | undefined;
 }
 
 export interface GetBacklogWorkItemsResult extends BacklogWorkItemsPage {
   projectId: string;
-  teamId?: string;
-  workItems?: WorkItem[];
+  teamId?: string | undefined;
+  workItems?: WorkItem[] | undefined;
 }
 
 /**
@@ -38,7 +38,10 @@ export async function getBacklogWorkItems(
   const { projectId, teamId, includeWorkItemDetails = false, fields } = options;
   const backlogId = normalizeBacklogId(options.backlogId);
   const paging = validateBacklogPaging(options);
-  const teamContext: TeamContext = { project: projectId, team: teamId };
+  const teamContext: TeamContext = {
+    project: projectId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
+  };
 
   try {
     const workApi = await connection.getWorkApi();

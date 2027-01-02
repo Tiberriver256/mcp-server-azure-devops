@@ -44,8 +44,8 @@ void describe('updateTestCaseSteps handler unit tests', () => {
     assert.strictEqual(updateWorkItem.mock.callCount(), 1);
     assert.strictEqual(result.mode, 'replace');
     assert.strictEqual(result.stepCount, 2);
-    assert.strictEqual(result.steps[0].stepNumber, 1);
-    assert.strictEqual(result.steps[1].stepNumber, 2);
+    assert.strictEqual(result.steps[0]?.stepNumber, 1);
+    assert.strictEqual(result.steps[1]?.stepNumber, 2);
     assert.strictEqual(result.revision, 2);
   });
 
@@ -80,7 +80,9 @@ void describe('updateTestCaseSteps handler unit tests', () => {
 
     assert.strictEqual(getWorkItem.mock.callCount(), 1);
     assert.strictEqual(updateWorkItem.mock.callCount(), 1);
-    const patch = updateWorkItem.mock.calls[0].arguments[1] as Array<{
+    const firstCall = updateWorkItem.mock.calls[0];
+    assert.ok(firstCall);
+    const patch = firstCall.arguments[1] as Array<{
       op: string;
       path: string;
       value: unknown;

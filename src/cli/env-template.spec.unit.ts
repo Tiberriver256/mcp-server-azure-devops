@@ -57,16 +57,16 @@ void describe('env-template and --env-file', () => {
     // Node 24's native parseEnv must recover exact active values
     const parsed = parseEnv(rendered);
     assert.equal(
-      parsed.AZURE_DEVOPS_ORG_URL,
+      parsed['AZURE_DEVOPS_ORG_URL'],
       'https://ado.corp:8080/tfs/DefaultCollection',
     );
-    assert.equal(parsed.AZURE_DEVOPS_AUTH_METHOD, 'pat');
-    assert.equal(parsed.AZURE_DEVOPS_PAT, 'secret#with spaces');
-    assert.equal(parsed.AZURE_DEVOPS_API_VERSION, '6.0');
-    assert.equal(parsed.AZURE_DEVOPS_DEFAULT_PROJECT, 'CorePlatform');
-    assert.equal(parsed.AZURE_DEVOPS_TOOLSETS, 'pr-review');
-    assert.equal(parsed.AZURE_DEVOPS_READ_ONLY, 'true');
-    assert.equal(parsed.AZURE_DEVOPS_SPOTLIGHTING, undefined);
+    assert.equal(parsed['AZURE_DEVOPS_AUTH_METHOD'], 'pat');
+    assert.equal(parsed['AZURE_DEVOPS_PAT'], 'secret#with spaces');
+    assert.equal(parsed['AZURE_DEVOPS_API_VERSION'], '6.0');
+    assert.equal(parsed['AZURE_DEVOPS_DEFAULT_PROJECT'], 'CorePlatform');
+    assert.equal(parsed['AZURE_DEVOPS_TOOLSETS'], 'pr-review');
+    assert.equal(parsed['AZURE_DEVOPS_READ_ONLY'], 'true');
+    assert.equal(parsed['AZURE_DEVOPS_SPOTLIGHTING'], undefined);
 
     // Every documented var appears somewhere in the file (active or commented)
     for (const key of SELF_DOCUMENTING_ENV_VARS) {
@@ -92,13 +92,13 @@ void describe('env-template and --env-file', () => {
     });
 
     const parsed = parseEnv(rendered);
-    assert.equal(parsed.AZURE_DEVOPS_AUTH_METHOD, 'entra-obo');
-    assert.equal(parsed.AZURE_DEVOPS_TRANSPORT, 'http');
-    assert.equal(parsed.AZURE_DEVOPS_HTTP_MODE, 'stateless');
-    assert.equal(parsed.AZURE_DEVOPS_ALLOWED_HOSTS, 'mcp.contoso.com');
-    assert.equal(parsed.AZURE_DEVOPS_TRUSTED_PROXIES, '10.0.0.0/8');
+    assert.equal(parsed['AZURE_DEVOPS_AUTH_METHOD'], 'entra-obo');
+    assert.equal(parsed['AZURE_DEVOPS_TRANSPORT'], 'http');
+    assert.equal(parsed['AZURE_DEVOPS_HTTP_MODE'], 'stateless');
+    assert.equal(parsed['AZURE_DEVOPS_ALLOWED_HOSTS'], 'mcp.contoso.com');
+    assert.equal(parsed['AZURE_DEVOPS_TRUSTED_PROXIES'], '10.0.0.0/8');
     assert.equal(
-      parsed.AZURE_DEVOPS_OBO_TENANT_ID,
+      parsed['AZURE_DEVOPS_OBO_TENANT_ID'],
       '11111111-1111-1111-1111-111111111111',
     );
   });
@@ -161,11 +161,11 @@ void describe('env-template and --env-file', () => {
     try {
       const envPath = path.join(tmpDir, 'sample.env');
       fs.writeFileSync(envPath, 'ADO_UNIT_TEMP_FLAG=loaded-ok\n', 'utf8');
-      delete process.env.ADO_UNIT_TEMP_FLAG;
+      delete process.env['ADO_UNIT_TEMP_FLAG'];
       assert.equal(loadEnvFile(envPath, { required: true }), true);
-      assert.equal(process.env.ADO_UNIT_TEMP_FLAG, 'loaded-ok');
+      assert.equal(process.env['ADO_UNIT_TEMP_FLAG'], 'loaded-ok');
     } finally {
-      delete process.env.ADO_UNIT_TEMP_FLAG;
+      delete process.env['ADO_UNIT_TEMP_FLAG'];
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

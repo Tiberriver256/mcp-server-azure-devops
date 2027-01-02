@@ -104,24 +104,24 @@ void describe('ado-primitives Zod boundary schemas', () => {
       'branchName',
       'sourceRefName',
     ]);
-    assert.strictEqual(jsonSchema.properties.path.type, 'string');
+    assert.strictEqual(jsonSchema.properties['path']?.type, 'string');
     assert.strictEqual(
-      jsonSchema.properties.path.description,
+      jsonSchema.properties['path']?.description,
       'Repository path',
     );
-    assert.strictEqual(jsonSchema.properties.branchName.type, 'string');
+    assert.strictEqual(jsonSchema.properties['branchName']?.type, 'string');
     assert.strictEqual(
-      jsonSchema.properties.branchName.description,
+      jsonSchema.properties['branchName']?.description,
       'Branch without refs/heads/',
     );
-    assert.strictEqual(jsonSchema.properties.sourceRefName.type, 'string');
+    assert.strictEqual(jsonSchema.properties['sourceRefName']?.type, 'string');
     assert.strictEqual(
-      jsonSchema.properties.sourceRefName.description,
+      jsonSchema.properties['sourceRefName']?.description,
       'Source ref (refs/heads/...)',
     );
-    assert.strictEqual(jsonSchema.properties.pagePath.type, 'string');
+    assert.strictEqual(jsonSchema.properties['pagePath']?.type, 'string');
     assert.strictEqual(
-      jsonSchema.properties.pagePath.description,
+      jsonSchema.properties['pagePath']?.description,
       'Optional wiki page',
     );
   });

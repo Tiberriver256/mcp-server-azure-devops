@@ -9,9 +9,9 @@ import type {
  */
 export interface ListPipelinesOptions {
   projectId: string;
-  orderBy?: string;
-  top?: number;
-  continuationToken?: string;
+  orderBy?: string | undefined;
+  top?: number | undefined;
+  continuationToken?: string | undefined;
 }
 
 /**
@@ -19,9 +19,9 @@ export interface ListPipelinesOptions {
  */
 export interface GetPipelineOptions {
   projectId: string;
-  organizationId?: string;
+  organizationId?: string | undefined;
   pipelineId: number;
-  pipelineVersion?: number;
+  pipelineVersion?: number | undefined;
 }
 
 /**
@@ -30,10 +30,12 @@ export interface GetPipelineOptions {
 export interface TriggerPipelineOptions {
   projectId: string;
   pipelineId: number;
-  branch?: string;
-  variables?: Record<string, { value: string; isSecret?: boolean }>;
-  templateParameters?: Record<string, string>;
-  stagesToSkip?: string[];
+  branch?: string | undefined;
+  variables?:
+    | Record<string, { value: string; isSecret?: boolean | undefined }>
+    | undefined;
+  templateParameters?: Record<string, string> | undefined;
+  stagesToSkip?: string[] | undefined;
 }
 
 /**
@@ -42,9 +44,9 @@ export interface TriggerPipelineOptions {
 export interface ListPipelineRunsOptions {
   projectId: string;
   pipelineId: number;
-  top?: number;
-  continuationToken?: string;
-  branch?: string;
+  top?: number | undefined;
+  continuationToken?: string | undefined;
+  branch?: string | undefined;
   state?:
     | 'unknown'
     | 'notStarted'
@@ -52,17 +54,19 @@ export interface ListPipelineRunsOptions {
     | 'completed'
     | 'canceling'
     | 'cancelling'
-    | 'postponed';
+    | 'postponed'
+    | undefined;
   result?:
     | 'unknown'
     | 'succeeded'
     | 'partiallySucceeded'
     | 'failed'
     | 'canceled'
-    | 'none';
-  createdFrom?: string;
-  createdTo?: string;
-  orderBy?: 'createdDate desc' | 'createdDate asc';
+    | 'none'
+    | undefined;
+  createdFrom?: string | undefined;
+  createdTo?: string | undefined;
+  orderBy?: 'createdDate desc' | 'createdDate asc' | undefined;
 }
 
 /**
@@ -70,7 +74,7 @@ export interface ListPipelineRunsOptions {
  */
 export interface ListPipelineRunsResult {
   runs: Run[];
-  continuationToken?: string;
+  continuationToken?: string | undefined;
 }
 
 /**
@@ -79,40 +83,40 @@ export interface ListPipelineRunsResult {
 export interface GetPipelineRunOptions {
   projectId: string;
   runId: number;
-  pipelineId?: number;
-  includeArtifactFiles?: boolean;
+  pipelineId?: number | undefined;
+  includeArtifactFiles?: boolean | undefined;
 }
 
 export interface PipelineArtifactItem {
   path: string;
   itemType: 'file' | 'folder';
-  size?: number;
+  size?: number | undefined;
 }
 
 export interface PipelineRunArtifact {
   name: string;
-  type?: string;
-  source?: string;
-  downloadUrl?: string;
-  resourceUrl?: string;
-  containerId?: number;
-  rootPath?: string;
-  signedContentUrl?: string;
+  type?: string | undefined;
+  source?: string | undefined;
+  downloadUrl?: string | undefined;
+  resourceUrl?: string | undefined;
+  containerId?: number | undefined;
+  rootPath?: string | undefined;
+  signedContentUrl?: string | undefined;
   /** Sorted list of files/folders discovered inside the artifact */
-  items?: PipelineArtifactItem[];
+  items?: PipelineArtifactItem[] | undefined;
   /** Indicates the artifact has more items than were returned */
-  itemsTruncated?: boolean;
+  itemsTruncated?: boolean | undefined;
 }
 
 export interface PipelineRunDetails extends Run {
-  artifacts?: PipelineRunArtifact[];
+  artifacts?: PipelineRunArtifact[] | undefined;
 }
 
 export interface DownloadPipelineArtifactOptions {
   projectId: string;
   runId: number;
   artifactPath: string;
-  pipelineId?: number;
+  pipelineId?: number | undefined;
 }
 
 export interface PipelineArtifactContent {
@@ -127,10 +131,10 @@ export interface PipelineArtifactContent {
 export interface GetPipelineTimelineOptions {
   projectId: string;
   runId: number;
-  timelineId?: string;
-  pipelineId?: number;
-  state?: string | string[];
-  result?: string | string[];
+  timelineId?: string | undefined;
+  pipelineId?: number | undefined;
+  state?: string | string[] | undefined;
+  result?: string | string[] | undefined;
 }
 
 export type PipelineTimeline = Record<string, unknown>;
@@ -142,10 +146,10 @@ export interface GetPipelineLogOptions {
   projectId: string;
   runId: number;
   logId: number;
-  pipelineId?: number;
-  format?: 'plain' | 'json';
-  startLine?: number;
-  endLine?: number;
+  pipelineId?: number | undefined;
+  format?: 'plain' | 'json' | undefined;
+  startLine?: number | undefined;
+  endLine?: number | undefined;
 }
 
 export type PipelineLogContent = unknown;
@@ -180,12 +184,12 @@ export type ResultDetailsName =
 export interface GetBuildTestResultsOptions {
   projectId: string;
   runId: number;
-  pipelineId?: number;
-  outcomes?: 'all' | ReadonlyArray<TestOutcomeName | number>;
-  detailsToInclude?: ResultDetailsName;
-  maxResults?: number;
-  skip?: number;
-  topRuns?: number;
+  pipelineId?: number | undefined;
+  outcomes?: 'all' | ReadonlyArray<TestOutcomeName | number> | undefined;
+  detailsToInclude?: ResultDetailsName | undefined;
+  maxResults?: number | undefined;
+  skip?: number | undefined;
+  topRuns?: number | undefined;
 }
 
 export interface BuildTestRunSummary {
@@ -260,11 +264,11 @@ export type StageActionState = 'retry' | 'cancel' | 'run';
 export interface RetryPipelineStageOptions {
   projectId: string;
   runId: number;
-  pipelineId?: number;
+  pipelineId?: number | undefined;
   stageRefName: string;
-  state?: StageActionState;
-  forceRetryAllJobs?: boolean;
-  retryDependencies?: boolean;
+  state?: StageActionState | undefined;
+  forceRetryAllJobs?: boolean | undefined;
+  retryDependencies?: boolean | undefined;
 }
 
 export interface RetryPipelineStageResult {

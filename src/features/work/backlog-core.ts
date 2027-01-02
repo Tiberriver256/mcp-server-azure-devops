@@ -20,23 +20,23 @@ const BACKLOG_TYPE_LABELS: Readonly<Record<number, string>> = {
 export interface BacklogLevel {
   id: string;
   name: string;
-  rank?: number;
-  type?: string;
-  color?: string;
+  rank?: number | undefined;
+  type?: string | undefined;
+  color?: string | undefined;
   workItemTypes: string[];
-  defaultWorkItemType?: string;
+  defaultWorkItemType?: string | undefined;
   isHidden: boolean;
 }
 
 export interface BacklogWorkItemReference {
   id: number;
-  parentId?: number;
-  url?: string;
+  parentId?: number | undefined;
+  url?: string | undefined;
 }
 
 export interface BacklogPagingInput {
-  readonly top?: number;
-  readonly skip?: number;
+  readonly top?: number | undefined;
+  readonly skip?: number | undefined;
 }
 
 export interface BacklogPaging {
@@ -51,16 +51,16 @@ export interface BacklogWorkItemsPage {
   top: number;
   skip: number;
   hasMore: boolean;
-  nextSkip?: number;
+  nextSkip?: number | undefined;
   workItemIds: number[];
   references: BacklogWorkItemReference[];
 }
 
 export interface ReorderRequestInput {
   readonly ids: readonly number[];
-  readonly previousId?: number;
-  readonly nextId?: number;
-  readonly iterationPath?: string;
+  readonly previousId?: number | undefined;
+  readonly nextId?: number | undefined;
+  readonly iterationPath?: string | undefined;
 }
 
 export interface ReorderOperationPayload {
@@ -72,7 +72,7 @@ export interface ReorderOperationPayload {
 
 export interface ReorderedWorkItem {
   id: number;
-  order?: number;
+  order?: number | undefined;
 }
 
 function normalizeBacklogType(value: unknown): string | undefined {
@@ -252,7 +252,12 @@ export function validateReorderRequest(
     }
   }
 
-  return { ids: [...ids], previousId, nextId, iterationPath };
+  return {
+    ids: [...ids],
+    ...(previousId !== undefined ? { previousId } : {}),
+    ...(nextId !== undefined ? { nextId } : {}),
+    ...(iterationPath !== undefined ? { iterationPath } : {}),
+  };
 }
 
 export function normalizeReorderResults(

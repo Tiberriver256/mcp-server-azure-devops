@@ -153,7 +153,7 @@ void describe('http-client wire-level differential tests vs real Node http.Serve
     assert.strictEqual(lastReceivedMethod, 'POST');
     assert.strictEqual(lastReceivedAuth, 'Basic dXNlcjpzZWNyZXQ=');
     assert.ok(lastReceivedUrl?.includes('api-version=7.1'));
-    assert.strictEqual(res.data.query.path, '/Über/Café & Docs');
+    assert.strictEqual(res.data.query['path'], '/Über/Café & Docs');
     assert.deepStrictEqual(res.data.body, { title: 'Hello' });
     assert.strictEqual(extractETag(res.headers), 'etag-v123');
     assert.strictEqual(extractContinuationToken(res.headers), 'tok-abc-99');

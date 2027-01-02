@@ -24,7 +24,7 @@ function oracleBuildRepositoryTree(params: {
   repositoryName: string;
   rootPath: string;
   items: readonly GitItem[] | null | undefined;
-  depth?: number;
+  depth?: number | undefined;
 }): RepositoryTreeResponse {
   const root = oracleNormalizeScopePath(params.rootPath);
   const rootSegments = root === '/' ? [] : root.slice(1).split('/');
@@ -65,9 +65,13 @@ function oracleBuildRepositoryTree(params: {
       continue;
     }
 
+    const name = relativeSegments[relativeSegments.length - 1];
+    if (name === undefined) {
+      continue;
+    }
     const isFolder = Boolean(item.isFolder);
     tree.push({
-      name: relativeSegments[relativeSegments.length - 1],
+      name,
       path: item.path,
       isFolder,
       level,
@@ -138,26 +142,36 @@ void describe('get-repository-tree differential oracle and AJV outputSchema vali
         rootPath: fc.constant(rootPath),
         depth: fc.oneof(fc.constant(undefined), fc.integer({ min: 0, max: 4 })),
         items: fc.array(
-          fc.record({
-            path: fc.oneof(
-              fc.constant(undefined),
-              fc.constant(''),
-              fc.constant(rootPath),
-              fc.constant(`${rootPath}/`),
-              fc.constant(
-                rootPath === '/' ? 'orphan.ts' : `${rootPath}-sibling/file.ts`,
-              ),
-              fc
-                .array(segmentArb, { minLength: 1, maxLength: 4 })
-                .map((segs) =>
+          fc
+            .record({
+              path: fc.oneof(
+                fc.constant(undefined),
+                fc.constant(''),
+                fc.constant(rootPath),
+                fc.constant(`${rootPath}/`),
+                fc.constant(
                   rootPath === '/'
-                    ? `/${segs.join('/')}`
-                    : `${rootPath}/${segs.join('/')}`,
+                    ? 'orphan.ts'
+                    : `${rootPath}-sibling/file.ts`,
                 ),
-            ),
-            isFolder: fc.boolean(),
-            gitObjectType: fc.constantFrom(undefined, 0, 2, 3),
-          }),
+                fc
+                  .array(segmentArb, { minLength: 1, maxLength: 4 })
+                  .map((segs) =>
+                    rootPath === '/'
+                      ? `/${segs.join('/')}`
+                      : `${rootPath}/${segs.join('/')}`,
+                  ),
+              ),
+              isFolder: fc.boolean(),
+              gitObjectType: fc.constantFrom(undefined, 0, 2, 3),
+            })
+            .map((item): GitItem => ({
+              ...(item.path !== undefined ? { path: item.path } : {}),
+              isFolder: item.isFolder,
+              ...(item.gitObjectType !== undefined
+                ? { gitObjectType: item.gitObjectType }
+                : {}),
+            })),
           { maxLength: 20 },
         ),
       }),

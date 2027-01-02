@@ -36,7 +36,7 @@ void describe('listMyBranches handler unit tests', () => {
     assert.strictEqual(result.scannedRepositories, 1);
     assert.strictEqual(result.truncatedRepositories, 0);
     assert.strictEqual(result.count, 1);
-    assert.strictEqual(result.branches[0].name, 'feat/one');
+    assert.strictEqual(result.branches[0]?.name, 'feat/one');
     // Wire filter argument (3rd param to getRefs) must be undefined when includeMyBranches=true
     assert.strictEqual(getRefs.mock.calls[0]?.arguments[2], undefined);
     assert.strictEqual(getRefs.mock.calls[0]?.arguments[5], true);

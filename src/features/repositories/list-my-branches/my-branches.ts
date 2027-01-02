@@ -23,7 +23,7 @@ export interface RepositoryBranchBatch {
   readonly repositoryId: string;
   readonly repositoryName: string;
   readonly branches: readonly BranchInfo[];
-  readonly continuationToken?: string;
+  readonly continuationToken?: string | undefined;
 }
 
 export interface MyBranchEntry extends BranchInfo {
@@ -142,11 +142,11 @@ export function selectRepositoriesForBranchScan(
  */
 export function aggregateMyBranches(params: {
   readonly projectId: string;
-  readonly repositoryId?: string;
+  readonly repositoryId?: string | undefined;
   readonly batches: readonly RepositoryBranchBatch[];
-  readonly filter?: string;
-  readonly filterContains?: string;
-  readonly top?: number;
+  readonly filter?: string | undefined;
+  readonly filterContains?: string | undefined;
+  readonly top?: number | undefined;
   readonly scannedRepositories: number;
   readonly truncatedRepositories: number;
 }): ListMyBranchesResult {

@@ -299,6 +299,8 @@ void describe('wikis per-area api-version negotiation', () => {
   }
 
   void it('falls back to configured apiVersion on HTTP 203 HTML or network errors without poisoning cache', async () => {
+    const profile = PROFILES[0];
+    assert.ok(profile);
     let callCount = 0;
     mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
       callCount += 1;
@@ -309,20 +311,20 @@ void describe('wikis per-area api-version negotiation', () => {
         });
       }
       return makeOptionsResponse(
-        PROFILES[0],
+        profile,
         typeof input === 'string' ? input : input.toString(),
       );
     });
 
     const captured: HttpRequestOptions[] = [];
-    const ctx = makeWikiSession(PROFILES[0].orgUrl, captured, '7.1');
+    const ctx = makeWikiSession(profile.orgUrl, captured, '7.1');
     const client = new WikiClient(ctx);
 
     await client.getPage('DemoProject', 'DemoProject.wiki', '/Home');
-    assert.strictEqual(captured[0].query?.['api-version'], '7.1');
+    assert.strictEqual(captured[0]?.query?.['api-version'], '7.1');
 
     await client.getPage('DemoProject', 'DemoProject.wiki', '/Home');
-    assert.strictEqual(captured[1].query?.['api-version'], '5.0');
+    assert.strictEqual(captured[1]?.query?.['api-version'], '5.0');
     assert.strictEqual(callCount, 2);
   });
 });

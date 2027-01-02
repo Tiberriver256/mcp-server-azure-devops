@@ -40,6 +40,7 @@ void describe(
       // Check structure of returned items (even if empty)
       if (result.length > 0) {
         const firstProject = result[0];
+        assert.ok(firstProject);
         assert.notStrictEqual(firstProject.id, undefined);
         assert.notStrictEqual(firstProject.name, undefined);
         assert.notStrictEqual(firstProject.url, undefined);

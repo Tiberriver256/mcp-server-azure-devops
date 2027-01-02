@@ -190,6 +190,7 @@ void describe('batch-work-items-core property tests', () => {
         fc.nat(),
         (ids, pick) => {
           const dup = ids[pick % ids.length];
+          assert.ok(dup !== undefined);
           const items: BatchUpdateItemInput[] = [...ids, dup].map(
             (workItemId) => ({
               workItemId,

@@ -20,7 +20,7 @@ const LOG_LEVEL_PRIORITY: Record<LogLevel, number> = {
 export function resolveLogLevel(
   env: NodeJS.ProcessEnv = process.env,
 ): LogLevel {
-  const raw = (env.AZURE_DEVOPS_LOG_LEVEL || env.LOG_LEVEL || '')
+  const raw = (env['AZURE_DEVOPS_LOG_LEVEL'] || env['LOG_LEVEL'] || '')
     .trim()
     .toLowerCase();
   if (raw === 'debug' || raw === 'info' || raw === 'warn' || raw === 'error') {

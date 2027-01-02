@@ -127,6 +127,7 @@ void describe('listMyPendingApprovals handler unit tests', () => {
         url: string;
       }>
     )?.[0];
+    assert.ok(reqArg);
     assert.ok(
       reqArg.url.includes('api-version=6.0-preview.1'),
       `Expected Server 2020 preview api-version, got: ${reqArg.url}`,

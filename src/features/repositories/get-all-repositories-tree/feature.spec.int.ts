@@ -9,8 +9,8 @@ import { AuthenticationMethod } from '../../../shared/auth/index.ts';
 
 const shouldSkip = shouldSkipIntegrationTest();
 const projectId =
-  process.env.AZURE_DEVOPS_TEST_PROJECT_ID ||
-  process.env.AZURE_DEVOPS_DEFAULT_PROJECT ||
+  process.env['AZURE_DEVOPS_TEST_PROJECT_ID'] ||
+  process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] ||
   '';
 const skipReason = shouldSkip
   ? 'No real Azure DevOps connection available'
@@ -30,10 +30,10 @@ void describe(
       async () => {
         // Configuration values
         config = {
-          organizationUrl: process.env.AZURE_DEVOPS_ORG_URL || '',
+          organizationUrl: process.env['AZURE_DEVOPS_ORG_URL'] || '',
           authMethod: AuthenticationMethod.PersonalAccessToken,
-          personalAccessToken: process.env.AZURE_DEVOPS_PAT || '',
-          defaultProject: process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '',
+          personalAccessToken: process.env['AZURE_DEVOPS_PAT'] || '',
+          defaultProject: process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '',
         };
         if (!config.organizationUrl || !config.personalAccessToken) {
           throw new Error(

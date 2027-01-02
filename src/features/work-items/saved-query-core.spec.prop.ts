@@ -100,7 +100,9 @@ const queryItemArb: fc.Arbitrary<QueryItemLike> = fc.letrec<{
   ),
 })).item;
 
-function countNodes(item: { children?: readonly unknown[] | null }): number {
+function countNodes(item: {
+  children?: readonly unknown[] | null | undefined;
+}): number {
   let total = 1;
   for (const child of item.children ?? []) {
     if (child !== null && typeof child === 'object') {

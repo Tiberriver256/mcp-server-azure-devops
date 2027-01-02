@@ -24,13 +24,13 @@ import type {
 } from '../pipeline-mutation-core.ts';
 
 export interface CreatePipelineOptions {
-  readonly projectId?: string;
+  readonly projectId?: string | undefined;
   readonly name: string;
-  readonly folder?: string;
+  readonly folder?: string | undefined;
   readonly yamlPath: string;
-  readonly repositoryType?: PipelineRepositoryType;
+  readonly repositoryType?: PipelineRepositoryType | undefined;
   readonly repositoryId: string;
-  readonly serviceConnectionId?: string;
+  readonly serviceConnectionId?: string | undefined;
 }
 
 /**

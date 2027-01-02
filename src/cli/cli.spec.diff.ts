@@ -43,7 +43,7 @@ void describe('CLI differential tests', () => {
         ],
         {
           encoding: 'utf8',
-          env: { PATH: process.env.PATH ?? '' },
+          env: { PATH: process.env['PATH'] ?? '' },
         },
       );
       const fromProcessLoadEnvFile = JSON.parse(childOut) as Record<

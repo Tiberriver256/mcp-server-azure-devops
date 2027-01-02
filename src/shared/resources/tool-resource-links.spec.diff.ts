@@ -33,13 +33,23 @@ function oracleParseAdoUri(uri: string):
   const segments = uri.slice('ado://'.length).split('/').filter(Boolean);
   assert.ok(segments.length >= 4, `Expected >= 4 segments in ${uri}`);
 
-  const organization = decodeURIComponent(segments[0]);
-  const project = decodeURIComponent(segments[1]);
-  const third = decodeURIComponent(segments[2]);
+  const [rawOrg, rawProject, rawThird, rawFourth, rawFifth] = segments;
+  assert.ok(
+    rawOrg !== undefined &&
+      rawProject !== undefined &&
+      rawThird !== undefined &&
+      rawFourth !== undefined,
+    `Expected >= 4 segments in ${uri}`,
+  );
+
+  const organization = decodeURIComponent(rawOrg);
+  const project = decodeURIComponent(rawProject);
+  const third = decodeURIComponent(rawThird);
 
   if (third === 'events') {
-    const kindSeg = decodeURIComponent(segments[3]);
-    const id = Number.parseInt(decodeURIComponent(segments[4]), 10);
+    const kindSeg = decodeURIComponent(rawFourth);
+    assert.ok(rawFifth !== undefined, `Expected event ID segment in ${uri}`);
+    const id = Number.parseInt(decodeURIComponent(rawFifth), 10);
     if (kindSeg === 'pull-requests') {
       return {
         family: 'event',
@@ -59,7 +69,7 @@ function oracleParseAdoUri(uri: string):
   }
 
   const repository = third;
-  const selector = decodeURIComponent(segments[3]);
+  const selector = decodeURIComponent(rawFourth);
   if (selector === 'contents') {
     const fileSegs = segments.slice(4).map((s) => decodeURIComponent(s));
     return {

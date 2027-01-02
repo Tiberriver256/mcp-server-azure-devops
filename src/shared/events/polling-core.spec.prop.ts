@@ -760,10 +760,13 @@ void describe('polling-core properties', () => {
           const runB = runOnce(t2);
           assert.strictEqual(runA.events.length, 1);
           assert.strictEqual(runB.events.length, 1);
-          assert.strictEqual(runA.events[0].eventId, runB.events[0].eventId);
-          assert.match(runA.events[0].eventId, /^poll-wi-[0-9a-f]{24}$/);
+          const evA = runA.events[0];
+          const evB = runB.events[0];
+          assert.ok(evA !== undefined && evB !== undefined);
+          assert.strictEqual(evA.eventId, evB.eventId);
+          assert.match(evA.eventId, /^poll-wi-[0-9a-f]{24}$/);
           assert.strictEqual(
-            runA.events[0].data.previousState,
+            evA.data['previousState'],
             raw.fields['System.State'],
           );
         },
@@ -897,12 +900,14 @@ void describe('polling-core properties', () => {
           });
 
           assert.strictEqual(r2.events.length, 1);
-          assert.strictEqual(r2.events[0].name, 'ado.pull_request.updated');
+          const prEvent = r2.events[0];
+          assert.ok(prEvent !== undefined);
+          assert.strictEqual(prEvent.name, 'ado.pull_request.updated');
           assert.strictEqual(
-            r2.events[0].data.action,
+            prEvent.data['action'],
             !mutateCore && addComment ? 'commented' : 'updated',
           );
-          assert.match(r2.events[0].eventId, /^poll-pr-[0-9a-f]{24}$/);
+          assert.match(prEvent.eventId, /^poll-pr-[0-9a-f]{24}$/);
         },
       ),
       { numRuns: 300 },
@@ -1000,13 +1005,15 @@ void describe('polling-core properties', () => {
           });
 
           assert.strictEqual(r2.events.length, 1);
+          const wiEvent = r2.events[0];
+          assert.ok(wiEvent !== undefined);
           if (changeState) {
             assert.strictEqual(
-              r2.events[0].data.previousState,
+              wiEvent.data['previousState'],
               raw.fields['System.State'],
             );
           } else {
-            assert.strictEqual('previousState' in r2.events[0].data, false);
+            assert.strictEqual('previousState' in wiEvent.data, false);
           }
         },
       ),
@@ -1129,13 +1136,12 @@ void describe('polling-core properties', () => {
             nowMs: nowMs + 20_000,
           });
           assert.strictEqual(r3.events.length, 1);
-          assert.strictEqual(
-            r3.events[0].name,
-            'ado.pipeline.run_state_changed',
-          );
-          assert.strictEqual(r3.events[0].data.stageName, stageName);
-          assert.strictEqual(r3.events[0].data.result, nextResult);
-          assert.match(r3.events[0].eventId, /^poll-run-[0-9a-f]{24}$/);
+          const stageEvent = r3.events[0];
+          assert.ok(stageEvent !== undefined);
+          assert.strictEqual(stageEvent.name, 'ado.pipeline.run_state_changed');
+          assert.strictEqual(stageEvent.data['stageName'], stageName);
+          assert.strictEqual(stageEvent.data['result'], nextResult);
+          assert.match(stageEvent.eventId, /^poll-run-[0-9a-f]{24}$/);
         },
       ),
       { numRuns: 150 },
@@ -1220,28 +1226,22 @@ void describe('polling-core properties', () => {
 
           if (mutateCoreAlso) {
             assert.strictEqual(r3.events.length, 2);
-            assert.strictEqual(r3.events[0].name, 'ado.pull_request.updated');
-            assert.match(r3.events[0].eventId, /^poll-pr-[0-9a-f]{24}$/);
-            assert.strictEqual(
-              r3.events[1].name,
-              'ado.pull_request.checks_changed',
-            );
-            assert.match(r3.events[1].eventId, /^poll-pr-checks-[0-9a-f]{24}$/);
-            assert.strictEqual(r3.events[1].data.overallState, 'failed');
-            assert.deepStrictEqual(r3.events[1].data.failedChecks, [
-              'CI-Build',
-            ]);
+            const [e0, e1] = r3.events;
+            assert.ok(e0 !== undefined && e1 !== undefined);
+            assert.strictEqual(e0.name, 'ado.pull_request.updated');
+            assert.match(e0.eventId, /^poll-pr-[0-9a-f]{24}$/);
+            assert.strictEqual(e1.name, 'ado.pull_request.checks_changed');
+            assert.match(e1.eventId, /^poll-pr-checks-[0-9a-f]{24}$/);
+            assert.strictEqual(e1.data['overallState'], 'failed');
+            assert.deepStrictEqual(e1.data['failedChecks'], ['CI-Build']);
           } else {
             assert.strictEqual(r3.events.length, 1);
-            assert.strictEqual(
-              r3.events[0].name,
-              'ado.pull_request.checks_changed',
-            );
-            assert.match(r3.events[0].eventId, /^poll-pr-checks-[0-9a-f]{24}$/);
-            assert.strictEqual(r3.events[0].data.overallState, 'failed');
-            assert.deepStrictEqual(r3.events[0].data.failedChecks, [
-              'CI-Build',
-            ]);
+            const e0 = r3.events[0];
+            assert.ok(e0 !== undefined);
+            assert.strictEqual(e0.name, 'ado.pull_request.checks_changed');
+            assert.match(e0.eventId, /^poll-pr-checks-[0-9a-f]{24}$/);
+            assert.strictEqual(e0.data['overallState'], 'failed');
+            assert.deepStrictEqual(e0.data['failedChecks'], ['CI-Build']);
           }
         },
       ),
@@ -1257,8 +1257,11 @@ void describe('polling-core properties', () => {
         state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
         const j = state % (i + 1);
         const tmp = copy[i];
-        copy[i] = copy[j];
-        copy[j] = tmp;
+        const swap = copy[j];
+        if (tmp !== undefined && swap !== undefined) {
+          copy[i] = swap;
+          copy[j] = tmp;
+        }
       }
       return copy;
     };
@@ -1413,8 +1416,10 @@ void describe('polling-core properties', () => {
           });
           // Core change emits PR updated ONLY (no false checks_changed during outage)
           assert.strictEqual(r2.events.length, 1);
-          assert.strictEqual(r2.events[0].name, 'ado.pull_request.updated');
-          assert.strictEqual(r2.events[0].data.action, 'updated');
+          const coreEv = r2.events[0];
+          assert.ok(coreEv !== undefined);
+          assert.strictEqual(coreEv.name, 'ado.pull_request.updated');
+          assert.strictEqual(coreEv.data['action'], 'updated');
 
           // Recovery with identical subresources emits 0 events
           const b3 = buildResourceSnapshot({
@@ -1477,12 +1482,11 @@ void describe('polling-core properties', () => {
             nowMs: nowMs + 10_000,
           });
           assert.strictEqual(pr2.events.length, 1);
-          assert.strictEqual(
-            pr2.events[0].name,
-            'ado.pipeline.run_state_changed',
-          );
-          assert.strictEqual(pr2.events[0].data.state, 'completed');
-          assert.strictEqual(pr2.events[0].data.stageName, undefined);
+          const pipeEv = pr2.events[0];
+          assert.ok(pipeEv !== undefined);
+          assert.strictEqual(pipeEv.name, 'ado.pipeline.run_state_changed');
+          assert.strictEqual(pipeEv.data['state'], 'completed');
+          assert.strictEqual(pipeEv.data['stageName'], undefined);
 
           const pb3 = buildResourceSnapshot({
             parsedUri: pipeUri,
@@ -1545,10 +1549,9 @@ void describe('polling-core properties', () => {
             nowMs: badNowMs,
           });
           assert.strictEqual(r2.events.length, 1);
-          assert.strictEqual(
-            r2.events[0].timestamp,
-            '1970-01-01T00:00:00.000Z',
-          );
+          const badTsEvent = r2.events[0];
+          assert.ok(badTsEvent !== undefined);
+          assert.strictEqual(badTsEvent.timestamp, '1970-01-01T00:00:00.000Z');
         },
       ),
       { numRuns: 80 },
@@ -1614,12 +1617,11 @@ void describe('polling-core properties', () => {
             nowMs: nowMs + 10_000,
           });
           assert.strictEqual(pr2.events.length, 2);
-          assert.strictEqual(pr2.events[0].data.action, 'commented');
-          assert.strictEqual(
-            pr2.events[1].name,
-            'ado.pull_request.checks_changed',
-          );
-          assert.strictEqual(pr2.events[1].data.overallState, 'succeeded');
+          const [inlineE0, inlineE1] = pr2.events;
+          assert.ok(inlineE0 !== undefined && inlineE1 !== undefined);
+          assert.strictEqual(inlineE0.data['action'], 'commented');
+          assert.strictEqual(inlineE1.name, 'ado.pull_request.checks_changed');
+          assert.strictEqual(inlineE1.data['overallState'], 'succeeded');
 
           // Inline pipeline stages (array or record)
           const makeStages = (stageState: string, stageResult: string) =>
@@ -1676,8 +1678,10 @@ void describe('polling-core properties', () => {
             nowMs: nowMs + 10_000,
           });
           assert.strictEqual(sr2.events.length, 1);
-          assert.strictEqual(sr2.events[0].data.stageName, 'DeployProd');
-          assert.strictEqual(sr2.events[0].data.result, 'failed');
+          const stageEv = sr2.events[0];
+          assert.ok(stageEv !== undefined);
+          assert.strictEqual(stageEv.data['stageName'], 'DeployProd');
+          assert.strictEqual(stageEv.data['result'], 'failed');
         },
       ),
       { numRuns: 100 },

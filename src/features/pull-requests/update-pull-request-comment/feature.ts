@@ -13,7 +13,7 @@ import { resolvePullRequestRepository } from '../resolve-pull-request-repository
 
 export interface UpdatePullRequestCommentOptions {
   readonly projectId: string;
-  readonly repositoryId?: string;
+  readonly repositoryId?: string | undefined;
   readonly pullRequestId: number;
   readonly threadId: number;
   readonly commentId: number;

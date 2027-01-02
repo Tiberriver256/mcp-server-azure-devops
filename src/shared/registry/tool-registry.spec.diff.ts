@@ -89,6 +89,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     for (let i = 0; i < registeredList.length; i++) {
       const registered = registeredList[i];
       const rawTool = rawResult.tools[i];
+      assert.ok(registered !== undefined && rawTool !== undefined);
       const def = registered.toDefinition();
 
       // 100% outputSchema invariant across all 106 tools
@@ -100,8 +101,8 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
         def.outputSchema !== undefined,
         `Tool '${registered.name}' definition must emit outputSchema`,
       );
-      assert.strictEqual(def.outputSchema.type, 'object');
-      assert.deepStrictEqual(rawTool.outputSchema, def.outputSchema);
+      assert.strictEqual(def.outputSchema['type'], 'object');
+      assert.deepStrictEqual(rawTool['outputSchema'], def.outputSchema);
       const compiledOutputValidator = ajvValidator.getValidator(
         def.outputSchema,
       );
@@ -133,34 +134,37 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       }
 
       // Wire annotations must match full ToolAnnotations unconditionally
-      const wireAnnotations = rawTool.annotations as Record<string, unknown>;
+      const wireAnnotations = rawTool['annotations'] as Record<string, unknown>;
       assert.deepStrictEqual(wireAnnotations, def.annotations);
 
       // Description non-empty and matches definition
       assert.strictEqual(typeof def.description, 'string');
       assert.ok(def.description.trim().length > 0);
-      assert.strictEqual(rawTool.description, def.description);
+      assert.strictEqual(rawTool['description'], def.description);
 
       // JSON Schema must be Draft-07 object schema (type: 'object')
-      const schema = rawTool.inputSchema as Record<string, unknown>;
-      assert.strictEqual(schema.type, 'object');
-      assert.strictEqual(typeof schema.properties, 'object');
+      const schema = rawTool['inputSchema'] as Record<string, unknown>;
+      assert.strictEqual(schema['type'], 'object');
+      assert.strictEqual(typeof schema['properties'], 'object');
 
       // No property may advertise a sentinel default value
       const properties =
-        (schema.properties as Record<string, Record<string, unknown>>) ?? {};
+        (schema['properties'] as Record<string, Record<string, unknown>>) ?? {};
       for (const propSchema of Object.values(properties)) {
-        if (typeof propSchema.default === 'string') {
-          assert.strictEqual(SENTINEL_DEFAULTS.has(propSchema.default), false);
+        if (typeof propSchema['default'] === 'string') {
+          assert.strictEqual(
+            SENTINEL_DEFAULTS.has(propSchema['default']),
+            false,
+          );
         }
       }
 
       // Required keys (if any) must exist in properties and match Zod safeParse rejection of {}
-      const required = Array.isArray(schema.required)
-        ? (schema.required as string[])
+      const required = Array.isArray(schema['required'])
+        ? (schema['required'] as string[])
         : [];
       const propKeys = new Set(
-        Object.keys((schema.properties as Record<string, unknown>) ?? {}),
+        Object.keys((schema['properties'] as Record<string, unknown>) ?? {}),
       );
       for (const reqKey of required) {
         assert.ok(propKeys.has(reqKey));
@@ -310,7 +314,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
 
     const def = createCommitTool.toDefinition();
     const descBytes = Buffer.byteLength(def.description, 'utf8');
-    const schemaDesc = def.inputSchema.description;
+    const schemaDesc = def.inputSchema['description'];
     const schemaDescBytes =
       typeof schemaDesc === 'string'
         ? Buffer.byteLength(schemaDesc, 'utf8')
@@ -405,12 +409,16 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     const domainObject = { content: [{ foo: 1 }], id: 42 };
     const formatted = formatToolResult(domainObject);
     assert.strictEqual(formatted.content.length, 1);
-    assert.strictEqual(formatted.content[0].type, 'text');
-    assert.deepStrictEqual(JSON.parse(formatted.content[0].text), domainObject);
+    const formattedFirst = formatted.content[0];
+    assert.ok(formattedFirst !== undefined);
+    assert.strictEqual(formattedFirst.type, 'text');
+    assert.deepStrictEqual(JSON.parse(formattedFirst.text), domainObject);
 
     const emptyContentDomain = { content: [] };
+    const emptyFormattedFirst = formatToolResult(emptyContentDomain).content[0];
+    assert.ok(emptyFormattedFirst !== undefined);
     assert.deepStrictEqual(
-      JSON.parse(formatToolResult(emptyContentDomain).content[0].text),
+      JSON.parse(emptyFormattedFirst.text),
       emptyContentDomain,
     );
 
@@ -434,8 +442,10 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     };
     const wrappedInvalid = formatToolResult(invalidStructuredMcp);
     assert.notStrictEqual(wrappedInvalid, invalidStructuredMcp);
+    const wrappedInvalidFirst = wrappedInvalid.content[0];
+    assert.ok(wrappedInvalidFirst !== undefined);
     assert.deepStrictEqual(
-      JSON.parse(wrappedInvalid.content[0].text),
+      JSON.parse(wrappedInvalidFirst.text),
       invalidStructuredMcp,
     );
 
@@ -457,7 +467,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     const firstConverted = toOutputJsonSchema(outSchema);
     const secondConverted = toOutputJsonSchema(outSchema);
     assert.strictEqual(firstConverted, secondConverted);
-    assert.strictEqual(firstConverted.type, 'object');
+    assert.strictEqual(firstConverted['type'], 'object');
 
     assert.throws(
       () => toOutputJsonSchema(z.array(z.string())),
@@ -478,8 +488,10 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       id: 7,
       createdAt: '2026-12-12T12:00:00.000Z',
     });
+    const structuredOnlyFirst = structuredOnly.content[0];
+    assert.ok(structuredOnlyFirst !== undefined);
     assert.deepStrictEqual(
-      JSON.parse(structuredOnly.content[0].text),
+      JSON.parse(structuredOnlyFirst.text),
       structuredOnly.structuredContent,
     );
 
@@ -487,9 +499,9 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       { items: [{ id: 1 }], count: 1 },
       [{ id: 1 }],
     );
-    assert.deepStrictEqual(JSON.parse(withLegacyArrayText.content[0].text), [
-      { id: 1 },
-    ]);
+    const legacyFirst = withLegacyArrayText.content[0];
+    assert.ok(legacyFirst !== undefined);
+    assert.deepStrictEqual(JSON.parse(legacyFirst.text), [{ id: 1 }]);
     assert.deepStrictEqual(withLegacyArrayText.structuredContent, {
       items: [{ id: 1 }],
       count: 1,
@@ -511,13 +523,13 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     );
 
     const nonJsonObjText = jsonToolResult({ ok: true }, () => 'ignored');
-    assert.strictEqual(nonJsonObjText.content[0].text, '');
+    assert.strictEqual(nonJsonObjText.content[0]?.text, '');
 
     const verbatimText = textToolResult(
       { wikiId: 'w1', pagePath: '/Home', content: '# Hello\nWorld' },
       '# Hello\nWorld',
     );
-    assert.strictEqual(verbatimText.content[0].text, '# Hello\nWorld');
+    assert.strictEqual(verbatimText.content[0]?.text, '# Hello\nWorld');
     assert.deepStrictEqual(verbatimText.structuredContent, {
       wikiId: 'w1',
       pagePath: '/Home',
@@ -530,14 +542,14 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       { includeStructuredContent: true },
     );
     assert.strictEqual(arrayToJson.structuredContent, undefined);
-    assert.strictEqual(arrayToJson.content[0].text, '[\n  1,\n  2\n]');
+    assert.strictEqual(arrayToJson.content[0]?.text, '[\n  1,\n  2\n]');
 
     const undefinedToJson = formatToolResult(
       { toJSON: () => undefined },
       { includeStructuredContent: true },
     );
     assert.strictEqual(undefinedToJson.structuredContent, undefined);
-    assert.strictEqual(undefinedToJson.content[0].text, '');
+    assert.strictEqual(undefinedToJson.content[0]?.text, '');
 
     const structuredTool = defineTool({
       name: 'sample_structured',
@@ -551,7 +563,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
     const def1 = structuredTool.toDefinition();
     const def2 = structuredTool.toDefinition();
     assert.strictEqual(def1, def2);
-    assert.strictEqual(def1.outputSchema?.type, 'object');
+    assert.strictEqual(def1.outputSchema?.['type'], 'object');
 
     const execResult = await structuredTool.execute(
       {} as Parameters<typeof structuredTool.execute>[0],
@@ -561,8 +573,10 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
       id: 42,
       createdAt: '2026-12-12T12:00:00.000Z',
     });
+    const execFirst = execResult.content[0];
+    assert.ok(execFirst !== undefined);
     assert.deepStrictEqual(
-      JSON.parse(execResult.content[0].text),
+      JSON.parse(execFirst.text),
       execResult.structuredContent,
     );
 
@@ -684,7 +698,7 @@ void describe('tool-registry contract differential tests: Zod definitions vs MCP
 
     // Circular object reference throws TypeError matching JSON.stringify
     const circularObj: Record<string, unknown> = { name: 'loop' };
-    circularObj.self = circularObj;
+    circularObj['self'] = circularObj;
     assert.throws(
       () => jsonToolResult(circularObj),
       (err: unknown) =>

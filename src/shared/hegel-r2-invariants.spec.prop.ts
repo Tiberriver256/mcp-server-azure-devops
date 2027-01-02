@@ -60,7 +60,7 @@ void describe('Round 2 Hegel property invariants (auth, events, URIs, utils)', (
         nowSeconds: 1_900_000_000,
       },
     );
-    assert.strictEqual(verified.aud, 'api://app');
+    assert.strictEqual(verified['aud'], 'api://app');
 
     // Mutate trailing unused bits of a base64url segment (length % 4 === 2 or 3)
     const alphabet =
@@ -70,6 +70,9 @@ void describe('Round 2 Hegel property invariants (auth, events, URIs, utils)', (
         return null;
       }
       const last = seg[seg.length - 1];
+      if (last === undefined) {
+        return null;
+      }
       const idx = alphabet.indexOf(last);
       const next = alphabet[(idx + 1) % alphabet.length];
       const candidate = seg.slice(0, -1) + next;
@@ -147,7 +150,9 @@ void describe('Round 2 Hegel property invariants (auth, events, URIs, utils)', (
         }
         const page = buf.readSince(start, frac);
         assert.strictEqual(page.items.length, 1);
-        assert.strictEqual(page.items[0].item, 1);
+        const firstPageItem = page.items[0];
+        assert.ok(firstPageItem !== undefined);
+        assert.strictEqual(firstPageItem.item, 1);
         assert.strictEqual(page.hasMore, true);
         assert.notStrictEqual(page.cursor, buf.headCursor);
       },
@@ -206,7 +211,7 @@ void describe('Round 2 Hegel property invariants (auth, events, URIs, utils)', (
     );
     assert.strictEqual(normalized.kind, 'event');
     assert.strictEqual(normalized.occurrence.timestamp, fallbackTimestampIso);
-    assert.strictEqual(normalized.occurrence.data.workItemId, 42);
+    assert.strictEqual(normalized.occurrence.data['workItemId'], 42);
   });
 
   void test('event URI and catalog filters never coerce boolean true or [1] to integer 1', () => {

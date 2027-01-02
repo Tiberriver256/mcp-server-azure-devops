@@ -859,11 +859,9 @@ void describe('event-engine-core property invariants', () => {
           });
 
           const pushedEntries: RingBufferEntry<EventOccurrence>[] = [];
-          for (let i = 0; i < specs.length; i += 1) {
+          for (const [i, spec] of specs.entries()) {
             pushedEntries.push(
-              buffer.push(
-                makeOccurrence(specs[i].name, specs[i].project, i + 1),
-              ),
+              buffer.push(makeOccurrence(spec.name, spec.project, i + 1)),
             );
           }
 
@@ -896,8 +894,11 @@ void describe('event-engine-core property invariants', () => {
           assert.equal(plan.initialDeliveredSeq, 0);
 
           const retained = pushedEntries.slice(-capacity);
+          const firstRetained = retained[0];
           const oldestRetainedSeq =
-            retained.length > 0 ? retained[0].seq : buffer.currentSeq + 1;
+            firstRetained !== undefined
+              ? firstRetained.seq
+              : buffer.currentSeq + 1;
           const isFuture = !useForeignEpoch && cursorSeq > buffer.currentSeq;
           const expectedTruncated =
             !useForeignEpoch && cursorSeq === buffer.currentSeq
@@ -915,7 +916,7 @@ void describe('event-engine-core property invariants', () => {
             (e) =>
               e.seq > minSeqExclusive &&
               e.item.name === 'ado.work_item.updated' &&
-              e.item.data.project === 'Alpha',
+              e.item.data['project'] === 'Alpha',
           );
 
           assert.deepEqual(
@@ -987,16 +988,16 @@ void describe('event-engine-core property invariants', () => {
 
           assert.equal(plan.replayEntries.length, capacity);
           assert.ok(plan.replayEntries.length > MAX_POLL_EVENTS);
-          assert.equal(plan.replayEntries[0].seq, oldestRetainedSeq);
-          assert.equal(
-            plan.replayEntries[plan.replayEntries.length - 1].seq,
-            totalPushed,
-          );
+          const firstReplay = plan.replayEntries[0];
+          const lastReplay = plan.replayEntries[plan.replayEntries.length - 1];
+          assert.ok(firstReplay !== undefined && lastReplay !== undefined);
+          assert.equal(firstReplay.seq, oldestRetainedSeq);
+          assert.equal(lastReplay.seq, totalPushed);
           for (let i = 1; i < plan.replayEntries.length; i += 1) {
-            assert.equal(
-              plan.replayEntries[i].seq,
-              plan.replayEntries[i - 1].seq + 1,
-            );
+            const curr = plan.replayEntries[i];
+            const prev = plan.replayEntries[i - 1];
+            assert.ok(curr !== undefined && prev !== undefined);
+            assert.equal(curr.seq, prev.seq + 1);
           }
 
           if (useEvictedCursor) {
@@ -1056,6 +1057,7 @@ void describe('event-engine-core property invariants', () => {
             assert.equal(first.lastCursor, undefined);
           } else {
             const maxSeq = expectedUniqueSeqs[expectedUniqueSeqs.length - 1];
+            assert.ok(maxSeq !== undefined);
             assert.equal(first.lastDeliveredSeq, maxSeq);
             assert.equal(first.lastCursor, formatCursor(epoch, maxSeq));
           }
@@ -1105,9 +1107,9 @@ void describe('event-engine-core property invariants', () => {
             meta,
           );
           assert.equal(active.method, 'notifications/events/active');
-          assert.equal(active.params.cursor, cursor);
-          assert.equal(active.params.truncated, truncated);
-          assert.equal(active.params.heartbeatMs, heartbeatMs);
+          assert.equal(active.params['cursor'], cursor);
+          assert.equal(active.params['truncated'], truncated);
+          assert.equal(active.params['heartbeatMs'], heartbeatMs);
           assert.equal('_meta' in active.params, meta !== undefined);
 
           const occ = makeOccurrence('ado.work_item.updated', 'DemoProject', 1);
@@ -1116,8 +1118,8 @@ void describe('event-engine-core property invariants', () => {
             meta,
           );
           assert.equal(evt.method, 'notifications/events/event');
-          assert.equal(evt.params.eventId, occ.eventId);
-          assert.equal(evt.params.cursor, cursor);
+          assert.equal(evt.params['eventId'], occ.eventId);
+          assert.equal(evt.params['cursor'], cursor);
           assert.equal('_meta' in evt.params, meta !== undefined);
 
           const hb = buildStreamNotification(
@@ -1125,7 +1127,7 @@ void describe('event-engine-core property invariants', () => {
             meta,
           );
           assert.equal(hb.method, 'notifications/events/heartbeat');
-          assert.equal(hb.params.cursor, cursor);
+          assert.equal(hb.params['cursor'], cursor);
           assert.equal('_meta' in hb.params, meta !== undefined);
         },
       ),

@@ -53,19 +53,19 @@ function isExpiredSessionCacheEntry(value: unknown): boolean {
 export interface ResolvedAzureDevOpsConfig {
   readonly organizationUrl: string;
   readonly authMethod: AuthenticationMethod;
-  readonly personalAccessToken?: string;
-  readonly defaultProject?: string;
+  readonly personalAccessToken?: string | undefined;
+  readonly defaultProject?: string | undefined;
   readonly apiVersion: string;
-  readonly toolsets?: readonly string[];
-  readonly enabledTools?: readonly string[];
-  readonly disabledTools?: readonly string[];
+  readonly toolsets?: readonly string[] | undefined;
+  readonly enabledTools?: readonly string[] | undefined;
+  readonly disabledTools?: readonly string[] | undefined;
   readonly readOnly: boolean;
   readonly spotlighting: boolean;
-  readonly dynamicWorkItemSchemas?: boolean;
-  readonly eventPollIntervalMs?: number;
-  readonly eventBufferSize?: number;
-  readonly transport?: 'stdio' | 'http';
-  readonly supportsTasks?: boolean;
+  readonly dynamicWorkItemSchemas?: boolean | undefined;
+  readonly eventPollIntervalMs?: number | undefined;
+  readonly eventBufferSize?: number | undefined;
+  readonly transport?: 'stdio' | 'http' | undefined;
+  readonly supportsTasks?: boolean | undefined;
 }
 
 export interface DetectedGitRemoteInfo {
@@ -82,9 +82,9 @@ export type ReportProgressFn = (
 ) => Promise<void>;
 
 export interface ToolExecutionOptions {
-  readonly signal?: AbortSignal;
-  readonly reportProgress?: ReportProgressFn;
-  readonly inferredProject?: string;
+  readonly signal?: AbortSignal | undefined;
+  readonly reportProgress?: ReportProgressFn | undefined;
+  readonly inferredProject?: string | undefined;
 }
 
 /**
@@ -154,12 +154,14 @@ export interface ToolContext {
   readonly config: ResolvedAzureDevOpsConfig;
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly http: HttpClient;
-  readonly eventEngine?: EventEngine;
-  readonly getEventEngine?: () => Promise<EventEngine | undefined>;
-  readonly sessionCache?: Map<string, unknown>;
-  readonly sharedMetadataCache?: SharedMetadataCacheHandle;
-  readonly signal?: AbortSignal;
-  readonly reportProgress?: ReportProgressFn;
+  readonly eventEngine?: EventEngine | undefined;
+  readonly getEventEngine?:
+    | (() => Promise<EventEngine | undefined>)
+    | undefined;
+  readonly sessionCache?: Map<string, unknown> | undefined;
+  readonly sharedMetadataCache?: SharedMetadataCacheHandle | undefined;
+  readonly signal?: AbortSignal | undefined;
+  readonly reportProgress?: ReportProgressFn | undefined;
 
   /**
    * Return a cached, authenticated `WebApi` instance for the configured org
@@ -256,25 +258,26 @@ export function resolveAzureDevOpsConfig(
 }
 
 export interface CreateSessionOptions {
-  httpClient?: HttpClient;
-  authProvider?: AuthProvider;
-  eventEngine?: EventEngine;
-  getEventEngine?: () => Promise<EventEngine | undefined>;
-  sessionId?: string;
-  webApiCache?: WebApiCacheHandle;
-  sharedMetadataCache?: SharedMetadataCacheHandle;
-  detectGitRemote?: (
-    cwd: string,
-  ) =>
-    | DetectedGitRemoteInfo
-    | undefined
-    | Promise<DetectedGitRemoteInfo | undefined>;
-  webApiFactory?: (
-    organizationUrl: string,
-    provider: AuthProvider,
-  ) => Promise<WebApi>;
-  maxWebApiEntries?: number;
-  maxSessionCacheEntries?: number;
+  httpClient?: HttpClient | undefined;
+  authProvider?: AuthProvider | undefined;
+  eventEngine?: EventEngine | undefined;
+  getEventEngine?: (() => Promise<EventEngine | undefined>) | undefined;
+  sessionId?: string | undefined;
+  webApiCache?: WebApiCacheHandle | undefined;
+  sharedMetadataCache?: SharedMetadataCacheHandle | undefined;
+  detectGitRemote?:
+    | ((
+        cwd: string,
+      ) =>
+        | DetectedGitRemoteInfo
+        | undefined
+        | Promise<DetectedGitRemoteInfo | undefined>)
+    | undefined;
+  webApiFactory?:
+    | ((organizationUrl: string, provider: AuthProvider) => Promise<WebApi>)
+    | undefined;
+  maxWebApiEntries?: number | undefined;
+  maxSessionCacheEntries?: number | undefined;
 }
 
 const SUB_CLIENT_GETTER_PATTERN = /^get[A-Z].*Api$/;
@@ -694,16 +697,16 @@ export function createSessionFromEnv(
   deps?: CreateSessionOptions,
 ): ToolContext {
   const organizationUrl =
-    overrides.organizationUrl ?? process.env.AZURE_DEVOPS_ORG_URL ?? '';
+    overrides.organizationUrl ?? process.env['AZURE_DEVOPS_ORG_URL'] ?? '';
   const authMethod =
     overrides.authMethod ??
-    normalizeAuthMethod(process.env.AZURE_DEVOPS_AUTH_METHOD);
+    normalizeAuthMethod(process.env['AZURE_DEVOPS_AUTH_METHOD']);
   const personalAccessToken =
-    overrides.personalAccessToken ?? process.env.AZURE_DEVOPS_PAT;
+    overrides.personalAccessToken ?? process.env['AZURE_DEVOPS_PAT'];
   const defaultProject =
-    overrides.defaultProject ?? process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
+    overrides.defaultProject ?? process.env['AZURE_DEVOPS_DEFAULT_PROJECT'];
   const apiVersion =
-    overrides.apiVersion ?? process.env.AZURE_DEVOPS_API_VERSION;
+    overrides.apiVersion ?? process.env['AZURE_DEVOPS_API_VERSION'];
 
   return createAzureDevOpsSession(
     {

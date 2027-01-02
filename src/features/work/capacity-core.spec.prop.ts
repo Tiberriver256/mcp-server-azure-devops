@@ -25,7 +25,7 @@ void describe('capacity-core properties', () => {
         const run = () =>
           validateCapacityPatch({ activities: [{ capacityPerDay: value }] });
         if (inRange) {
-          assert.strictEqual(run().activities?.[0].capacityPerDay, value);
+          assert.strictEqual(run().activities?.[0]?.capacityPerDay, value);
         } else {
           assert.throws(run);
         }
@@ -36,7 +36,13 @@ void describe('capacity-core properties', () => {
   void it('member totals equal the rounded sum of activity hours and stay non-negative', async () => {
     await fc.assert(
       fc.property(fc.array(activityArb, { maxLength: 10 }), (activities) => {
-        const member = normalizeTeamMemberCapacity({ activities });
+        const sdkActivities = activities.map((a) => ({
+          ...(a.name !== undefined ? { name: a.name } : {}),
+          capacityPerDay: a.capacityPerDay,
+        }));
+        const member = normalizeTeamMemberCapacity({
+          activities: sdkActivities,
+        });
         const sum = activities.reduce(
           (total, a) => total + a.capacityPerDay,
           0,
@@ -53,7 +59,12 @@ void describe('capacity-core properties', () => {
         fc.array(fc.array(activityArb, { maxLength: 5 }), { maxLength: 6 }),
         (groups) => {
           const raw = {
-            teamMembers: groups.map((activities) => ({ activities })),
+            teamMembers: groups.map((activities) => ({
+              activities: activities.map((a) => ({
+                ...(a.name !== undefined ? { name: a.name } : {}),
+                capacityPerDay: a.capacityPerDay,
+              })),
+            })),
           };
           const forward = normalizeTeamCapacity(raw, 'i');
           const reversed = normalizeTeamCapacity(

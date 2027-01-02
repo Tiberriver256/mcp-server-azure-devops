@@ -26,7 +26,7 @@ export async function listPullRequests(
   count: number;
   value: PullRequest[];
   hasMoreResults: boolean;
-  warning?: string;
+  warning?: string | undefined;
 }> {
   try {
     const gitApi = await connection.getGitApi();

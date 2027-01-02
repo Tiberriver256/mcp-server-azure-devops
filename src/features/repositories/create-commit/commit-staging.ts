@@ -112,7 +112,11 @@ export function validateAndParseSinglePatch(
   }
 
   const patch = patches[0];
-  if (patch.oldFileName === undefined || patch.newFileName === undefined) {
+  if (
+    patch === undefined ||
+    patch.oldFileName === undefined ||
+    patch.newFileName === undefined
+  ) {
     throw new AzureDevOpsError(
       'Invalid unified diff: missing required "---" and "+++" file headers',
     );

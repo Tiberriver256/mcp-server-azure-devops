@@ -218,18 +218,19 @@ function validateHighCardinalityGroupByUnquoted(unquoted: string): void {
   let match: RegExpExecArray | null;
   while ((match = GROUPBY_CLAUSE_RE.exec(unquoted)) !== null) {
     const rawList = match[1];
-    const parts = rawList.split(',');
-    for (let i = 0; i < parts.length; i += 1) {
-      const col = parts[i].trim();
+    if (rawList === undefined) {
+      continue;
+    }
+    for (const part of rawList.split(',')) {
+      const col = part.trim();
       if (col.length === 0) {
         continue;
       }
       const lower = col.toLowerCase();
       let leaf = lower;
       if (lower.includes('/')) {
-        const rawSegments = lower.split('/');
-        for (let j = 0; j < rawSegments.length; j += 1) {
-          const seg = rawSegments[j].trim();
+        for (const rawSeg of lower.split('/')) {
+          const seg = rawSeg.trim();
           if (seg.length === 0) {
             continue;
           }
@@ -265,9 +266,12 @@ function countExpandedSelectColumnsUnquoted(unquoted?: string): number {
   let count = 0;
   let match: RegExpExecArray | null;
   while ((match = NESTED_SELECT_RE.exec(unquoted)) !== null) {
-    const parts = match[1].split(',');
-    for (let i = 0; i < parts.length; i += 1) {
-      if (parts[i].trim().length > 0) {
+    const rawList = match[1];
+    if (rawList === undefined) {
+      continue;
+    }
+    for (const part of rawList.split(',')) {
+      if (part.trim().length > 0) {
         count += 1;
       }
     }
@@ -278,26 +282,26 @@ function countExpandedSelectColumnsUnquoted(unquoted?: string): number {
 export interface ValidatedAnalyticsQuery {
   readonly entitySet: AllowedEntitySet;
   readonly selectColumns: readonly string[];
-  readonly appliedDefaultSelect?: readonly string[];
-  readonly filter?: string;
-  readonly apply?: string;
-  readonly expand?: string;
-  readonly orderby?: string;
+  readonly appliedDefaultSelect?: readonly string[] | undefined;
+  readonly filter?: string | undefined;
+  readonly apply?: string | undefined;
+  readonly expand?: string | undefined;
+  readonly orderby?: string | undefined;
   readonly top: number;
-  readonly skip?: number;
-  readonly count?: boolean;
+  readonly skip?: number | undefined;
+  readonly count?: boolean | undefined;
 }
 
 export interface RawAnalyticsQueryInput {
   readonly entitySet: string;
-  readonly select?: readonly string[] | string;
-  readonly filter?: string;
-  readonly apply?: string;
-  readonly expand?: string;
-  readonly orderby?: string;
-  readonly top?: number;
-  readonly skip?: number;
-  readonly count?: boolean;
+  readonly select?: readonly string[] | string | undefined;
+  readonly filter?: string | undefined;
+  readonly apply?: string | undefined;
+  readonly expand?: string | undefined;
+  readonly orderby?: string | undefined;
+  readonly top?: number | undefined;
+  readonly skip?: number | undefined;
+  readonly count?: boolean | undefined;
 }
 
 /**
@@ -591,7 +595,7 @@ export function validateNextLinkQueryOptions(
 export function buildODataBaseUrl(params: {
   analyticsBaseUrl: string;
   scope: AnalyticsScope;
-  projectId?: string;
+  projectId?: string | undefined;
   version: ODataVersion;
 }): string {
   const cleanBase = params.analyticsBaseUrl.replace(/\/+$/, '');
@@ -788,7 +792,11 @@ export function parseSingleOpBatchResponse(
       continue;
     }
 
-    const status = Number.parseInt(statusLineMatch[1], 10);
+    const statusCode = statusLineMatch[1];
+    if (statusCode === undefined) {
+      continue;
+    }
+    const status = Number.parseInt(statusCode, 10);
     const statusText = (statusLineMatch[2] ?? '').trim();
     const afterStatus = trimmed.slice(
       statusLineMatch.index + statusLineMatch[0].length,
@@ -836,9 +844,9 @@ export function parseSingleOpBatchResponse(
 }
 
 export interface ExtractedODataErrorDetails {
-  readonly code?: string;
-  readonly message?: string;
-  readonly apiData?: ApiErrorResponse;
+  readonly code?: string | undefined;
+  readonly message?: string | undefined;
+  readonly apiData?: ApiErrorResponse | undefined;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -853,24 +861,25 @@ export function extractODataErrorDetails(
   }
 
   const apiData: ApiErrorResponse = { ...responseData };
-  const nestedError = responseData.error;
+  const nestedError = responseData['error'];
   if (isPlainRecord(nestedError)) {
     const code =
-      typeof nestedError.code === 'string' && nestedError.code.trim().length > 0
-        ? nestedError.code.trim()
+      typeof nestedError['code'] === 'string' &&
+      nestedError['code'].trim().length > 0
+        ? nestedError['code'].trim()
         : undefined;
     const message =
-      typeof nestedError.message === 'string' &&
-      nestedError.message.trim().length > 0
-        ? nestedError.message.trim()
+      typeof nestedError['message'] === 'string' &&
+      nestedError['message'].trim().length > 0
+        ? nestedError['message'].trim()
         : undefined;
     return { code, message, apiData };
   }
 
   const topMessage =
-    typeof responseData.message === 'string' &&
-    responseData.message.trim().length > 0
-      ? responseData.message.trim()
+    typeof responseData['message'] === 'string' &&
+    responseData['message'].trim().length > 0
+      ? responseData['message'].trim()
       : undefined;
 
   return { message: topMessage, apiData };
@@ -898,12 +907,12 @@ export function formatODataQueryResult(params: {
   payload: unknown;
   entitySet: string;
   scope: AnalyticsScope;
-  projectId?: string;
+  projectId?: string | undefined;
   version: ODataVersion;
   analyticsBaseUrl: string;
   odataBaseUrl: string;
   usedBatch: boolean;
-  appliedDefaultSelect?: readonly string[];
+  appliedDefaultSelect?: readonly string[] | undefined;
 }): QueryAnalyticsResult {
   if (!isPlainRecord(params.payload)) {
     throw new AzureDevOpsError(
@@ -911,7 +920,7 @@ export function formatODataQueryResult(params: {
     );
   }
 
-  const rows = normalizeRows(params.payload.value);
+  const rows = normalizeRows(params.payload['value']);
   const odataContext =
     typeof params.payload['@odata.context'] === 'string'
       ? params.payload['@odata.context']

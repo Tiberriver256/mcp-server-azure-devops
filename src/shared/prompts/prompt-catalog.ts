@@ -77,7 +77,7 @@ function resolveProjectLabel(
   args: Readonly<Record<string, string>>,
   options: RenderPromptOptions,
 ): string {
-  const explicit = args.projectId;
+  const explicit = args['projectId'];
   if (explicit) {
     return explicit;
   }
@@ -131,8 +131,8 @@ const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     ],
     render: (args, options) => {
       const project = resolveProjectLabel(args, options);
-      const repo = args.repositoryId;
-      const prId = args.pullRequestId;
+      const repo = args['repositoryId'];
+      const prId = args['pullRequestId'];
       return buildUserMessage(
         `Review pull request #${prId} in ${project}/${repo}.`,
         [
@@ -175,11 +175,11 @@ const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     ],
     render: (args, options) => {
       const project = resolveProjectLabel(args, options);
-      const runId = args.runId;
-      const pipelineLine = args.pipelineId
-        ? `1. Call get_pipeline_run (projectId: "${project}", pipelineId: ${args.pipelineId}, runId: ${runId}) to inspect run state, commit, and trigger details.`
+      const runId = args['runId'];
+      const pipelineLine = args['pipelineId']
+        ? `1. Call get_pipeline_run (projectId: "${project}", pipelineId: ${args['pipelineId']}, runId: ${runId}) to inspect run state, commit, and trigger details.`
         : `1. Call get_pipeline_timeline (projectId: "${project}", runId: ${runId}) to identify failed stages, jobs, and tasks.`;
-      const timelineLine = args.pipelineId
+      const timelineLine = args['pipelineId']
         ? `2. Call get_pipeline_timeline (projectId: "${project}", runId: ${runId}) to locate the first failing stage, job, and task log ID.`
         : '2. Identify the earliest failing task record and its log ID from the timeline.';
       return buildUserMessage(
@@ -219,10 +219,10 @@ const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     ],
     render: (args, options) => {
       const project = resolveProjectLabel(args, options);
-      const teamScope = args.teamId
-        ? `team "${args.teamId}"`
+      const teamScope = args['teamId']
+        ? `team "${args['teamId']}"`
         : 'the default team';
-      const teamParam = args.teamId ? `, teamId: "${args.teamId}"` : '';
+      const teamParam = args['teamId'] ? `, teamId: "${args['teamId']}"` : '';
       return buildUserMessage(
         `Summarize current sprint standup for ${project} (${teamScope}).`,
         [
@@ -264,9 +264,9 @@ const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
     ],
     render: (args, options) => {
       const project = resolveProjectLabel(args, options);
-      const title = args.title;
-      const symptomLines = args.symptom
-        ? ['', `Observed symptom: ${args.symptom}`]
+      const title = args['title'];
+      const symptomLines = args['symptom']
+        ? ['', `Observed symptom: ${args['symptom']}`]
         : [];
       return buildUserMessage(
         `Draft a Bug work item "${title}" for ${project}.`,
@@ -313,8 +313,8 @@ const PROMPT_CATALOG: readonly PromptCatalogEntry[] = [
         ? sanitizePromptValue(options.defaultRepository)
         : '';
       const repo =
-        args.repositoryId ?? (fallbackRepo.length > 0 ? fallbackRepo : '');
-      const branch = args.branch ?? 'main';
+        args['repositoryId'] ?? (fallbackRepo.length > 0 ? fallbackRepo : '');
+      const branch = args['branch'] ?? 'main';
       const repoScope = repo
         ? `repository "${repo}", branch "${branch}"`
         : `branch "${branch}"`;

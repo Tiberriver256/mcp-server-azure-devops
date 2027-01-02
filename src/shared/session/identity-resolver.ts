@@ -196,8 +196,8 @@ export const UUID_REGEX =
 
 export interface ResolvedIdentity {
   id: string;
-  displayName?: string;
-  uniqueName?: string;
+  displayName?: string | undefined;
+  uniqueName?: string | undefined;
 }
 
 interface RawIdentity {
@@ -247,13 +247,15 @@ export async function resolveCurrentUserId(
       rawProps !== null &&
       'Account' in rawProps
     ) {
-      const accountObj: unknown = (rawProps as Record<string, unknown>).Account;
+      const accountObj: unknown = (rawProps as Record<string, unknown>)[
+        'Account'
+      ];
       if (
         typeof accountObj === 'object' &&
         accountObj !== null &&
         '$value' in accountObj
       ) {
-        const val: unknown = (accountObj as Record<string, unknown>).$value;
+        const val: unknown = (accountObj as Record<string, unknown>)['$value'];
         if (typeof val === 'string') {
           uniqueName = val;
         }
@@ -334,8 +336,8 @@ export async function resolveIdentityId(
       );
     }
 
-    if (candidates.length === 1) {
-      const [only] = candidates;
+    const [only] = candidates;
+    if (candidates.length === 1 && only !== undefined) {
       return {
         id: only.id,
         displayName: getIdentityDisplayName(only),
@@ -354,8 +356,8 @@ export async function resolveIdentityId(
       );
     });
 
-    if (exactMatches.length === 1) {
-      const [exact] = exactMatches;
+    const [exact] = exactMatches;
+    if (exactMatches.length === 1 && exact !== undefined) {
       return {
         id: exact.id,
         displayName: getIdentityDisplayName(exact),

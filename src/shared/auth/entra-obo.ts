@@ -34,17 +34,17 @@ export interface EntraOboOptions {
   readonly audiences: readonly string[];
   /** Delegated scope every caller token must carry in `scp`. */
   readonly requiredScope: string;
-  readonly clientSecret?: string;
-  readonly clientCertificatePath?: string;
+  readonly clientSecret?: string | undefined;
+  readonly clientCertificatePath?: string | undefined;
   /** Client ID of a user-assigned managed identity holding a federated credential on the app. */
-  readonly managedIdentityClientId?: string;
+  readonly managedIdentityClientId?: string | undefined;
 }
 
 export interface VerifiedEntraUser {
   readonly oid: string;
   readonly tid: string;
   /** UPN or preferred_username, for audit logs only — never for authorization. */
-  readonly upn?: string;
+  readonly upn?: string | undefined;
 }
 
 export type EntraRequestAuthResult =
@@ -85,22 +85,24 @@ export function resolveEntraOboOptions(
   env: NodeJS.ProcessEnv = process.env,
 ): EntraOboOptions {
   const tenantId = requireGuid(
-    env.AZURE_DEVOPS_OBO_TENANT_ID,
+    env['AZURE_DEVOPS_OBO_TENANT_ID'],
     'AZURE_DEVOPS_OBO_TENANT_ID',
   );
   const clientId = requireGuid(
-    env.AZURE_DEVOPS_OBO_CLIENT_ID,
+    env['AZURE_DEVOPS_OBO_CLIENT_ID'],
     'AZURE_DEVOPS_OBO_CLIENT_ID',
   );
-  const audience = env.AZURE_DEVOPS_OBO_AUDIENCE?.trim() || `api://${clientId}`;
+  const audience =
+    env['AZURE_DEVOPS_OBO_AUDIENCE']?.trim() || `api://${clientId}`;
   const requiredScope =
-    env.AZURE_DEVOPS_OBO_REQUIRED_SCOPE?.trim() || DEFAULT_REQUIRED_SCOPE;
+    env['AZURE_DEVOPS_OBO_REQUIRED_SCOPE']?.trim() || DEFAULT_REQUIRED_SCOPE;
 
-  const clientSecret = env.AZURE_DEVOPS_OBO_CLIENT_SECRET?.trim() || undefined;
+  const clientSecret =
+    env['AZURE_DEVOPS_OBO_CLIENT_SECRET']?.trim() || undefined;
   const clientCertificatePath =
-    env.AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH?.trim() || undefined;
+    env['AZURE_DEVOPS_OBO_CLIENT_CERTIFICATE_PATH']?.trim() || undefined;
   const rawManagedIdentityClientId =
-    env.AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID?.trim() || undefined;
+    env['AZURE_DEVOPS_OBO_MANAGED_IDENTITY_CLIENT_ID']?.trim() || undefined;
   const managedIdentityClientId = rawManagedIdentityClientId
     ? requireGuid(
         rawManagedIdentityClientId,
@@ -259,9 +261,11 @@ export function createOboCredentialFactory(
         certificatePath: options.clientCertificatePath,
       });
     }
-    managedIdentity ??= new identity.ManagedIdentityCredential({
-      clientId: options.managedIdentityClientId,
-    });
+    managedIdentity ??= options.managedIdentityClientId
+      ? new identity.ManagedIdentityCredential({
+          clientId: options.managedIdentityClientId,
+        })
+      : new identity.ManagedIdentityCredential();
     const mi = managedIdentity;
     return new identity.OnBehalfOfCredential({
       ...base,

@@ -61,8 +61,8 @@ export function buildStageUpdateParameters(params: {
   readonly state: StageActionState;
   readonly stageUpdateType: StageUpdateType;
   readonly forceRetryAllJobs: boolean;
-  readonly retryDependencies?: boolean;
-  readonly negotiatedApiVersion?: string;
+  readonly retryDependencies?: boolean | undefined;
+  readonly negotiatedApiVersion?: string | undefined;
 }): UpdateStageParameters {
   const parsed = params.negotiatedApiVersion
     ? parseApiVersion(params.negotiatedApiVersion)

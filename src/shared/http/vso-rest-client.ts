@@ -5,8 +5,8 @@ import {
 import { extractContinuationToken } from './http-client.ts';
 
 export interface VsoVersioningData {
-  requestUrl?: string;
-  apiVersion?: string;
+  requestUrl?: string | undefined;
+  apiVersion?: string | undefined;
 }
 
 export interface VsoRestResponse<T> {
@@ -129,10 +129,10 @@ export function hasVsoRestGet(client: unknown): client is VsoRestGetClientLike {
   const { vsoClient, createRequestOptions, rest } = client;
   return (
     isRecord(vsoClient) &&
-    typeof vsoClient.getVersioningData === 'function' &&
+    typeof vsoClient['getVersioningData'] === 'function' &&
     typeof createRequestOptions === 'function' &&
     isRecord(rest) &&
-    typeof rest.get === 'function'
+    typeof rest['get'] === 'function'
   );
 }
 
@@ -147,10 +147,10 @@ export function hasVsoRestDel(client: unknown): client is VsoRestDelClientLike {
   const { vsoClient, createRequestOptions, rest } = client;
   return (
     isRecord(vsoClient) &&
-    typeof vsoClient.getVersioningData === 'function' &&
+    typeof vsoClient['getVersioningData'] === 'function' &&
     typeof createRequestOptions === 'function' &&
     isRecord(rest) &&
-    typeof rest.del === 'function'
+    typeof rest['del'] === 'function'
   );
 }
 
@@ -168,7 +168,7 @@ export interface GetVersionedVsoCollectionParams {
 }
 
 export type GetVersionedVsoCollectionResult<T> =
-  | { handled: true; items: T[]; continuationToken?: string }
+  | { handled: true; items: T[]; continuationToken?: string | undefined }
   | { handled: false };
 
 /**

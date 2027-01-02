@@ -31,7 +31,7 @@ void describe('updatePullRequestComment handler unit tests', () => {
     });
 
     assert.strictEqual(updateComment.mock.callCount(), 1);
-    assert.deepStrictEqual(updateComment.mock.calls[0].arguments, [
+    assert.deepStrictEqual(updateComment.mock.calls[0]?.arguments, [
       { content: 'Edited markdown' },
       'MyRepo',
       55,

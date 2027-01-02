@@ -56,7 +56,7 @@ export function resolveProjectId(
     return trimmed;
   }
   const fallback = (
-    configuredDefault ?? process.env.AZURE_DEVOPS_DEFAULT_PROJECT
+    configuredDefault ?? process.env['AZURE_DEVOPS_DEFAULT_PROJECT']
   )?.trim();
   if (fallback && fallback !== NO_DEFAULT_PROJECT) {
     return fallback;
@@ -142,7 +142,9 @@ export async function fetchPagedTestPlanCollection<T>(params: {
   if (restResult.handled) {
     return {
       items: restResult.items,
-      continuationToken: restResult.continuationToken,
+      ...(restResult.continuationToken !== undefined
+        ? { continuationToken: restResult.continuationToken }
+        : {}),
     };
   }
 
@@ -156,7 +158,7 @@ export async function fetchPagedTestPlanCollection<T>(params: {
 
   return {
     items: Array.isArray(fallbackResult) ? [...fallbackResult] : [],
-    continuationToken,
+    ...(continuationToken !== undefined ? { continuationToken } : {}),
   };
 }
 

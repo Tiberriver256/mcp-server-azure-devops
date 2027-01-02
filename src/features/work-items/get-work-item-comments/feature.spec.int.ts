@@ -32,7 +32,7 @@ void describe(
       }
       connection = testConnection;
       projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
 
       // Create a test work item
       const uniqueTitle = `Test Work Item Comments ${new Date().toISOString()}`;

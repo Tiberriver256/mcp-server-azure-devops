@@ -164,10 +164,10 @@ void describe('resolveSearchProjectId', () => {
 
 void describe('executeSearch', () => {
   const originalEnv = {
-    AZURE_DEVOPS_PAT: process.env.AZURE_DEVOPS_PAT,
-    AZURE_DEVOPS_AUTH_METHOD: process.env.AZURE_DEVOPS_AUTH_METHOD,
-    AZURE_DEVOPS_DEFAULT_PROJECT: process.env.AZURE_DEVOPS_DEFAULT_PROJECT,
-    AZURE_DEVOPS_API_VERSION: process.env.AZURE_DEVOPS_API_VERSION,
+    AZURE_DEVOPS_PAT: process.env['AZURE_DEVOPS_PAT'],
+    AZURE_DEVOPS_AUTH_METHOD: process.env['AZURE_DEVOPS_AUTH_METHOD'],
+    AZURE_DEVOPS_DEFAULT_PROJECT: process.env['AZURE_DEVOPS_DEFAULT_PROJECT'],
+    AZURE_DEVOPS_API_VERSION: process.env['AZURE_DEVOPS_API_VERSION'],
   };
 
   beforeEach(() => {
@@ -244,12 +244,12 @@ void describe('executeSearch', () => {
   });
 
   void it('creates a session from env when given a WebApi connection and executes search', async () => {
-    process.env.AZURE_DEVOPS_PAT = 'env-test-pat';
-    process.env.AZURE_DEVOPS_AUTH_METHOD = 'pat';
-    delete process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
-    process.env.AZURE_DEVOPS_API_VERSION = '7.1';
+    process.env['AZURE_DEVOPS_PAT'] = 'env-test-pat';
+    process.env['AZURE_DEVOPS_AUTH_METHOD'] = 'pat';
+    delete process.env['AZURE_DEVOPS_DEFAULT_PROJECT'];
+    process.env['AZURE_DEVOPS_API_VERSION'] = '7.1';
 
-    const fetchCalls: Array<{ url: string; method?: string }> = [];
+    const fetchCalls: Array<{ url: string; method?: string | undefined }> = [];
     mock.method(
       globalThis,
       'fetch',
@@ -302,14 +302,14 @@ void describe('executeSearch', () => {
       infoCode: 0,
     });
     assert.strictEqual(fetchCalls.length, 2);
-    assert.strictEqual(fetchCalls[0].method, 'OPTIONS');
+    assert.strictEqual(fetchCalls[0]?.method, 'OPTIONS');
     assert.strictEqual(
-      fetchCalls[0].url,
+      fetchCalls[0]?.url,
       'https://almsearch.dev.azure.com/fallback-org/_apis/search',
     );
-    assert.strictEqual(fetchCalls[1].method, 'POST');
+    assert.strictEqual(fetchCalls[1]?.method, 'POST');
     assert.strictEqual(
-      fetchCalls[1].url,
+      fetchCalls[1]?.url,
       'https://almsearch.dev.azure.com/fallback-org/CoreProj/_apis/search/wikisearchresults?api-version=7.1',
     );
   });

@@ -193,7 +193,7 @@ void describe('getPipelineLog unit', () => {
       logId: 7,
       format: 'plain',
     });
-    assert.strictEqual(plainRes.content[0].text, 'line 1\nline 2');
+    assert.strictEqual(plainRes.content[0]?.text, 'line 1\nline 2');
     assert.deepStrictEqual(plainRes.structuredContent, {
       logId: 7,
       content: 'line 1\nline 2',
@@ -208,7 +208,7 @@ void describe('getPipelineLog unit', () => {
       logId: 8,
       format: 'plain',
     });
-    assert.strictEqual(emptyPlainRes.content[0].text, '');
+    assert.strictEqual(emptyPlainRes.content[0]?.text, '');
     assert.deepStrictEqual(emptyPlainRes.structuredContent, {
       logId: 8,
       content: '',
@@ -229,7 +229,9 @@ void describe('getPipelineLog unit', () => {
       logId: 9,
       format: 'json',
     });
-    assert.deepStrictEqual(JSON.parse(jsonRes.content[0].text), {
+    const jsonFirstContent = jsonRes.content[0];
+    assert.ok(jsonFirstContent);
+    assert.deepStrictEqual(JSON.parse(jsonFirstContent.text), {
       count: 2,
       value: ['alpha', 'beta'],
     });

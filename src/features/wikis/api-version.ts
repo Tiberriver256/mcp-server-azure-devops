@@ -22,7 +22,7 @@ export interface NegotiateWikiApiVersionOptions {
   readonly area: string;
   readonly locationId: string;
   readonly resourceName: string;
-  readonly missingLocationErrorMessage?: string;
+  readonly missingLocationErrorMessage?: string | undefined;
 }
 
 /**
@@ -45,7 +45,9 @@ export async function negotiateWikiApiVersion(
     locationId: options.locationId,
     resourceName: options.resourceName,
     fallbackApiVersion: session.config.apiVersion,
-    missingLocationErrorMessage: options.missingLocationErrorMessage,
+    ...(options.missingLocationErrorMessage !== undefined
+      ? { missingLocationErrorMessage: options.missingLocationErrorMessage }
+      : {}),
   });
 }
 

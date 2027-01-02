@@ -16,6 +16,9 @@ function matchSingleSegment(segment: string, patternSegment: string): boolean {
   let i = 0;
   while (i < patternSegment.length) {
     const ch = patternSegment[i];
+    if (ch === undefined) {
+      break;
+    }
     if (ch === '*') {
       regexSrc += '[^/]*';
       i += 1;
@@ -88,9 +91,10 @@ function referenceGlobMatch(value: string, rawPattern: string): boolean {
     return negated;
   }
 
-  const matched = valueSegments.every((seg, idx) =>
-    matchSingleSegment(seg, patternSegments[idx]),
-  );
+  const matched = valueSegments.every((seg, idx) => {
+    const patSeg = patternSegments[idx];
+    return patSeg !== undefined && matchSingleSegment(seg, patSeg);
+  });
   return negated ? !matched : matched;
 }
 

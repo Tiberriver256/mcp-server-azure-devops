@@ -32,14 +32,15 @@ void describe(
 
     before(async () => {
       // Ensure environment variables are set for testing
-      process.env.AZURE_DEVOPS_DEFAULT_PROJECT =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'default-project';
+      process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] =
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'default-project';
       // Mock the required environment variable for testing
-      process.env.AZURE_DEVOPS_ORG_URL =
-        process.env.AZURE_DEVOPS_ORG_URL || 'https://example.visualstudio.com';
+      process.env['AZURE_DEVOPS_ORG_URL'] =
+        process.env['AZURE_DEVOPS_ORG_URL'] ||
+        'https://example.visualstudio.com';
 
       // Get and validate required environment variables
-      const envProjectName = process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
+      const envProjectName = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'];
       if (!envProjectName) {
         throw new Error(
           'AZURE_DEVOPS_DEFAULT_PROJECT environment variable is required',
@@ -47,7 +48,7 @@ void describe(
       }
       projectName = envProjectName;
 
-      const envOrgUrl = process.env.AZURE_DEVOPS_ORG_URL;
+      const envOrgUrl = process.env['AZURE_DEVOPS_ORG_URL'];
       if (!envOrgUrl) {
         throw new Error(
           'AZURE_DEVOPS_ORG_URL environment variable is required',
@@ -74,7 +75,7 @@ void describe(
       }
 
       const wiki = wikis[0];
-      if (!wiki.name) {
+      if (!wiki?.name) {
         throw new Error('Wiki name is undefined');
       }
 
@@ -99,8 +100,8 @@ void describe(
 
         // Verify the result
         assert.notStrictEqual(createdPage, undefined);
-        assert.strictEqual(createdPage.path, testPagePath);
-        assert.strictEqual(createdPage.content, params.content);
+        assert.strictEqual(createdPage['path'], testPagePath);
+        assert.strictEqual(createdPage['content'], params.content);
 
         // Verify by fetching the page
         const fetchedPage = await getWikiPage({
@@ -149,8 +150,8 @@ void describe(
 
         // Verify the result
         assert.notStrictEqual(createdSubPage, undefined);
-        assert.strictEqual(createdSubPage.path, testPagePathSub);
-        assert.strictEqual(createdSubPage.content, subPageParams.content);
+        assert.strictEqual(createdSubPage['path'], testPagePathSub);
+        assert.strictEqual(createdSubPage['content'], subPageParams.content);
 
         // Verify by fetching the sub-page
         const fetchedSubPage = await getWikiPage({
@@ -195,8 +196,8 @@ void describe(
 
         // Verify the result
         assert.notStrictEqual(updatedPage, undefined);
-        assert.strictEqual(updatedPage.path, testPagePath);
-        assert.strictEqual(updatedPage.content, updatedParams.content);
+        assert.strictEqual(updatedPage['path'], testPagePath);
+        assert.strictEqual(updatedPage['content'], updatedParams.content);
 
         // Verify by fetching the page
         const fetchedPage = await getWikiPage({
@@ -232,8 +233,8 @@ void describe(
 
         // Verify the result
         assert.notStrictEqual(createdPage, undefined);
-        assert.strictEqual(createdPage.path, testPagePathDefault);
-        assert.strictEqual(createdPage.content, params.content);
+        assert.strictEqual(createdPage['path'], testPagePathDefault);
+        assert.strictEqual(createdPage['content'], params.content);
 
         // Verify by fetching the page
         const fetchedPage = await getWikiPage({
@@ -270,8 +271,8 @@ void describe(
 
         // Verify the result
         assert.notStrictEqual(createdPage, undefined);
-        assert.strictEqual(createdPage.path, testPagePathComment);
-        assert.strictEqual(createdPage.content, params.content);
+        assert.strictEqual(createdPage['path'], testPagePathComment);
+        assert.strictEqual(createdPage['content'], params.content);
 
         // Verify by fetching the page
         const fetchedPage = await getWikiPage({

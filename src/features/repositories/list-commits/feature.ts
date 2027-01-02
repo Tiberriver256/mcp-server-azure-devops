@@ -39,7 +39,7 @@ export async function listCommits(
           versionType: GitVersionType.Branch,
         },
         $top: options.top ?? 10,
-        $skip: options.skip,
+        ...(options.skip !== undefined ? { $skip: options.skip } : {}),
       },
       options.projectId,
     );
@@ -64,18 +64,23 @@ export async function listCommits(
       return { commits: [] };
     }
 
+    const toBaseCommit = (
+      commit: (typeof validCommits)[number],
+    ): CommitWithContent => ({
+      commitId: commit.commitId,
+      ...(commit.comment !== undefined ? { comment: commit.comment } : {}),
+      ...(commit.author !== undefined ? { author: commit.author } : {}),
+      ...(commit.committer !== undefined
+        ? { committer: commit.committer }
+        : {}),
+      ...(commit.url !== undefined ? { url: commit.url } : {}),
+      ...(commit.parents !== undefined ? { parents: commit.parents } : {}),
+    });
+
     const includeDiffs = options.includeDiffs ?? true;
     if (!includeDiffs) {
-      const commitsMetadataOnly: CommitWithContent[] = validCommits.map(
-        (commit) => ({
-          commitId: commit.commitId,
-          comment: commit.comment,
-          author: commit.author,
-          committer: commit.committer,
-          url: commit.url,
-          parents: commit.parents,
-        }),
-      );
+      const commitsMetadataOnly: CommitWithContent[] =
+        validCommits.map(toBaseCommit);
       return { commits: commitsMetadataOnly };
     }
 
@@ -104,20 +109,20 @@ export async function listCommits(
       options.repositoryId,
       options.projectId,
       changeGroups,
-      { signal: execution?.signal },
+      execution?.signal !== undefined
+        ? { signal: execution.signal }
+        : undefined,
     );
     throwIfAborted(execution?.signal);
 
     const commitsWithContent: CommitWithContent[] = validCommits.map(
-      (commit, index) => ({
-        commitId: commit.commitId,
-        comment: commit.comment,
-        author: commit.author,
-        committer: commit.committer,
-        url: commit.url,
-        parents: commit.parents,
-        files: groupedFiles[index],
-      }),
+      (commit, index) => {
+        const files = groupedFiles[index];
+        return {
+          ...toBaseCommit(commit),
+          ...(files !== undefined ? { files } : {}),
+        };
+      },
     );
 
     return { commits: commitsWithContent };

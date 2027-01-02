@@ -42,8 +42,10 @@ void describe('error & log secret-redaction security properties', () => {
 
           const response = handleResponseError(new Error(leakyMessage));
           assert.strictEqual(response.isError, true);
-          assert.ok(!response.content[0].text.includes(token));
-          assert.ok(!response.content[0].text.includes(`${pat}@`));
+          const firstContent = response.content[0];
+          assert.ok(firstContent !== undefined);
+          assert.ok(!firstContent.text.includes(token));
+          assert.ok(!firstContent.text.includes(`${pat}@`));
 
           const stderrText = stderrChunks.join('');
           assert.ok(!stderrText.includes(token));

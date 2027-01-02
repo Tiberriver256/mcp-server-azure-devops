@@ -81,7 +81,7 @@ export class ResourcePollingWatcher {
   private readonly ctx: ToolContext;
   private readonly baseIntervalMs: number;
   private readonly onEvent: (occurrence: EventOccurrence) => void;
-  private readonly onRateLimit?: (retryAfterMs: number) => void;
+  private readonly onRateLimit?: ((retryAfterMs: number) => void) | undefined;
   private readonly now: () => number;
   private readonly scheduleTimeout: (
     fn: () => void,

@@ -111,7 +111,7 @@ function resolveOrganization(
   resultJson: Record<string, unknown> | undefined,
   projectHint: string | undefined,
 ): string | undefined {
-  const explicit = sanitizeIdentifier(asNonEmptyString(args.organizationId));
+  const explicit = sanitizeIdentifier(asNonEmptyString(args['organizationId']));
   if (explicit) {
     return explicit;
   }
@@ -119,7 +119,7 @@ function resolveOrganization(
   if (configured) {
     return configured;
   }
-  const urlFromResult = asNonEmptyString(resultJson?.url);
+  const urlFromResult = asNonEmptyString(resultJson?.['url']);
   if (urlFromResult) {
     return sanitizeIdentifier(
       extractOrganizationFromUrl(urlFromResult, projectHint),
@@ -180,8 +180,8 @@ function buildVerifiedEventLink(
 }
 
 function resolveFileRef(args: Record<string, unknown>): AdoResourceRef {
-  const version = sanitizeIdentifier(asNonEmptyString(args.version));
-  const versionType = asNonEmptyString(args.versionType)?.toLowerCase();
+  const version = sanitizeIdentifier(asNonEmptyString(args['version']));
+  const versionType = asNonEmptyString(args['versionType'])?.toLowerCase();
   if (!version || !versionType) {
     return { kind: 'default' };
   }
@@ -204,18 +204,18 @@ function deriveFileContentLinks(
   organization: string | undefined,
   defaultProject: string | undefined,
 ): ToolResourceLink[] {
-  const project = resolveProject(args.projectId, defaultProject);
-  const repository = sanitizeIdentifier(asNonEmptyString(args.repositoryId));
+  const project = resolveProject(args['projectId'], defaultProject);
+  const repository = sanitizeIdentifier(asNonEmptyString(args['repositoryId']));
   const org = resolveOrganization(args, organization, undefined, project);
   if (!org || !project || !repository) {
     return [];
   }
 
-  const rawPath = asNonEmptyString(args.path);
+  const rawPath = asNonEmptyString(args['path']);
   const path = normalizePath(rawPath);
   const ref = resolveFileRef(args);
   const resultJson = structuredContent ?? parseResultJson(resultText);
-  const isDirectory = resultJson?.isDirectory === true;
+  const isDirectory = resultJson?.['isDirectory'] === true;
   const mimeType = isDirectory ? 'application/json' : getMimeType(path);
   const link = buildVerifiedRepoLink(
     { organization: org, project, repository, path, ref },
@@ -230,9 +230,9 @@ function deriveWikiPageLinks(
   organization: string | undefined,
   defaultProject: string | undefined,
 ): ToolResourceLink[] {
-  const project = resolveProject(args.projectId, defaultProject);
-  const wikiId = sanitizeIdentifier(asNonEmptyString(args.wikiId));
-  const rawPagePath = asNonEmptyString(args.pagePath);
+  const project = resolveProject(args['projectId'], defaultProject);
+  const wikiId = sanitizeIdentifier(asNonEmptyString(args['wikiId']));
+  const rawPagePath = asNonEmptyString(args['pagePath']);
   const org = resolveOrganization(args, organization, undefined, project);
   if (!org || !project || !wikiId || !rawPagePath) {
     return [];
@@ -262,22 +262,22 @@ function derivePullRequestLinks(
   eventsEnabled: boolean,
 ): ToolResourceLink[] {
   const resultJson = structuredContent ?? parseResultJson(resultText);
-  const repoObj = isRecord(resultJson?.repository)
-    ? resultJson.repository
+  const repoObj = isRecord(resultJson?.['repository'])
+    ? resultJson['repository']
     : undefined;
-  const repoProjectObj = isRecord(repoObj?.project)
-    ? repoObj.project
+  const repoProjectObj = isRecord(repoObj?.['project'])
+    ? repoObj['project']
     : undefined;
 
   const project = resolveProject(
-    asNonEmptyString(args.projectId) ??
-      asNonEmptyString(repoProjectObj?.name) ??
-      asNonEmptyString(repoProjectObj?.id),
+    asNonEmptyString(args['projectId']) ??
+      asNonEmptyString(repoProjectObj?.['name']) ??
+      asNonEmptyString(repoProjectObj?.['id']),
     defaultProject,
   );
   const pullRequestId =
-    asPositiveSafeInt(resultJson?.pullRequestId) ??
-    asPositiveSafeInt(args.pullRequestId);
+    asPositiveSafeInt(resultJson?.['pullRequestId']) ??
+    asPositiveSafeInt(args['pullRequestId']);
   const org = resolveOrganization(args, organization, resultJson, project);
   if (!org || !project || pullRequestId === undefined) {
     return [];
@@ -285,7 +285,7 @@ function derivePullRequestLinks(
 
   const links: ToolResourceLink[] = [];
   const repository = sanitizeIdentifier(
-    asNonEmptyString(repoObj?.name) ?? asNonEmptyString(repoObj?.id),
+    asNonEmptyString(repoObj?.['name']) ?? asNonEmptyString(repoObj?.['id']),
   );
   if (repository) {
     const repoLink = buildVerifiedRepoLink(
@@ -333,16 +333,17 @@ function deriveWorkItemLinks(
     return [];
   }
   const resultJson = structuredContent ?? parseResultJson(resultText);
-  const fieldsObj = isRecord(resultJson?.fields)
-    ? resultJson.fields
+  const fieldsObj = isRecord(resultJson?.['fields'])
+    ? resultJson['fields']
     : undefined;
   const project = resolveProject(
     asNonEmptyString(fieldsObj?.['System.TeamProject']) ??
-      asNonEmptyString(args.projectId),
+      asNonEmptyString(args['projectId']),
     defaultProject,
   );
   const workItemId =
-    asPositiveSafeInt(resultJson?.id) ?? asPositiveSafeInt(args.workItemId);
+    asPositiveSafeInt(resultJson?.['id']) ??
+    asPositiveSafeInt(args['workItemId']);
   const org = resolveOrganization(args, organization, resultJson, project);
   if (!org || !project || workItemId === undefined) {
     return [];
@@ -371,9 +372,9 @@ function derivePipelineRunLinks(
     return [];
   }
   const resultJson = structuredContent ?? parseResultJson(resultText);
-  const project = resolveProject(args.projectId, defaultProject);
+  const project = resolveProject(args['projectId'], defaultProject);
   const runId =
-    asPositiveSafeInt(resultJson?.id) ?? asPositiveSafeInt(args.runId);
+    asPositiveSafeInt(resultJson?.['id']) ?? asPositiveSafeInt(args['runId']);
   const org = resolveOrganization(args, organization, resultJson, project);
   if (!org || !project || runId === undefined) {
     return [];

@@ -32,10 +32,10 @@ export type BatchErrorPolicy = keyof typeof BATCH_ERROR_POLICY_VALUES;
 
 export interface BatchGetInput {
   readonly ids: readonly number[];
-  readonly fields?: readonly string[];
-  readonly asOf?: string;
-  readonly expand?: BatchExpand;
-  readonly errorPolicy?: BatchErrorPolicy;
+  readonly fields?: readonly string[] | undefined;
+  readonly asOf?: string | undefined;
+  readonly expand?: BatchExpand | undefined;
+  readonly errorPolicy?: BatchErrorPolicy | undefined;
 }
 
 export interface BatchGetRequestPlan {
@@ -167,7 +167,9 @@ export interface BatchOrderResult<T> {
  * Return returned work items in the requested ID order and report requested
  * IDs that the server omitted (`null`, `undefined`, or absent entries).
  */
-export function orderBatchResults<T extends { readonly id?: number }>(
+export function orderBatchResults<
+  T extends { readonly id?: number | undefined },
+>(
   requestedIds: readonly number[],
   returned: ReadonlyArray<T | null | undefined> | null | undefined,
 ): BatchOrderResult<T> {
@@ -196,8 +198,8 @@ export interface BatchUpdateItemInput extends UpdateWorkItemOptions {
 
 export interface BatchUpdateInput {
   readonly items: readonly BatchUpdateItemInput[];
-  readonly continueOnError?: boolean;
-  readonly concurrency?: number;
+  readonly continueOnError?: boolean | undefined;
+  readonly concurrency?: number | undefined;
 }
 
 export interface BatchUpdatePlan {

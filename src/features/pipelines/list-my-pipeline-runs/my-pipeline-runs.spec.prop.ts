@@ -25,16 +25,22 @@ void describe('my-pipeline-runs property tests', () => {
   });
 
   void it('sorts pipeline runs deterministically regardless of input permutation', async () => {
-    const buildArb: fc.Arbitrary<Build> = fc.record({
-      id: fc.integer({ min: 1, max: 50_000 }),
-      status: fc.constantFrom(1, 2, 32),
-      queueTime: fc.option(
-        fc
-          .integer({ min: 1_577_836_800_000, max: 1_893_456_000_000 })
-          .map((ms) => new Date(ms)),
-        { nil: undefined },
-      ),
-    });
+    const buildArb: fc.Arbitrary<Build> = fc
+      .record({
+        id: fc.integer({ min: 1, max: 50_000 }),
+        status: fc.constantFrom(1, 2, 32),
+        queueTime: fc.option(
+          fc
+            .integer({ min: 1_577_836_800_000, max: 1_893_456_000_000 })
+            .map((ms) => new Date(ms)),
+          { nil: undefined },
+        ),
+      })
+      .map(({ id, status, queueTime }) => ({
+        id,
+        status,
+        ...(queueTime !== undefined ? { queueTime } : {}),
+      }));
 
     await fc.assert(
       fc.property(

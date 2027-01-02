@@ -102,8 +102,8 @@ function parseSortableMs(iso?: string): number {
  * Validate `top` (1..100, default 25) and optional `pipelineIds` (positive integers).
  */
 export function validateMyPipelineRunsQuery(options: {
-  readonly top?: number;
-  readonly pipelineIds?: readonly number[];
+  readonly top?: number | undefined;
+  readonly pipelineIds?: readonly number[] | undefined;
 }): { readonly top: number; readonly pipelineIds?: number[] } {
   const top = options.top ?? DEFAULT_MY_PIPELINE_RUNS_TOP;
   if (!Number.isInteger(top) || top < 1 || top > MAX_MY_PIPELINE_RUNS_TOP) {
@@ -138,7 +138,7 @@ export function validateMyPipelineRunsQuery(options: {
  */
 export function resolveRequestedForFilter(identity: {
   readonly id: string;
-  readonly uniqueName?: string;
+  readonly uniqueName?: string | undefined;
 }): string {
   const uniqueName = asNonEmptyString(identity.uniqueName);
   if (uniqueName) {
@@ -214,9 +214,9 @@ export function formatBuildResult(
 function extractBuildUrl(build: Build): string | undefined {
   const links: unknown = build._links;
   if (typeof links === 'object' && links !== null && 'web' in links) {
-    const web: unknown = (links as Record<string, unknown>).web;
+    const web: unknown = (links as Record<string, unknown>)['web'];
     if (typeof web === 'object' && web !== null && 'href' in web) {
-      const href = asNonEmptyString((web as Record<string, unknown>).href);
+      const href = asNonEmptyString((web as Record<string, unknown>)['href']);
       if (href) {
         return href;
       }
@@ -233,10 +233,10 @@ export function normalizeMyPipelineRuns(
   builds: readonly Build[],
   meta: {
     readonly userId: string;
-    readonly userDisplayName?: string;
+    readonly userDisplayName?: string | undefined;
     readonly projectId: string;
-    readonly continuationToken?: string;
-    readonly top?: number;
+    readonly continuationToken?: string | undefined;
+    readonly top?: number | undefined;
   },
 ): ListMyPipelineRunsResult {
   const { top } = validateMyPipelineRunsQuery({ top: meta.top });

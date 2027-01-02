@@ -241,11 +241,11 @@ void describe('normalizeAdoWebhookPayload', () => {
     assert.equal(res.kind, 'event');
     assert.equal(res.occurrence.name, 'ado.git.pushed');
     assert.equal(res.occurrence.eventId, 'evt-push-1');
-    assert.equal(res.occurrence.data.project, 'DemoProject');
-    assert.equal(res.occurrence.data.repository, 'DemoRepo');
-    assert.equal(res.occurrence.data.pushId, 99);
-    assert.equal(res.occurrence.data.commitCount, 1);
-    assert.equal(res.occurrence.data.branch, 'refs/heads/main');
+    assert.equal(res.occurrence.data['project'], 'DemoProject');
+    assert.equal(res.occurrence.data['repository'], 'DemoRepo');
+    assert.equal(res.occurrence.data['pushId'], 99);
+    assert.equal(res.occurrence.data['commitCount'], 1);
+    assert.equal(res.occurrence.data['branch'], 'refs/heads/main');
   });
 
   void it('normalizes git.pullrequest.* and comment events to ado.pull_request.updated and truncates text <= 200', () => {
@@ -277,10 +277,10 @@ void describe('normalizeAdoWebhookPayload', () => {
 
     assert.equal(res.kind, 'event');
     assert.equal(res.occurrence.name, 'ado.pull_request.updated');
-    assert.equal(res.occurrence.data.pullRequestId, 42);
-    assert.equal(res.occurrence.data.action, 'commented');
-    const title = String(res.occurrence.data.title);
-    const commentPreview = String(res.occurrence.data.commentPreview);
+    assert.equal(res.occurrence.data['pullRequestId'], 42);
+    assert.equal(res.occurrence.data['action'], 'commented');
+    const title = String(res.occurrence.data['title']);
+    const commentPreview = String(res.occurrence.data['commentPreview']);
     assert.ok(title.length <= MAX_EVENT_TEXT_LENGTH && title.startsWith('PR_'));
     assert.ok(
       commentPreview.length <= MAX_EVENT_TEXT_LENGTH &&
@@ -308,10 +308,10 @@ void describe('normalizeAdoWebhookPayload', () => {
     );
     assert.equal(buildRes.kind, 'event');
     assert.equal(buildRes.occurrence.name, 'ado.pipeline.run_state_changed');
-    assert.equal(buildRes.occurrence.data.runId, 500);
-    assert.equal(buildRes.occurrence.data.pipelineId, 10);
-    assert.equal(buildRes.occurrence.data.state, 'completed');
-    assert.equal(buildRes.occurrence.data.result, 'succeeded');
+    assert.equal(buildRes.occurrence.data['runId'], 500);
+    assert.equal(buildRes.occurrence.data['pipelineId'], 10);
+    assert.equal(buildRes.occurrence.data['state'], 'completed');
+    assert.equal(buildRes.occurrence.data['result'], 'succeeded');
 
     const stageRes = normalizeAdoWebhookPayload(
       {
@@ -328,9 +328,9 @@ void describe('normalizeAdoWebhookPayload', () => {
       FALLBACK_TIMESTAMP_ISO,
     );
     assert.equal(stageRes.kind, 'event');
-    assert.equal(stageRes.occurrence.data.runId, 501);
-    assert.equal(stageRes.occurrence.data.stageName, 'Deploy');
-    assert.equal(stageRes.occurrence.data.result, 'failed');
+    assert.equal(stageRes.occurrence.data['runId'], 501);
+    assert.equal(stageRes.occurrence.data['stageName'], 'Deploy');
+    assert.equal(stageRes.occurrence.data['result'], 'failed');
   });
 
   void it('normalizes workitem.updated and truncates 500-char title to <= 200 chars', () => {
@@ -364,11 +364,11 @@ void describe('normalizeAdoWebhookPayload', () => {
 
     assert.equal(res.kind, 'event');
     assert.equal(res.occurrence.name, 'ado.work_item.updated');
-    assert.equal(res.occurrence.data.workItemId, 101);
-    assert.equal(res.occurrence.data.rev, 3);
-    assert.equal(res.occurrence.data.state, 'Resolved');
-    assert.equal(res.occurrence.data.previousState, 'Active');
-    const title = String(res.occurrence.data.title);
+    assert.equal(res.occurrence.data['workItemId'], 101);
+    assert.equal(res.occurrence.data['rev'], 3);
+    assert.equal(res.occurrence.data['state'], 'Resolved');
+    assert.equal(res.occurrence.data['previousState'], 'Active');
+    const title = String(res.occurrence.data['title']);
     assert.ok(title.length <= 200 && title.startsWith('ATTACK_'));
   });
 

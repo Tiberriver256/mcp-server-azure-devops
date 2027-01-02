@@ -58,17 +58,17 @@ import {
 export type { OAuthProtectedResourceConfig, StreamableHttpMode };
 
 export interface HttpServerFactoryOverrides {
-  personalAccessToken?: string;
+  personalAccessToken?: string | undefined;
   disabledTools: string[];
-  sessionId?: string;
+  sessionId?: string | undefined;
   /** Whether MCP Tasks are supported for this server instance (false in stateless HTTP). */
-  supportsTasks?: boolean;
+  supportsTasks?: boolean | undefined;
   /** Azure DevOps credential bound to the authenticated caller (entra-obo). */
-  authProvider?: AuthProvider;
+  authProvider?: AuthProvider | undefined;
   /** The authenticated caller (entra-obo), for audit logging. */
-  user?: VerifiedEntraUser;
+  user?: VerifiedEntraUser | undefined;
   /** Caller access-token expiry timestamp in ms since epoch (entra-obo). */
-  tokenExpiresAt?: number;
+  tokenExpiresAt?: number | undefined;
 }
 
 /** Caller identity resolved by `authenticateRequest` for one stateless request. */
@@ -90,77 +90,77 @@ export interface WebhookHandlerResult {
 
 export interface StreamableHttpTransportOptions {
   /** Bind address (default: '127.0.0.1'). */
-  host?: string;
+  host?: string | undefined;
   /** Bind port (default: 3000; 0 selects an ephemeral port). */
-  port?: number;
+  port?: number | undefined;
   /** MCP endpoint path (default: '/mcp'). */
-  path?: string;
+  path?: string | undefined;
   /** Session mode: 'stateful' (default) or 'stateless'. */
-  mode?: StreamableHttpMode;
+  mode?: StreamableHttpMode | undefined;
   /** Return application/json responses instead of SSE when possible (default: false). */
-  enableJsonResponse?: boolean;
+  enableJsonResponse?: boolean | undefined;
   /** Additional allowed Host header hostnames beyond loopback defaults. */
-  allowedHosts?: string[];
+  allowedHosts?: string[] | undefined;
   /** Additional allowed Origin header origins beyond loopback defaults. */
-  allowedOrigins?: string[];
+  allowedOrigins?: string[] | undefined;
   /**
    * Operator-declared reverse-proxy IPs whose `X-Forwarded-For` header may be
    * parsed right-to-left (picking the rightmost untrusted hop) for per-client
    * rate limiting and auth-failure lockouts. Empty by default.
    */
-  trustedProxies?: string[];
+  trustedProxies?: string[] | undefined;
   /** Optional Bearer / X-API-Key authentication token for the MCP endpoint. */
-  authToken?: string;
+  authToken?: string | undefined;
   /** Opt-in support for per-request/session `X-Azure-DevOps-PAT` header (default: false). */
-  allowPerRequestPat?: boolean;
+  allowPerRequestPat?: boolean | undefined;
   /**
    * When true (with `allowPerRequestPat: true`), fail closed with HTTP 401 if a
    * request omits `X-Azure-DevOps-PAT` (e.g. PAT auth mode started without a global PAT).
    */
-  requirePerRequestPat?: boolean;
+  requirePerRequestPat?: boolean | undefined;
   /**
    * Per-request caller authentication (entra-obo). Replaces the shared
    * `authToken` gate: every request must carry the caller's own token, and the
    * MCP server for that request acts as that caller. Requires stateless mode
    * and cannot be combined with `authToken` or per-request PATs.
    */
-  authenticateRequest?: (
-    req: IncomingMessage,
-  ) => Promise<EntraRequestAuthResult>;
+  authenticateRequest?:
+    | ((req: IncomingMessage) => Promise<EntraRequestAuthResult>)
+    | undefined;
   /**
    * RFC 9728 OAuth Protected Resource Metadata configuration (active when
    * `entra-obo` authentication is enabled). Serves `GET /.well-known/oauth-protected-resource`
    * and appends `resource_metadata` to 401 Bearer challenges.
    */
-  oauthProtectedResource?: OAuthProtectedResourceConfig;
+  oauthProtectedResource?: OAuthProtectedResourceConfig | undefined;
   /** Explicit unsafe opt-in allowing non-loopback binds without authToken (default: false). */
-  allowUnauthenticated?: boolean;
+  allowUnauthenticated?: boolean | undefined;
   /** Maximum concurrent stateful MCP sessions (default: 100). */
-  maxSessions?: number;
+  maxSessions?: number | undefined;
   /** Maximum concurrent in-flight stateless MCP requests (default: maxSessions, i.e. 100). */
-  maxConcurrentStatelessRequests?: number;
+  maxConcurrentStatelessRequests?: number | undefined;
   /** Idle timeout in milliseconds before reaping stateful sessions (default: 30 min). */
-  sessionIdleTimeoutMs?: number;
+  sessionIdleTimeoutMs?: number | undefined;
   /** Graceful shutdown drain timeout in milliseconds (default: 10s). */
-  shutdownDrainMs?: number;
+  shutdownDrainMs?: number | undefined;
   /** Shared secret enabling POST /webhooks/ado (endpoint returns 404 when unset). */
-  webhookSecret?: string;
+  webhookSecret?: string | undefined;
   /** Maximum webhook requests per client IP per rate-limit window (default: 120). */
-  webhookRateLimitPerMinute?: number;
+  webhookRateLimitPerMinute?: number | undefined;
   /** Maximum failed webhook auth attempts per client IP per rate-limit window (default: 20). */
-  webhookAuthFailLimitPerMinute?: number;
+  webhookAuthFailLimitPerMinute?: number | undefined;
   /** Sliding window duration in milliseconds for webhook rate limiting (default: 60000). */
-  webhookRateLimitWindowMs?: number;
+  webhookRateLimitWindowMs?: number | undefined;
   /** Maximum MCP HTTP requests per client IP per rate-limit window (default: 600). */
-  mcpRateLimitPerMinute?: number;
+  mcpRateLimitPerMinute?: number | undefined;
   /** Maximum failed MCP Bearer/API-key auth attempts per client IP per rate-limit window (default: 20). */
-  mcpAuthFailLimitPerMinute?: number;
+  mcpAuthFailLimitPerMinute?: number | undefined;
   /** Sliding window duration in milliseconds for MCP HTTP rate limiting (default: 60000). */
-  mcpRateLimitWindowMs?: number;
+  mcpRateLimitWindowMs?: number | undefined;
   /** Maximum /healthz & /readyz probes per client IP per window (separate from /mcp budget; default: 600). */
-  healthRateLimitPerMinute?: number;
+  healthRateLimitPerMinute?: number | undefined;
   /** Maximum distinct client IP keys tracked by each rate limiter (default: 1024). */
-  maxTrackedRateLimitKeys?: number;
+  maxTrackedRateLimitKeys?: number | undefined;
   /** Server version reported by GET /healthz. */
   version: string;
   /** Factory creating an isolated MCP Server instance per session or stateless request. */
@@ -170,10 +170,9 @@ export interface StreamableHttpTransportOptions {
     clearCaches?: () => void;
   };
   /** Optional Azure DevOps Service Hook handler for POST /webhooks/ado. */
-  onWebhookRequest?: (
-    req: IncomingMessage,
-    rawBody: Buffer,
-  ) => Promise<WebhookHandlerResult>;
+  onWebhookRequest?:
+    | ((req: IncomingMessage, rawBody: Buffer) => Promise<WebhookHandlerResult>)
+    | undefined;
 }
 
 export interface StartedHttpTransport {
@@ -188,8 +187,8 @@ interface StatefulSessionEntry {
   readonly server: Server;
   readonly transport: StreamableHTTPServerTransport;
   readonly eventStore: BoundedEventStore;
-  readonly cleanup?: () => void | Promise<void>;
-  readonly patDigest?: Buffer;
+  readonly cleanup?: (() => void | Promise<void>) | undefined;
+  readonly patDigest?: Buffer | undefined;
   openResponses: number;
   lastActive: number;
   cleanedUp: boolean;
@@ -608,7 +607,6 @@ export async function startStreamableHttpServer(
       }
 
       const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
         enableJsonResponse: config.enableJsonResponse,
       });
 
@@ -735,7 +733,7 @@ export async function startStreamableHttpServer(
           },
         });
 
-        entry = {
+        const createdEntry: StatefulSessionEntry = {
           sessionId,
           server: created.server,
           transport,
@@ -746,18 +744,19 @@ export async function startStreamableHttpServer(
           lastActive: Date.now(),
           cleanedUp: false,
         };
+        entry = createdEntry;
 
         await created.server.connect(transport);
         if (draining) {
-          await finalizeSession(entry);
+          await finalizeSession(createdEntry);
           rejectIfDraining(res);
           return;
         }
-        trackSessionResponse(entry, res);
+        trackSessionResponse(createdEntry, res);
         await transport.handleRequest(req, res, parsed.body);
 
         if (!transport.sessionId || draining) {
-          await finalizeSession(entry);
+          await finalizeSession(createdEntry);
         }
       } catch (error) {
         if (entry) {

@@ -3,8 +3,8 @@ import type { ToolContext } from '../../../shared/session/azure-devops-session.t
 import { createWikiClient } from '../wiki-client.ts';
 
 export interface GetWikiPageOptions {
-  organizationId?: string;
-  projectId?: string;
+  organizationId?: string | undefined;
+  projectId?: string | undefined;
   wikiId: string;
   pagePath: string;
 }

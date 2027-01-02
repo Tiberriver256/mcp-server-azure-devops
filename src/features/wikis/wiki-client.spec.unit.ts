@@ -271,11 +271,13 @@ void describe('WikiClient & Wiki feature operations', () => {
     const client = new WikiClient(ctx);
     const page = await client.getPage('test-proj', 'w1', 'Guide');
     assert.deepStrictEqual(page, { content: 'on-prem content', eTag: '1' });
+    const req = captured[0];
+    assert.ok(req);
     assert.strictEqual(
-      captured[0].url,
+      req.url,
       'https://ado.local:8080/tfs/DefaultCollection/test-proj/_apis/wiki/wikis/w1/pages',
     );
-    assert.deepStrictEqual(captured[0].query, {
+    assert.deepStrictEqual(req.query, {
       'api-version': '7.0',
       path: '/Guide',
     });
@@ -354,15 +356,19 @@ void describe('WikiClient & Wiki feature operations', () => {
       'Guide/Intro',
     );
 
+    const getReq = captured[0];
+    const putReq = captured[1];
+    assert.ok(getReq);
+    assert.ok(putReq);
     assert.strictEqual(
-      captured[0].url,
+      getReq.url,
       'https://dev.azure.com/test-org/My%20Project/_apis/wiki/wikis/My%23Wiki/pages',
     );
     assert.strictEqual(
-      captured[1].url,
+      putReq.url,
       'https://dev.azure.com/test-org/My%20Project/_apis/wiki/wikis/My%23Wiki/pages',
     );
-    assert.strictEqual(captured[1].query?.path, '/Guide/Intro');
+    assert.strictEqual(putReq.query?.['path'], '/Guide/Intro');
   });
 
   void it('validates ListWikiPagesSchema top bounds and trims continuationToken before HTTP', () => {
@@ -536,7 +542,7 @@ void describe('WikiClient & Wiki feature operations', () => {
     assert.strictEqual(validated1.hasMore, true);
     assert.strictEqual(validated1.continuationToken, 'cursor-2');
     assert.deepStrictEqual(
-      validated1.items.map((item) => item.path),
+      validated1.items.map((item) => item['path']),
       ['/First', '/Second'],
     );
 
@@ -619,7 +625,10 @@ void describe('WikiClient & Wiki feature operations', () => {
     const captured: HttpRequestOptions[] = [];
     const ctx = createFakeContext(async (req) => {
       captured.push(req);
-      if (req.method === 'GET' && req.headers?.Accept === 'application/json') {
+      if (
+        req.method === 'GET' &&
+        req.headers?.['Accept'] === 'application/json'
+      ) {
         return {
           status: 200,
           headers: { etag: '"meta-etag-7"' },
@@ -647,9 +656,11 @@ void describe('WikiClient & Wiki feature operations', () => {
       content: '# Full Markdown Body',
       eTag: 'meta-etag-7',
     });
-    assert.strictEqual(captured[0].headers?.Accept, 'text/plain');
-    assert.strictEqual(captured[0].responseType, 'text');
-    assert.strictEqual(captured[0].query?.includeContent, undefined);
+    const getPageReq = captured[0];
+    assert.ok(getPageReq);
+    assert.strictEqual(getPageReq.headers?.['Accept'], 'text/plain');
+    assert.strictEqual(getPageReq.responseType, 'text');
+    assert.strictEqual(getPageReq.query?.['includeContent'], undefined);
 
     const updated = await client.updatePage(
       { content: '# Updated' },
@@ -663,8 +674,9 @@ void describe('WikiClient & Wiki feature operations', () => {
     });
 
     const preflightReq = captured[1];
+    assert.ok(preflightReq);
     assert.strictEqual(preflightReq.method, 'GET');
-    assert.strictEqual(preflightReq.headers?.Accept, 'application/json');
+    assert.strictEqual(preflightReq.headers?.['Accept'], 'application/json');
     assert.strictEqual(preflightReq.responseType, 'json');
     assert.deepStrictEqual(preflightReq.query, {
       'api-version': '7.1',
@@ -673,6 +685,7 @@ void describe('WikiClient & Wiki feature operations', () => {
     });
 
     const putReq = captured[2];
+    assert.ok(putReq);
     assert.strictEqual(putReq.method, 'PUT');
     assert.strictEqual(putReq.headers?.['If-Match'], '"meta-etag-7"');
   });
@@ -702,8 +715,10 @@ void describe('WikiClient & Wiki feature operations', () => {
     );
 
     assert.strictEqual(captured.length, 1);
-    assert.strictEqual(captured[0].method, 'PUT');
-    assert.strictEqual(captured[0].headers?.['If-Match'], '"v1"');
+    const firstPut = captured[0];
+    assert.ok(firstPut);
+    assert.strictEqual(firstPut.method, 'PUT');
+    assert.strictEqual(firstPut.headers?.['If-Match'], '"v1"');
 
     // Weak ETag via createWikiPage -> single PUT preserving W/"..."
     await createWikiPage(
@@ -718,8 +733,10 @@ void describe('WikiClient & Wiki feature operations', () => {
     );
 
     assert.strictEqual(captured.length, 2);
-    assert.strictEqual(captured[1].method, 'PUT');
-    assert.strictEqual(captured[1].headers?.['If-Match'], 'W/"v2"');
+    const secondPut = captured[1];
+    assert.ok(secondPut);
+    assert.strictEqual(secondPut.method, 'PUT');
+    assert.strictEqual(secondPut.headers?.['If-Match'], 'W/"v2"');
   });
 
   void it('validates eTag trimming/blank rejection in schemas and normalizes whitespace-only eTag in WikiClient.updatePage', async () => {
@@ -790,11 +807,15 @@ void describe('WikiClient & Wiki feature operations', () => {
     );
 
     assert.strictEqual(captured.length, 2);
-    assert.strictEqual(captured[0].method, 'GET');
-    assert.strictEqual(captured[0].headers?.Accept, 'application/json');
-    assert.strictEqual(captured[0].query?.includeContent, false);
-    assert.strictEqual(captured[1].method, 'PUT');
-    assert.strictEqual(captured[1].headers?.['If-Match'], '"fetched-etag"');
+    const preflightGet = captured[0];
+    const updatePut = captured[1];
+    assert.ok(preflightGet);
+    assert.ok(updatePut);
+    assert.strictEqual(preflightGet.method, 'GET');
+    assert.strictEqual(preflightGet.headers?.['Accept'], 'application/json');
+    assert.strictEqual(preflightGet.query?.['includeContent'], false);
+    assert.strictEqual(updatePut.method, 'PUT');
+    assert.strictEqual(updatePut.headers?.['If-Match'], '"fetched-etag"');
   });
 
   void it('maps HTTP 412 conflict on stale caller-supplied eTag to AzureDevOpsValidationError without retrying', async () => {
@@ -838,7 +859,7 @@ void describe('WikiClient & Wiki feature operations', () => {
     const captured: HttpRequestOptions[] = [];
     const ctx = createFakeContext(async (req) => {
       captured.push(req);
-      if (req.method === 'GET' && req.query?.path === '/NoETag') {
+      if (req.method === 'GET' && req.query?.['path'] === '/NoETag') {
         return {
           status: 200,
           data: '# Page without ETag',
@@ -895,11 +916,10 @@ void describe('WikiClient & Wiki feature operations', () => {
       eTag: parsedWithVersion.version,
     });
     assert.strictEqual(captured.length - requestsBeforeUpdate, 1);
-    assert.strictEqual(captured[requestsBeforeUpdate].method, 'PUT');
-    assert.strictEqual(
-      captured[requestsBeforeUpdate].headers?.['If-Match'],
-      '"rev-10"',
-    );
+    const updateReq = captured[requestsBeforeUpdate];
+    assert.ok(updateReq);
+    assert.strictEqual(updateReq.method, 'PUT');
+    assert.strictEqual(updateReq.headers?.['If-Match'], '"rev-10"');
 
     // get_wiki_page omits version when response has no ETag header
     const withoutVersionRes = await getTool!.execute(ctx, {
@@ -940,8 +960,8 @@ void describe('WikiClient & Wiki feature operations', () => {
         requestCount += 1;
         if (req.method === 'GET') {
           if (
-            req.query?.includeContent === false &&
-            req.headers?.Accept === 'application/json'
+            req.query?.['includeContent'] === false &&
+            req.headers?.['Accept'] === 'application/json'
           ) {
             preflightBytes += metadataBytes;
             return {

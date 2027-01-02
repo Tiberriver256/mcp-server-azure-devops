@@ -12,15 +12,15 @@ export type WorkItemQueryType = 'flat' | 'tree' | 'oneHop';
  */
 export interface ListWorkItemsOptions {
   projectId: string;
-  teamId?: string;
-  queryId?: string;
-  wiql?: string;
-  top?: number;
-  skip?: number;
+  teamId?: string | undefined;
+  queryId?: string | undefined;
+  wiql?: string | undefined;
+  top?: number | undefined;
+  skip?: number | undefined;
   /** Additional fields to include beyond the default four (Id, Title, State, AssignedTo). */
-  fields?: string[];
+  fields?: string[] | undefined;
   /** Optional known Azure DevOps query type hint (for example, from `getSavedQuery` metadata). */
-  queryType?: WorkItemQueryType;
+  queryType?: WorkItemQueryType | undefined;
 }
 
 export type DescriptionFormat = 'html' | 'markdown';
@@ -37,33 +37,37 @@ export type WorkItemExpandOption =
  */
 export interface CreateWorkItemOptions {
   title: string;
-  description?: string;
-  descriptionFormat?: DescriptionFormat;
-  assignedTo?: string;
-  areaPath?: string;
-  iterationPath?: string;
-  priority?: number;
-  parentId?: number;
-  tags?: string[];
-  additionalFields?: Record<string, string | number | boolean | null>;
+  description?: string | undefined;
+  descriptionFormat?: DescriptionFormat | undefined;
+  assignedTo?: string | undefined;
+  areaPath?: string | undefined;
+  iterationPath?: string | undefined;
+  priority?: number | undefined;
+  parentId?: number | undefined;
+  tags?: string[] | undefined;
+  additionalFields?:
+    | Record<string, string | number | boolean | null>
+    | undefined;
 }
 
 /**
  * Options for updating a work item
  */
 export interface UpdateWorkItemOptions {
-  title?: string;
-  description?: string;
-  descriptionFormat?: DescriptionFormat;
-  assignedTo?: string;
-  areaPath?: string;
-  iterationPath?: string;
-  priority?: number;
-  state?: string;
-  tags?: string[];
-  tagsToAdd?: string[];
-  tagsToRemove?: string[];
-  additionalFields?: Record<string, string | number | boolean | null>;
+  title?: string | undefined;
+  description?: string | undefined;
+  descriptionFormat?: DescriptionFormat | undefined;
+  assignedTo?: string | undefined;
+  areaPath?: string | undefined;
+  iterationPath?: string | undefined;
+  priority?: number | undefined;
+  state?: string | undefined;
+  tags?: string[] | undefined;
+  tagsToAdd?: string[] | undefined;
+  tagsToRemove?: string[] | undefined;
+  additionalFields?:
+    | Record<string, string | number | boolean | null>
+    | undefined;
 }
 
 /**
@@ -71,12 +75,12 @@ export interface UpdateWorkItemOptions {
  */
 export interface GetWorkItemCommentsOptions {
   workItemId: number;
-  projectId?: string;
-  top?: number;
-  continuationToken?: string;
-  includeDeleted?: boolean;
-  expand?: 'none' | 'reactions' | 'renderedText' | 'all';
-  order?: 'asc' | 'desc';
+  projectId?: string | undefined;
+  top?: number | undefined;
+  continuationToken?: string | undefined;
+  includeDeleted?: boolean | undefined;
+  expand?: 'none' | 'reactions' | 'renderedText' | 'all' | undefined;
+  order?: 'asc' | 'desc' | undefined;
 }
 
 /**
@@ -85,8 +89,8 @@ export interface GetWorkItemCommentsOptions {
 export interface AddWorkItemCommentOptions {
   workItemId: number;
   text: string;
-  projectId?: string;
-  format?: CommentTextFormat;
+  projectId?: string | undefined;
+  format?: CommentTextFormat | undefined;
 }
 
 /**
@@ -96,8 +100,8 @@ export interface AddWorkItemCommentOptions {
 export interface AddWorkItemCommentFallbackResult {
   workItemId: number;
   text: string;
-  version?: number;
-  url?: string;
+  version?: number | undefined;
+  url?: string | undefined;
   fallback: true;
   fallbackMethod: 'System.History';
 }
@@ -114,11 +118,11 @@ export type AddWorkItemCommentResult =
  */
 export interface GetWorkItemRevisionsOptions {
   workItemId: number;
-  projectId?: string;
-  revisionNumber?: number;
-  top?: number;
-  skip?: number;
-  expand?: WorkItemExpandOption;
+  projectId?: string | undefined;
+  revisionNumber?: number | undefined;
+  top?: number | undefined;
+  skip?: number | undefined;
+  expand?: WorkItemExpandOption | undefined;
 }
 
 /**
@@ -126,8 +130,8 @@ export interface GetWorkItemRevisionsOptions {
  */
 export interface CreateWorkItemAttachmentOptions {
   filePath: string;
-  fileName?: string;
-  comment?: string;
+  fileName?: string | undefined;
+  comment?: string | undefined;
 }
 
 /**

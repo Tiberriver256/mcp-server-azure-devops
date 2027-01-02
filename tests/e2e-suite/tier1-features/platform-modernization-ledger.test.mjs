@@ -219,6 +219,11 @@ describe('Tier 1 — Area 1: Platform Modernization & Shared Ledger (F1, F2, F3,
       'Expected tsconfig.json compilerOptions.erasableSyntaxOnly === true',
     );
     assert.equal(
+      tsconfig.extends,
+      '@tsconfig/strictest/tsconfig.json',
+      'Expected tsconfig.json to extend @tsconfig/strictest/tsconfig.json',
+    );
+    assert.equal(
       compilerOptions.strict,
       true,
       'Expected tsconfig.json compilerOptions.strict === true',

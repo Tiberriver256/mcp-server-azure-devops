@@ -46,7 +46,7 @@ void describe('normalizeBacklogLevels', () => {
       },
       { id: 'a-level', name: 'Same', rank: 2, type: 1 },
       { id: 'z-level', name: 'Alpha', rank: 2, type: 99 as unknown as number },
-      { id: 'no-rank', name: 'No rank', type: undefined },
+      { id: 'no-rank', name: 'No rank' },
     ];
 
     const levels = normalizeBacklogLevels(raw);
@@ -82,10 +82,10 @@ void describe('normalizeBacklogLevels', () => {
       defaultWorkItemType: 'Task',
       isHidden: true,
     });
-    assert.strictEqual(levels[1].type, undefined);
-    assert.strictEqual(levels[2].type, 'requirement');
-    assert.strictEqual(levels[3].type, 'requirement');
-    assert.strictEqual(levels[5].rank, undefined);
+    assert.strictEqual(levels[1]?.type, undefined);
+    assert.strictEqual(levels[2]?.type, 'requirement');
+    assert.strictEqual(levels[3]?.type, 'requirement');
+    assert.strictEqual(levels[5]?.rank, undefined);
   });
 
   void it('drops levels without an id, falls back to id for a missing name, and tolerates null input', () => {
@@ -159,9 +159,9 @@ void describe('normalizeBacklogWorkItems', () => {
   const raw: BacklogLevelWorkItems = {
     workItems: [
       { source: { id: 100 }, target: { id: 1, url: ' https://x/1 ' } },
-      { source: undefined, target: { id: 2 } },
+      { target: { id: 2 } },
       { target: { id: 1 } },
-      { target: { id: undefined } },
+      { target: {} },
       { target: { id: 3.5 } },
       {},
       { source: { id: 200 }, target: { id: 3 } },
@@ -188,8 +188,8 @@ void describe('normalizeBacklogWorkItems', () => {
       parentId: 100,
       url: 'https://x/1',
     });
-    assert.strictEqual(page.references[1].parentId, undefined);
-    assert.strictEqual(page.references[2].parentId, 200);
+    assert.strictEqual(page.references[1]?.parentId, undefined);
+    assert.strictEqual(page.references[2]?.parentId, 200);
   });
 
   void it('slices pages and reports the next offset while more items remain', () => {
@@ -227,8 +227,6 @@ void describe('validateReorderRequest', () => {
       {
         ids: [3, 1],
         previousId: 9,
-        nextId: undefined,
-        iterationPath: undefined,
       },
     );
     assert.deepStrictEqual(

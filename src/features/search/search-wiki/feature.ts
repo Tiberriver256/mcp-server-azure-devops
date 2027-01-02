@@ -13,7 +13,7 @@ export function buildWikiSearchRequest(params: {
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly apiVersion: string;
   readonly options: SearchWikiOptions;
-  readonly defaultProject?: string;
+  readonly defaultProject?: string | undefined;
 }): {
   readonly method: 'POST';
   readonly url: string;
@@ -30,10 +30,12 @@ export function buildWikiSearchRequest(params: {
 
   const searchRequest: WikiSearchRequest = {
     searchText: options.searchText,
-    $skip: options.skip,
-    $top: options.top,
+    ...(options.skip !== undefined ? { $skip: options.skip } : {}),
+    ...(options.top !== undefined ? { $top: options.top } : {}),
     filters: effectiveProjectId ? { Project: [effectiveProjectId] } : {},
-    includeFacets: options.includeFacets,
+    ...(options.includeFacets !== undefined
+      ? { includeFacets: options.includeFacets }
+      : {}),
   };
 
   if (options.filters?.Project && options.filters.Project.length > 0) {

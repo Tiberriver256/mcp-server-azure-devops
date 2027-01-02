@@ -83,7 +83,7 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
 
       const listedTools = await client.listTools();
       assert.strictEqual(listedTools.tools.length, 1);
-      assert.deepStrictEqual(listedTools.tools[0].execution, {
+      assert.deepStrictEqual(listedTools.tools[0]?.execution, {
         taskSupport: 'optional',
       });
 
@@ -116,7 +116,7 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
         ListTasksResultSchema,
       );
       assert.strictEqual(listedTasks.tasks.length, 1);
-      assert.strictEqual(listedTasks.tasks[0].taskId, created.task.taskId);
+      assert.strictEqual(listedTasks.tasks[0]?.taskId, created.task.taskId);
 
       // Start awaiting tasks/result while still working, then release gate
       const resultPromise = client.request(
@@ -135,6 +135,7 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
         displayName: 'Ada Lovelace',
       });
       const firstBlock = finalResult.content[0];
+      assert.ok(firstBlock !== undefined);
       assert.strictEqual(firstBlock.type, 'text');
       if (firstBlock.type === 'text') {
         assert.ok(firstBlock.text.includes('UNTRUSTED AZURE DEVOPS TOOL'));
@@ -360,7 +361,9 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
 
       const listedTools = await client.listTools();
       assert.strictEqual(listedTools.tools.length, 1);
-      assert.strictEqual(listedTools.tools[0].execution, undefined);
+      const firstTool = listedTools.tools[0];
+      assert.ok(firstTool !== undefined);
+      assert.strictEqual(firstTool.execution, undefined);
 
       await assert.rejects(
         () =>
@@ -509,9 +512,11 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
       });
       assert.strictEqual(statelessInit.status, 200);
       const statelessCaps = (
-        statelessInit.json.result as { capabilities?: Record<string, unknown> }
+        statelessInit.json['result'] as {
+          capabilities?: Record<string, unknown>;
+        }
       ).capabilities;
-      assert.strictEqual(statelessCaps?.tasks, undefined);
+      assert.strictEqual(statelessCaps?.['tasks'], undefined);
 
       // Stateless HTTP: tools/list omits execution.taskSupport
       const statelessTools = await postMcp(statelessHttp.url, {
@@ -521,9 +526,13 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
         params: {},
       });
       const toolsArr = (
-        statelessTools.json.result as { tools: Array<Record<string, unknown>> }
+        statelessTools.json['result'] as {
+          tools: Array<Record<string, unknown>>;
+        }
       ).tools;
-      assert.strictEqual(toolsArr[0].execution, undefined);
+      const firstStatelessTool = toolsArr[0];
+      assert.ok(firstStatelessTool !== undefined);
+      assert.strictEqual(firstStatelessTool['execution'], undefined);
 
       // Stateless HTTP: tools/call with params.task returns InvalidParams error
       const statelessTaskCall = await postMcp(statelessHttp.url, {
@@ -532,7 +541,7 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
         method: 'tools/call',
         params: { name: 'get_me', arguments: {}, task: { ttl: 10_000 } },
       });
-      const statelessError = statelessTaskCall.json.error as {
+      const statelessError = statelessTaskCall.json['error'] as {
         code: number;
         message: string;
       };
@@ -553,9 +562,11 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
       assert.strictEqual(statefulInit.status, 200);
       assert.ok(statefulInit.sessionId);
       const statefulCaps = (
-        statefulInit.json.result as { capabilities?: Record<string, unknown> }
+        statefulInit.json['result'] as {
+          capabilities?: Record<string, unknown>;
+        }
       ).capabilities;
-      assert.deepStrictEqual(statefulCaps?.tasks, {
+      assert.deepStrictEqual(statefulCaps?.['tasks'], {
         list: {},
         cancel: {},
         requests: { tools: { call: {} } },
@@ -572,7 +583,7 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
         statefulInit.sessionId,
       );
       const taskId = (
-        createdTaskRes.json.result as { task: { taskId: string } }
+        createdTaskRes.json['result'] as { task: { taskId: string } }
       ).task.taskId;
       assert.ok(taskId);
 
@@ -587,7 +598,7 @@ void describe('MCP Tasks protocol integration over InMemoryTransport', () => {
         statefulInit.sessionId,
       );
       const structured = (
-        taskResultRes.json.result as { structuredContent?: { ok?: boolean } }
+        taskResultRes.json['result'] as { structuredContent?: { ok?: boolean } }
       ).structuredContent;
       assert.deepStrictEqual(structured, { ok: true });
     } finally {

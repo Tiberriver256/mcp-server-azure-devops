@@ -25,7 +25,7 @@ function parseStepsXmlOracle(
     throw new Error(`Malformed outer <steps> XML: ${xml}`);
   }
   const lastAttr = Number(outer[1]);
-  const inner = outer[2];
+  const inner = outer[2] ?? '';
 
   const stepRe =
     /<step id="(\d+)" type="(ActionStep|ValidateStep)"><parameterizedString isformatted="true">([\s\S]*?)<\/parameterizedString><parameterizedString isformatted="true">([\s\S]*?)<\/parameterizedString><description\/><\/step>/g;
@@ -56,9 +56,9 @@ function parseStepsXmlOracle(
 
     decoded.push({
       id: Number(m[1]),
-      type: m[2],
-      action: unwrapParagraph(m[3]),
-      expectedResult: unwrapParagraph(m[4]),
+      type: m[2] ?? '',
+      action: unwrapParagraph(m[3] ?? ''),
+      expectedResult: unwrapParagraph(m[4] ?? ''),
     });
   }
 
@@ -108,10 +108,12 @@ void describe('test-plans helpers differential tests vs XML & Gregorian epoch or
 
           assert.strictEqual(parsed.length, steps.length);
           steps.forEach((step, idx) => {
-            assert.strictEqual(parsed[idx].id, idx + 2);
-            assert.strictEqual(parsed[idx].action, step.action);
+            const parsedStep = parsed[idx];
+            assert.ok(parsedStep);
+            assert.strictEqual(parsedStep.id, idx + 2);
+            assert.strictEqual(parsedStep.action, step.action);
             assert.strictEqual(
-              parsed[idx].expectedResult,
+              parsedStep.expectedResult,
               step.expectedResult?.trim() ?? '',
             );
           });

@@ -77,8 +77,11 @@ export async function streamToBuffer(
         return;
       }
       settled = true;
+      const [singleChunk] = chunks;
       resolve(
-        chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalBytes),
+        chunks.length === 1 && singleChunk !== undefined
+          ? singleChunk
+          : Buffer.concat(chunks, totalBytes),
       );
     });
 
@@ -115,8 +118,11 @@ async function readBoundedErrorSnippet(
         return;
       }
       settled = true;
+      const [singleChunk] = chunks;
       const buf =
-        chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalBytes);
+        chunks.length === 1 && singleChunk !== undefined
+          ? singleChunk
+          : Buffer.concat(chunks, totalBytes);
       resolve(buf.toString('utf8'));
     };
 

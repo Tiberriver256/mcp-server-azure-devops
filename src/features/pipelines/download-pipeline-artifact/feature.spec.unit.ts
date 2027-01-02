@@ -23,7 +23,10 @@ type GetItemFn = (
   containerId: number,
   scope: string | undefined,
   itemPath: string,
-) => Promise<{ statusCode: number; result?: NodeJS.ReadableStream }>;
+) => Promise<{
+  statusCode: number;
+  result?: NodeJS.ReadableStream | undefined;
+}>;
 type GetPipelinesApiFn = () => Promise<{
   getArtifact: Mock<(...args: unknown[]) => Promise<unknown>>;
 }>;

@@ -221,11 +221,13 @@ void describe('Category 5 property: Git diff builders never fetch blobs for non-
             expectedPathsByGroup,
           );
 
+          const firstWireGroup = wireGroups[0];
+          assert.ok(firstWireGroup !== undefined);
           const singleResult = await buildGitChangesDiffs(
             gitApi,
             'DemoRepo',
             'DemoProject',
-            wireGroups[0],
+            firstWireGroup,
           );
           assert.deepEqual(
             singleResult.map((d) => d.path),

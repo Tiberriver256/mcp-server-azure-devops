@@ -75,22 +75,22 @@ function getStringLiteralValue(node: unknown): string | null {
   if (!isAstNode(node)) {
     return null;
   }
-  if (node.type === 'Literal' && typeof node.value === 'string') {
-    return node.value;
+  if (node.type === 'Literal' && typeof node['value'] === 'string') {
+    return node['value'];
   }
   if (node.type === 'TemplateLiteral') {
-    const expressions = node.expressions;
-    const quasis = node.quasis;
+    const expressions = node['expressions'];
+    const quasis = node['quasis'];
     if (
       Array.isArray(expressions) &&
       expressions.length === 0 &&
       Array.isArray(quasis) &&
       quasis.length === 1 &&
       isAstNode(quasis[0]) &&
-      typeof quasis[0].value === 'object' &&
-      quasis[0].value !== null
+      typeof quasis[0]['value'] === 'object' &&
+      quasis[0]['value'] !== null
     ) {
-      const val = quasis[0].value as { cooked?: unknown; raw?: unknown };
+      const val = quasis[0]['value'] as { cooked?: unknown; raw?: unknown };
       if (typeof val.cooked === 'string') {
         return val.cooked;
       }
@@ -143,7 +143,7 @@ function extractStaticRuntimeImports(
   program: AstNode,
 ): readonly RuntimeImportRecord[] {
   const results: RuntimeImportRecord[] = [];
-  const body = Array.isArray(program.body) ? program.body : [];
+  const body = Array.isArray(program['body']) ? program['body'] : [];
 
   for (const stmt of body) {
     if (!isAstNode(stmt)) {
@@ -151,14 +151,16 @@ function extractStaticRuntimeImports(
     }
 
     if (stmt.type === 'ImportDeclaration') {
-      if (stmt.importKind === 'type') {
+      if (stmt['importKind'] === 'type') {
         continue;
       }
-      const specifier = getStringLiteralValue(stmt.source);
+      const specifier = getStringLiteralValue(stmt['source']);
       if (specifier === null) {
         continue;
       }
-      const specifiers = Array.isArray(stmt.specifiers) ? stmt.specifiers : [];
+      const specifiers = Array.isArray(stmt['specifiers'])
+        ? stmt['specifiers']
+        : [];
       if (specifiers.length === 0) {
         results.push({ specifier, kind: 'side-effect' });
         continue;
@@ -166,7 +168,7 @@ function extractStaticRuntimeImports(
       const hasRuntimeSpecifier = specifiers.some(
         (spec) =>
           isAstNode(spec) &&
-          !(spec.type === 'ImportSpecifier' && spec.importKind === 'type'),
+          !(spec.type === 'ImportSpecifier' && spec['importKind'] === 'type'),
       );
       if (hasRuntimeSpecifier) {
         results.push({ specifier, kind: 'import' });
@@ -174,19 +176,21 @@ function extractStaticRuntimeImports(
       continue;
     }
 
-    if (stmt.type === 'ExportNamedDeclaration' && stmt.source !== null) {
-      if (stmt.exportKind === 'type') {
+    if (stmt.type === 'ExportNamedDeclaration' && stmt['source'] !== null) {
+      if (stmt['exportKind'] === 'type') {
         continue;
       }
-      const specifier = getStringLiteralValue(stmt.source);
+      const specifier = getStringLiteralValue(stmt['source']);
       if (specifier === null) {
         continue;
       }
-      const specifiers = Array.isArray(stmt.specifiers) ? stmt.specifiers : [];
+      const specifiers = Array.isArray(stmt['specifiers'])
+        ? stmt['specifiers']
+        : [];
       const hasRuntimeSpecifier =
         specifiers.length === 0 ||
         specifiers.some(
-          (spec) => isAstNode(spec) && spec.exportKind !== 'type',
+          (spec) => isAstNode(spec) && spec['exportKind'] !== 'type',
         );
       if (hasRuntimeSpecifier) {
         results.push({ specifier, kind: 'export-named' });
@@ -195,10 +199,10 @@ function extractStaticRuntimeImports(
     }
 
     if (stmt.type === 'ExportAllDeclaration') {
-      if (stmt.exportKind === 'type') {
+      if (stmt['exportKind'] === 'type') {
         continue;
       }
-      const specifier = getStringLiteralValue(stmt.source);
+      const specifier = getStringLiteralValue(stmt['source']);
       if (specifier !== null) {
         results.push({ specifier, kind: 'export-all' });
       }
@@ -216,7 +220,7 @@ function extractAllSpecifiersForGraph(program: AstNode): readonly string[] {
       node.type === 'ExportNamedDeclaration' ||
       node.type === 'ExportAllDeclaration'
     ) {
-      const spec = getStringLiteralValue(node.source);
+      const spec = getStringLiteralValue(node['source']);
       if (spec !== null) {
         specifiers.add(spec);
       }
@@ -224,21 +228,21 @@ function extractAllSpecifiersForGraph(program: AstNode): readonly string[] {
     }
 
     if (node.type === 'ImportExpression') {
-      const spec = getStringLiteralValue(node.source);
+      const spec = getStringLiteralValue(node['source']);
       if (spec !== null) {
         specifiers.add(spec);
       }
       return;
     }
 
-    if (node.type === 'CallExpression' && Array.isArray(node.arguments)) {
-      const callee = node.callee;
+    if (node.type === 'CallExpression' && Array.isArray(node['arguments'])) {
+      const callee = node['callee'];
       const isRequire =
         isAstNode(callee) &&
         callee.type === 'Identifier' &&
-        callee.name === 'require';
-      if (isRequire && node.arguments.length >= 1) {
-        const spec = getStringLiteralValue(node.arguments[0]);
+        callee['name'] === 'require';
+      if (isRequire && node['arguments'].length >= 1) {
+        const spec = getStringLiteralValue(node['arguments'][0]);
         if (spec !== null) {
           specifiers.add(spec);
         }
@@ -254,29 +258,29 @@ function extractLazyLoaderCalls(
 ): readonly LazyLoaderCallSite[] {
   const calls: LazyLoaderCallSite[] = [];
   walkAst(program, (node) => {
-    if (node.type !== 'CallExpression' || !isAstNode(node.callee)) {
+    if (node.type !== 'CallExpression' || !isAstNode(node['callee'])) {
       return;
     }
     if (
-      node.callee.type !== 'Identifier' ||
-      (node.callee.name !== 'createLazyLoader' &&
-        node.callee.name !== 'loadLazy')
+      node['callee'].type !== 'Identifier' ||
+      (node['callee']['name'] !== 'createLazyLoader' &&
+        node['callee']['name'] !== 'loadLazy')
     ) {
       return;
     }
-    const args = Array.isArray(node.arguments) ? node.arguments : [];
+    const args = Array.isArray(node['arguments']) ? node['arguments'] : [];
     const distPath = args.length >= 1 ? getStringLiteralValue(args[0]) : null;
     let esmImportPath: string | null = null;
     if (args.length >= 2) {
       walkAst(args[1], (inner) => {
         if (inner.type === 'ImportExpression' && esmImportPath === null) {
-          esmImportPath = getStringLiteralValue(inner.source);
+          esmImportPath = getStringLiteralValue(inner['source']);
         }
       });
     }
     calls.push({
       file: path.relative(REPO_ROOT, filePath),
-      calleeName: node.callee.name,
+      calleeName: node['callee']['name'],
       distPath,
       esmImportPath,
     });
@@ -866,9 +870,9 @@ void describe('Category 1 — Lazy Startup & Import-Graph Contract', () => {
       if (!def.outputSchema) {
         failures.push(`${tool.name}: missing outputSchema`);
       } else {
-        if (def.outputSchema.type !== 'object') {
+        if (def.outputSchema['type'] !== 'object') {
           failures.push(
-            `${tool.name}: outputSchema root type must be "object", got ${String(def.outputSchema.type)}`,
+            `${tool.name}: outputSchema root type must be "object", got ${String(def.outputSchema['type'])}`,
           );
         }
         try {
@@ -1009,7 +1013,7 @@ void describe('Category 1 — Dead-File & Config Hygiene Guardrail', () => {
       fs.readFileSync(rpConfigPath, 'utf8'),
     ) as Record<string, unknown>;
     assert.ok(
-      typeof rpConfig.packages === 'object' && rpConfig.packages !== null,
+      typeof rpConfig['packages'] === 'object' && rpConfig['packages'] !== null,
       '.github/release-please-config.json must declare a "packages" map',
     );
   });
@@ -1028,77 +1032,80 @@ void describe('Category 1 — Breaking Schema-Default & Output-Contract Pinning'
       const tool = byName.get(toolName);
       assert.ok(tool, `Expected tool ${toolName} to be registered`);
       const def = tool.toDefinition();
-      return (def.inputSchema.properties ?? {}) as Record<
+      return (def.inputSchema['properties'] ?? {}) as Record<
         string,
         Record<string, unknown>
       >;
     };
 
     const searchCodeProps = getProps('search_code');
-    assert.strictEqual(searchCodeProps.includeContent?.default, true);
-    assert.strictEqual(searchCodeProps.includeSnippet?.default, true);
-    assert.strictEqual(searchCodeProps.top?.default, 100);
-    assert.strictEqual(searchCodeProps.top?.minimum, 1);
-    assert.strictEqual(searchCodeProps.top?.maximum, 1000);
-    assert.strictEqual(searchCodeProps.skip?.default, 0);
-    assert.strictEqual(searchCodeProps.skip?.minimum, 0);
+    assert.strictEqual(searchCodeProps['includeContent']?.['default'], true);
+    assert.strictEqual(searchCodeProps['includeSnippet']?.['default'], true);
+    assert.strictEqual(searchCodeProps['top']?.['default'], 100);
+    assert.strictEqual(searchCodeProps['top']?.['minimum'], 1);
+    assert.strictEqual(searchCodeProps['top']?.['maximum'], 1000);
+    assert.strictEqual(searchCodeProps['skip']?.['default'], 0);
+    assert.strictEqual(searchCodeProps['skip']?.['minimum'], 0);
 
     const searchCommitsProps = getProps('search_commits');
-    assert.strictEqual(searchCommitsProps.top?.default, 25);
-    assert.strictEqual(searchCommitsProps.top?.minimum, 1);
-    assert.strictEqual(searchCommitsProps.top?.maximum, 1000);
-    assert.strictEqual(searchCommitsProps.skip?.default, 0);
-    assert.strictEqual(searchCommitsProps.includeFacets?.default, false);
+    assert.strictEqual(searchCommitsProps['top']?.['default'], 25);
+    assert.strictEqual(searchCommitsProps['top']?.['minimum'], 1);
+    assert.strictEqual(searchCommitsProps['top']?.['maximum'], 1000);
+    assert.strictEqual(searchCommitsProps['skip']?.['default'], 0);
+    assert.strictEqual(searchCommitsProps['includeFacets']?.['default'], false);
 
     const searchWikiProps = getProps('search_wiki');
-    assert.strictEqual(searchWikiProps.top?.default, 100);
-    assert.strictEqual(searchWikiProps.top?.minimum, 1);
-    assert.strictEqual(searchWikiProps.top?.maximum, 1000);
-    assert.strictEqual(searchWikiProps.skip?.default, 0);
-    assert.strictEqual(searchWikiProps.includeFacets?.default, true);
+    assert.strictEqual(searchWikiProps['top']?.['default'], 100);
+    assert.strictEqual(searchWikiProps['top']?.['minimum'], 1);
+    assert.strictEqual(searchWikiProps['top']?.['maximum'], 1000);
+    assert.strictEqual(searchWikiProps['skip']?.['default'], 0);
+    assert.strictEqual(searchWikiProps['includeFacets']?.['default'], true);
 
     const searchWorkItemsProps = getProps('search_work_items');
-    assert.strictEqual(searchWorkItemsProps.top?.default, 100);
-    assert.strictEqual(searchWorkItemsProps.top?.minimum, 1);
-    assert.strictEqual(searchWorkItemsProps.top?.maximum, 1000);
-    assert.strictEqual(searchWorkItemsProps.skip?.default, 0);
-    assert.strictEqual(searchWorkItemsProps.includeFacets?.default, true);
+    assert.strictEqual(searchWorkItemsProps['top']?.['default'], 100);
+    assert.strictEqual(searchWorkItemsProps['top']?.['minimum'], 1);
+    assert.strictEqual(searchWorkItemsProps['top']?.['maximum'], 1000);
+    assert.strictEqual(searchWorkItemsProps['skip']?.['default'], 0);
+    assert.strictEqual(
+      searchWorkItemsProps['includeFacets']?.['default'],
+      true,
+    );
 
     const listMyWorkItemsProps = getProps('list_my_work_items');
-    assert.strictEqual(listMyWorkItemsProps.mode?.default, 'assigned');
-    assert.strictEqual(listMyWorkItemsProps.top?.default, 50);
-    assert.strictEqual(listMyWorkItemsProps.top?.minimum, 1);
-    assert.strictEqual(listMyWorkItemsProps.top?.maximum, 200);
-    assert.strictEqual(listMyWorkItemsProps.skip?.default, 0);
-    assert.strictEqual(listMyWorkItemsProps.skip?.minimum, 0);
+    assert.strictEqual(listMyWorkItemsProps['mode']?.['default'], 'assigned');
+    assert.strictEqual(listMyWorkItemsProps['top']?.['default'], 50);
+    assert.strictEqual(listMyWorkItemsProps['top']?.['minimum'], 1);
+    assert.strictEqual(listMyWorkItemsProps['top']?.['maximum'], 200);
+    assert.strictEqual(listMyWorkItemsProps['skip']?.['default'], 0);
+    assert.strictEqual(listMyWorkItemsProps['skip']?.['minimum'], 0);
 
     const listWorkItemsTool = byName.get('list_work_items');
     assert.ok(listWorkItemsTool, 'Expected list_work_items to be registered');
     const listWorkItemsDef = listWorkItemsTool.toDefinition();
-    const listWorkItemsProps = (listWorkItemsDef.inputSchema.properties ??
+    const listWorkItemsProps = (listWorkItemsDef.inputSchema['properties'] ??
       {}) as Record<string, Record<string, unknown>>;
     const listWorkItemsRequired = new Set(
-      Array.isArray(listWorkItemsDef.inputSchema.required)
-        ? (listWorkItemsDef.inputSchema.required as string[])
+      Array.isArray(listWorkItemsDef.inputSchema['required'])
+        ? (listWorkItemsDef.inputSchema['required'] as string[])
         : [],
     );
-    assert.strictEqual(listWorkItemsProps.top?.type, 'number');
-    assert.strictEqual(listWorkItemsProps.skip?.type, 'number');
+    assert.strictEqual(listWorkItemsProps['top']?.['type'], 'number');
+    assert.strictEqual(listWorkItemsProps['skip']?.['type'], 'number');
     assert.strictEqual(listWorkItemsRequired.has('top'), false);
     assert.strictEqual(listWorkItemsRequired.has('skip'), false);
 
     const getPipelineRunProps = getProps('get_pipeline_run');
     assert.strictEqual(
-      getPipelineRunProps.includeArtifactFiles?.default,
+      getPipelineRunProps['includeArtifactFiles']?.['default'],
       false,
     );
 
     const listPipelineRunsProps = getProps('list_pipeline_runs');
-    assert.strictEqual(listPipelineRunsProps.top?.default, 50);
-    assert.strictEqual(listPipelineRunsProps.top?.minimum, 1);
-    assert.strictEqual(listPipelineRunsProps.top?.maximum, 100);
+    assert.strictEqual(listPipelineRunsProps['top']?.['default'], 50);
+    assert.strictEqual(listPipelineRunsProps['top']?.['minimum'], 1);
+    assert.strictEqual(listPipelineRunsProps['top']?.['maximum'], 100);
     assert.strictEqual(
-      listPipelineRunsProps.orderBy?.default,
+      listPipelineRunsProps['orderBy']?.['default'],
       'createdDate desc',
     );
   });
@@ -1125,13 +1132,13 @@ void describe('Category 1 — Breaking Schema-Default & Output-Contract Pinning'
         `${tool.name}: expected root input schema to unwrap to a ZodObject`,
       );
       const def = tool.toDefinition();
-      const props = (def.inputSchema.properties ?? {}) as Record<
+      const props = (def.inputSchema['properties'] ?? {}) as Record<
         string,
         Record<string, unknown>
       >;
       const required = new Set(
-        Array.isArray(def.inputSchema.required)
-          ? (def.inputSchema.required as string[])
+        Array.isArray(def.inputSchema['required'])
+          ? (def.inputSchema['required'] as string[])
           : [],
       );
 
@@ -1150,7 +1157,7 @@ void describe('Category 1 — Breaking Schema-Default & Output-Contract Pinning'
         }
 
         const jsonProp = props[key];
-        const jsonDefault = jsonProp ? jsonProp.default : undefined;
+        const jsonDefault = jsonProp ? jsonProp['default'] : undefined;
         if (JSON.stringify(jsonDefault) !== JSON.stringify(zodDefault.value)) {
           mismatches.push(
             `${tool.name}.${key}: Zod default is ${JSON.stringify(zodDefault.value)}, but JSON Schema emitted default=${JSON.stringify(jsonDefault)}`,

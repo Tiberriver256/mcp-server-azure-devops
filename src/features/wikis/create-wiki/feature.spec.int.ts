@@ -30,7 +30,7 @@ void describe(
       }
       connection = testConnection;
 
-      projectName = process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '';
+      projectName = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '';
       if (!projectName) {
         throw new Error(
           'AZURE_DEVOPS_DEFAULT_PROJECT must be set for this test',
@@ -63,8 +63,8 @@ void describe(
           const wiki = await createWiki(connection, options);
 
           assert.notStrictEqual(wiki, undefined);
-          assert.notStrictEqual(wiki.projectId, undefined);
-          assert.strictEqual(String(wiki.type), 'projectWiki');
+          assert.notStrictEqual(wiki['projectId'], undefined);
+          assert.strictEqual(String(wiki['type']), 'projectWiki');
         }
       },
     );

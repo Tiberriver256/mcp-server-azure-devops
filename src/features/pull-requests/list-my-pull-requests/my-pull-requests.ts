@@ -85,16 +85,16 @@ export interface MyPullRequestSummary {
 
 export interface MergeMyPullRequestsInput {
   readonly currentUserId: string;
-  readonly userDisplayName?: string;
+  readonly userDisplayName?: string | undefined;
   readonly projectId: string;
-  readonly repositoryId?: string;
+  readonly repositoryId?: string | undefined;
   readonly role: MyPullRequestRole;
   readonly status: MyPullRequestStatus;
-  readonly authored?: readonly GitPullRequest[];
-  readonly reviewing?: readonly GitPullRequest[];
-  readonly top?: number;
-  readonly skip?: number;
-  readonly fetchedLimitPerQuery?: number;
+  readonly authored?: readonly GitPullRequest[] | undefined;
+  readonly reviewing?: readonly GitPullRequest[] | undefined;
+  readonly top?: number | undefined;
+  readonly skip?: number | undefined;
+  readonly fetchedLimitPerQuery?: number | undefined;
 }
 
 export interface ListMyPullRequestsResult {

@@ -32,7 +32,7 @@ void describe(
 
       // Create a work item to be used by the update tests
       const projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
       const uniqueTitle = `Update Test Work Item ${new Date().toISOString()}`;
 
       const options: CreateWorkItemOptions = {

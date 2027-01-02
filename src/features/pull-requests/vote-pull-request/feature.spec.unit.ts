@@ -90,10 +90,16 @@ void describe('votePullRequest unit', () => {
         Promise.resolve({
           id: body.id ?? ALICE_ID,
           displayName: 'Alice Developer',
-          vote: body.vote,
-          isRequired: body.isRequired,
-          isReapprove: body.isReapprove,
-          hasDeclined: body.hasDeclined,
+          ...(body.vote !== undefined ? { vote: body.vote } : {}),
+          ...(body.isRequired !== undefined
+            ? { isRequired: body.isRequired }
+            : {}),
+          ...(body.isReapprove !== undefined
+            ? { isReapprove: body.isReapprove }
+            : {}),
+          ...(body.hasDeclined !== undefined
+            ? { hasDeclined: body.hasDeclined }
+            : {}),
         }),
       ),
     };
@@ -205,8 +211,9 @@ void describe('votePullRequest unit', () => {
     assert.equal(mockGitApi.getPullRequestReviewer.mock.callCount(), 1);
     assert.equal(mockGitApi.createPullRequestReviewer.mock.callCount(), 1);
 
-    const [body, repoId, prId, reviewerId, proj] =
-      mockGitApi.createPullRequestReviewer.mock.calls[0].arguments;
+    const firstCall = mockGitApi.createPullRequestReviewer.mock.calls[0];
+    assert.ok(firstCall);
+    const [body, repoId, prId, reviewerId, proj] = firstCall.arguments;
     assert.deepEqual(body, {
       id: ALICE_ID,
       vote: 10,
@@ -240,7 +247,9 @@ void describe('votePullRequest unit', () => {
     assert.equal(mockGitApi.getPullRequestById.mock.callCount(), 0);
     assert.equal(mockGitApi.getPullRequestReviewer.mock.callCount(), 1);
 
-    const [body] = mockGitApi.createPullRequestReviewer.mock.calls[0].arguments;
+    const firstCall = mockGitApi.createPullRequestReviewer.mock.calls[0];
+    assert.ok(firstCall);
+    const [body] = firstCall.arguments;
     assert.equal(body.isRequired, false);
     assert.equal(body.vote, 5);
   });
@@ -259,8 +268,9 @@ void describe('votePullRequest unit', () => {
       vote: 'waitingForAuthor',
     });
 
-    const [body1] =
-      mockGitApi.createPullRequestReviewer.mock.calls[0].arguments;
+    const firstCall = mockGitApi.createPullRequestReviewer.mock.calls[0];
+    assert.ok(firstCall);
+    const [body1] = firstCall.arguments;
     assert.equal(body1.vote, -5);
     assert.equal(body1.isRequired, undefined);
 
@@ -275,8 +285,9 @@ void describe('votePullRequest unit', () => {
       vote: 'noVote',
     });
 
-    const [body2] =
-      mockGitApi.createPullRequestReviewer.mock.calls[1].arguments;
+    const secondCall = mockGitApi.createPullRequestReviewer.mock.calls[1];
+    assert.ok(secondCall);
+    const [body2] = secondCall.arguments;
     assert.equal(body2.vote, 0);
     assert.equal(body2.isRequired, undefined);
   });
@@ -293,7 +304,9 @@ void describe('votePullRequest unit', () => {
     });
 
     assert.equal(mockGitApi.getPullRequestReviewer.mock.callCount(), 0);
-    const [body] = mockGitApi.createPullRequestReviewer.mock.calls[0].arguments;
+    const firstCall = mockGitApi.createPullRequestReviewer.mock.calls[0];
+    assert.ok(firstCall);
+    const [body] = firstCall.arguments;
     assert.deepEqual(body, {
       id: ALICE_ID,
       vote: -10,
@@ -315,8 +328,9 @@ void describe('votePullRequest unit', () => {
 
     assert.equal(mockConnect.mock.callCount(), 0);
     assert.equal(mockRequestAzureDevOps.mock.callCount(), 1);
-    const [, , , reviewerId] =
-      mockGitApi.createPullRequestReviewer.mock.calls[0].arguments;
+    const firstCall = mockGitApi.createPullRequestReviewer.mock.calls[0];
+    assert.ok(firstCall);
+    const [, , , reviewerId] = firstCall.arguments;
     assert.equal(reviewerId, BOB_ID);
   });
 

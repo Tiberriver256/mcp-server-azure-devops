@@ -39,7 +39,7 @@ void describe('test-plans helpers properties', () => {
 
           stepOpenTags.forEach((match, idx) => {
             assert.strictEqual(Number(match[1]), idx + 2);
-            const expectedTrimmed = steps[idx].expectedResult?.trim() ?? '';
+            const expectedTrimmed = steps[idx]?.expectedResult?.trim() ?? '';
             assert.strictEqual(
               match[2],
               expectedTrimmed.length > 0 ? 'ValidateStep' : 'ActionStep',
@@ -54,6 +54,7 @@ void describe('test-plans helpers properties', () => {
           ];
           assert.strictEqual(paramBodies.length, steps.length * 2);
           for (const [, body] of paramBodies) {
+            assert.ok(body !== undefined);
             assert.strictEqual(body.includes('<'), false);
             assert.strictEqual(body.includes('>'), false);
           }
@@ -109,7 +110,10 @@ void describe('test-plans helpers properties', () => {
           assert.strictEqual(new Set(deduped).size, deduped.length);
           // Every element's order matches first occurrence in input
           for (let i = 1; i < deduped.length; i++) {
-            assert.ok(ids.indexOf(deduped[i - 1]) < ids.indexOf(deduped[i]));
+            const prev = deduped[i - 1];
+            const curr = deduped[i];
+            assert.ok(prev !== undefined && curr !== undefined);
+            assert.ok(ids.indexOf(prev) < ids.indexOf(curr));
           }
         },
       ),

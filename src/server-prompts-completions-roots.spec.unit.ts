@@ -96,9 +96,11 @@ void describe('MCP prompts, argument completions, and stdio roots/list workspace
       );
       assert.match(rendered.description ?? '', /DemoProject\/web-app/);
       assert.strictEqual(rendered.messages.length, 1);
-      assert.strictEqual(rendered.messages[0].content.type, 'text');
-      if (rendered.messages[0].content.type === 'text') {
-        assert.match(rendered.messages[0].content.text, /pull request #42/i);
+      const firstMessage = rendered.messages[0];
+      assert.ok(firstMessage);
+      assert.strictEqual(firstMessage.content.type, 'text');
+      if (firstMessage.content.type === 'text') {
+        assert.match(firstMessage.content.text, /pull request #42/i);
       }
 
       // Redacts secrets in interpolated arguments
@@ -394,7 +396,7 @@ void describe('MCP prompts, argument completions, and stdio roots/list workspace
       { cwd: repoB, stdio: 'ignore' },
     );
 
-    const prevDefaultProjectEnv = process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
+    const prevDefaultProjectEnv = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'];
     const config = {
       organizationUrl: 'https://dev.azure.com/contoso',
       authMethod: AuthenticationMethod.PersonalAccessToken,
@@ -449,7 +451,7 @@ void describe('MCP prompts, argument completions, and stdio roots/list workspace
 
       // Global env and input config remain completely untouched
       assert.strictEqual(
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT,
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'],
         prevDefaultProjectEnv,
       );
       assert.strictEqual('defaultProject' in config, false);
@@ -981,10 +983,9 @@ void describe('MCP prompts, argument completions, and stdio roots/list workspace
           i % 2 === 0
             ? ['Commerce', 'Core', 'FallbackAlpha']
             : ['Commerce', 'Core', 'FallbackBeta'];
-        assert.deepStrictEqual(
-          concurrentResults[i].completion.values,
-          expected,
-        );
+        const current = concurrentResults[i];
+        assert.ok(current);
+        assert.deepStrictEqual(current.completion.values, expected);
       }
 
       // 3. Subsequent warm-cache read on serverB still does not see serverA's fallback and makes 0 new calls

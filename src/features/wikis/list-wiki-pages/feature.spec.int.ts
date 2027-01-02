@@ -27,14 +27,15 @@ void describe(
 
     before(async () => {
       // Ensure environment variables are set for testing
-      process.env.AZURE_DEVOPS_DEFAULT_PROJECT =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'default-project';
+      process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] =
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'default-project';
       // Mock the required environment variable for testing
-      process.env.AZURE_DEVOPS_ORG_URL =
-        process.env.AZURE_DEVOPS_ORG_URL || 'https://example.visualstudio.com';
+      process.env['AZURE_DEVOPS_ORG_URL'] =
+        process.env['AZURE_DEVOPS_ORG_URL'] ||
+        'https://example.visualstudio.com';
 
       // Get and validate required environment variables
-      const envProjectName = process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
+      const envProjectName = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'];
       if (!envProjectName) {
         throw new Error(
           'AZURE_DEVOPS_DEFAULT_PROJECT environment variable is required',
@@ -42,7 +43,7 @@ void describe(
       }
       projectName = envProjectName;
 
-      const envOrgUrl = process.env.AZURE_DEVOPS_ORG_URL;
+      const envOrgUrl = process.env['AZURE_DEVOPS_ORG_URL'];
       if (!envOrgUrl) {
         throw new Error(
           'AZURE_DEVOPS_ORG_URL environment variable is required',
@@ -63,10 +64,11 @@ void describe(
       if (wikis.length === 0) {
         throw new Error('No wikis available in the project');
       }
-      if (!wikis[0].name) {
+      const firstWiki = wikis[0];
+      if (!firstWiki?.name) {
         throw new Error('Wiki name is undefined');
       }
-      wikiName = wikis[0].name;
+      wikiName = firstWiki.name;
     });
 
     void describe('Happy Path Tests', () => {
@@ -85,6 +87,7 @@ void describe(
         // If pages exist, verify their structure matches WikiPageSummary interface
         if (result.length > 0) {
           const page = result[0];
+          assert.ok(page);
           assert.ok(Object.hasOwn(page, 'id'));
           assert.ok(Object.hasOwn(page, 'path'));
           assert.ok(Object.hasOwn(page, 'url'));
@@ -113,6 +116,7 @@ void describe(
         // If we have pages, verify they have expected structure
         if (allPages.length > 0) {
           const firstPage = allPages[0];
+          assert.ok(firstPage);
           assert.ok(Object.hasOwn(firstPage, 'id'));
           assert.ok(Object.hasOwn(firstPage, 'path'));
           assert.ok(Object.hasOwn(firstPage, 'url'));

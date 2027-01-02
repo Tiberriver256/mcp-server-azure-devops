@@ -35,8 +35,11 @@ void describe('BoundedEventStore', () => {
       replayed.map((r) => r.eventId),
       ['_GET_stream:2', '_GET_stream:3'],
     );
-    assert.deepEqual(replayed[0].message, makeNotification(2));
-    assert.deepEqual(replayed[1].message, makeNotification(3));
+    const [r0, r1] = replayed;
+    assert.ok(r0);
+    assert.ok(r1);
+    assert.deepEqual(r0.message, makeNotification(2));
+    assert.deepEqual(r1.message, makeNotification(3));
   });
 
   void it('replays zero events when client is already caught up to latest event', async () => {
@@ -88,7 +91,9 @@ void describe('BoundedEventStore', () => {
 
     // Only events 8, 9, 10 remain; replaying after evicted event 2 replays all 3 retained events.
     const fromEvicted: string[] = [];
-    await store.replayEventsAfter(ids[1], {
+    const secondId = ids[1];
+    assert.ok(secondId !== undefined);
+    await store.replayEventsAfter(secondId, {
       send: async (eventId) => {
         fromEvicted.push(eventId);
       },

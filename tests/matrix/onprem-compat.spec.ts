@@ -135,7 +135,7 @@ function parseApiVersion(version: string): {
   major: number;
   minor: number;
   isPreview: boolean;
-  previewRevision?: number;
+  previewRevision?: number | undefined;
 } {
   const match = API_VERSION_RE.exec(version);
   if (!match) {
@@ -275,6 +275,7 @@ void describe('On-Prem & Services Compatibility Matrix — Profile Fixture Invar
 
   void it('maintains strictly increasing max GA API versions across 2019 -> 2020 -> 2022 -> Services', () => {
     const [p2019, p2020, p2022, pServices] = ALL_PROFILES;
+    assert.ok(p2019 && p2020 && p2022 && pServices);
 
     assert.equal(p2019.apiVersions.maxGa, '5.0');
     assert.equal(p2020.apiVersions.maxGa, '6.0');
@@ -285,6 +286,7 @@ void describe('On-Prem & Services Compatibility Matrix — Profile Fixture Invar
     for (let i = 1; i < ALL_PROFILES.length; i += 1) {
       const prev = ALL_PROFILES[i - 1];
       const curr = ALL_PROFILES[i];
+      assert.ok(prev && curr);
       assert.ok(
         compareMajorMinor(
           prev.apiVersions.maxMajorMinor,
@@ -308,7 +310,7 @@ void describe('On-Prem & Services Compatibility Matrix — Profile Fixture Invar
         for (const areaName of areaNames) {
           const entries = profile.resourceLocations[areaName];
           assert.ok(
-            entries.length > 0,
+            entries && entries.length > 0,
             `Area "${areaName}" in ${profile.name} must be non-empty`,
           );
           for (const loc of entries) {
@@ -356,15 +358,15 @@ void describe('On-Prem & Services Compatibility Matrix — Profile Fixture Invar
 
       void it('aligns capabilities with presence/absence of conditional resource areas & locations', () => {
         assert.equal(
-          Boolean(profile.resourceLocations.pipelines),
+          Boolean(profile.resourceLocations['pipelines']),
           profile.capabilities.supportsPipelinesApi,
         );
         assert.equal(
-          Boolean(profile.resourceLocations.testplan),
+          Boolean(profile.resourceLocations['testplan']),
           profile.capabilities.supportsTestPlanApi,
         );
         assert.equal(
-          Boolean(profile.resourceLocations.testresults),
+          Boolean(profile.resourceLocations['testresults']),
           profile.capabilities.supportsTestResultsApi,
         );
 

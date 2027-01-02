@@ -31,7 +31,7 @@ function fakeProvider(label: string): AuthProvider {
 
 /** Authenticates `Bearer user-<name>` as <name>; anything else is a 401. */
 function fakeAuthenticator(req: {
-  headers: { authorization?: string };
+  headers: { authorization?: string | undefined };
 }): Promise<EntraRequestAuthResult> {
   const match = /^Bearer user-(\w+)$/.exec(req.headers.authorization ?? '');
   if (!match) {

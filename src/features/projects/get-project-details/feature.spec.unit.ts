@@ -225,7 +225,7 @@ void describe('getProjectDetails unit', () => {
     );
     assert.strictEqual(result.process?.name, 'Agile');
 
-    const storyFields = result.process?.workItemTypes?.[0].fields;
+    const storyFields = result.process?.workItemTypes?.[0]?.fields;
     assert.ok(storyFields);
     assert.strictEqual(storyFields.length, 1);
     assert.partialDeepStrictEqual(storyFields[0], {
@@ -235,7 +235,7 @@ void describe('getProjectDetails unit', () => {
       required: false,
     });
 
-    const bugFields = result.process?.workItemTypes?.[1].fields;
+    const bugFields = result.process?.workItemTypes?.[1]?.fields;
     assert.ok(bugFields);
     assert.strictEqual(bugFields.length, 1);
     assert.partialDeepStrictEqual(bugFields[0], {
@@ -270,7 +270,7 @@ void describe('getProjectDetails unit', () => {
       });
 
       assert.deepStrictEqual(
-        result.process?.workItemTypes?.[0].fields?.map((f) => f.name),
+        result.process?.workItemTypes?.[0]?.fields?.map((f) => f.name),
         ['Title', 'Description'],
       );
       assert.ok(stderrSpy.mock.callCount() >= 1);
@@ -389,7 +389,7 @@ void describe('getProjectDetails unit', () => {
     const result = await pendingResult;
     assert.deepStrictEqual(result.teams, mockTeams);
     assert.strictEqual(getWorkItemTypeFieldsWithReferences.mock.callCount(), 0);
-    assert.strictEqual(result.process?.workItemTypes?.[0].fields?.length, 1);
+    assert.strictEqual(result.process?.workItemTypes?.[0]?.fields?.length, 1);
   });
 
   void test('joins embedded fieldInstances and fields with bulk getFields without per-type calls', async () => {
@@ -479,7 +479,7 @@ void describe('getProjectDetails unit', () => {
     assert.strictEqual(getFields?.mock.callCount(), 1);
     assert.strictEqual(getWorkItemTypeFieldsWithReferences.mock.callCount(), 0);
 
-    assert.deepStrictEqual(result.process?.workItemTypes?.[0].fields, [
+    assert.deepStrictEqual(result.process?.workItemTypes?.[0]?.fields, [
       {
         name: 'Title',
         referenceName: 'system.title',
@@ -500,7 +500,7 @@ void describe('getProjectDetails unit', () => {
       },
     ]);
 
-    assert.deepStrictEqual(result.process?.workItemTypes?.[1].fields, [
+    assert.deepStrictEqual(result.process?.workItemTypes?.[1]?.fields, [
       {
         name: 'Story Points',
         referenceName: 'microsoft.vsts.scheduling.storypoints',
@@ -580,10 +580,10 @@ void describe('getProjectDetails unit', () => {
       includeFields: true,
     });
 
-    const mappedFields = result.process?.workItemTypes?.[0].fields ?? [];
+    const mappedFields = result.process?.workItemTypes?.[0]?.fields ?? [];
     assert.strictEqual(mappedFields.length, typeCases.length);
     for (let i = 0; i < typeCases.length; i += 1) {
-      assert.strictEqual(mappedFields[i].type, typeCases[i].expected);
+      assert.strictEqual(mappedFields[i]?.type, typeCases[i]?.expected);
     }
   });
 
@@ -649,7 +649,7 @@ void describe('getProjectDetails unit', () => {
         ['test-project', 'Bug'],
       );
 
-      assert.deepStrictEqual(result.process?.workItemTypes?.[0].fields, [
+      assert.deepStrictEqual(result.process?.workItemTypes?.[0]?.fields, [
         {
           name: 'Title',
           referenceName: 'System.Title',
@@ -660,7 +660,7 @@ void describe('getProjectDetails unit', () => {
           description: 'Short summary',
         },
       ]);
-      assert.deepStrictEqual(result.process?.workItemTypes?.[1].fields, [
+      assert.deepStrictEqual(result.process?.workItemTypes?.[1]?.fields, [
         {
           name: 'Repro Steps',
           referenceName: 'Microsoft.VSTS.TCM.ReproSteps',
@@ -773,9 +773,9 @@ void describe('getProjectDetails unit', () => {
     assert.strictEqual(getFields.mock.callCount(), 1);
     assert.strictEqual(getWorkItemTypeFieldsWithReferences.mock.callCount(), 0);
     assert.strictEqual(result.process?.workItemTypes?.length, typeCount);
-    assert.strictEqual(result.process?.workItemTypes?.[0].fields?.length, 2);
+    assert.strictEqual(result.process?.workItemTypes?.[0]?.fields?.length, 2);
     assert.strictEqual(
-      result.process?.workItemTypes?.[0].fields?.[1].type,
+      result.process?.workItemTypes?.[0]?.fields?.[1]?.type,
       'double',
     );
     // 2 waves * 50ms ≈ 100ms, well below the O(N) 8-wave baseline (~400ms)

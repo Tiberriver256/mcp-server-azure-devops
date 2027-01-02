@@ -26,10 +26,10 @@ export interface RingBufferReadResult<T> {
 }
 
 export interface BoundedRingBufferOptions {
-  readonly maxEntries?: number;
-  readonly maxAgeMs?: number;
-  readonly epoch?: string;
-  readonly now?: () => number;
+  readonly maxEntries?: number | undefined;
+  readonly maxAgeMs?: number | undefined;
+  readonly epoch?: string | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 /**
@@ -221,9 +221,10 @@ export class BoundedRingBuffer<T> {
       }
     }
 
+    const lastMatched = matched[matched.length - 1];
     const nextCursor =
-      hasMore && matched.length > 0
-        ? matched[matched.length - 1].cursor
+      hasMore && lastMatched !== undefined
+        ? lastMatched.cursor
         : this.headCursor;
 
     return {

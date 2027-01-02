@@ -112,6 +112,12 @@ const CONTRACTS: OpenApiContractFixture = JSON.parse(
   ),
 ) as OpenApiContractFixture;
 
+function getContractOperation(id: string): OpenApiOperationContract {
+  const op = CONTRACTS.operations[id];
+  assert.ok(op !== undefined, `Missing OpenAPI contract operation '${id}'`);
+  return op;
+}
+
 const PROFILE_RELEASES: ReadonlyArray<{
   readonly file: string;
   readonly release: ReleaseKey;
@@ -315,7 +321,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         refsVersion,
-        CONTRACTS.operations['git.refs.list'].apiVersionByRelease[release],
+        getContractOperation('git.refs.list').apiVersionByRelease[release],
       );
       assert.ok(refsVersion !== null);
       const branchQuery = buildListBranchesQuery({
@@ -479,7 +485,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         prVersion,
-        CONTRACTS.operations['git.pullRequests.get'].apiVersionByRelease[
+        getContractOperation('git.pullRequests.get').apiVersionByRelease[
           release
         ],
       );
@@ -522,7 +528,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         projVersion,
-        CONTRACTS.operations['core.projects.get'].apiVersionByRelease[release],
+        getContractOperation('core.projects.get').apiVersionByRelease[release],
       );
       assert.ok(projVersion !== null);
       const getProjectReq = buildGetProjectRequest({
@@ -546,7 +552,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         wikisVersion,
-        CONTRACTS.operations['wiki.wikis.create'].apiVersionByRelease[release],
+        getContractOperation('wiki.wikis.create').apiVersionByRelease[release],
       );
       assert.ok(wikisVersion !== null);
       for (const wikiType of CONTRACTS.enums.WikiType) {
@@ -585,7 +591,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         wikiPagesVersion,
-        CONTRACTS.operations['wiki.pages.get'].apiVersionByRelease[release],
+        getContractOperation('wiki.pages.get').apiVersionByRelease[release],
       );
       assert.ok(wikiPagesVersion !== null);
       const getWikiPageReq = buildGetWikiPageRequest({
@@ -675,7 +681,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         pagesBatchVersion,
-        CONTRACTS.operations['wiki.pagesBatch.get'].apiVersionByRelease[
+        getContractOperation('wiki.pagesBatch.get').apiVersionByRelease[
           release
         ],
       );
@@ -707,7 +713,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         codeSearchVersion,
-        CONTRACTS.operations['search.code.fetch'].apiVersionByRelease[release],
+        getContractOperation('search.code.fetch').apiVersionByRelease[release],
       );
       assert.ok(codeSearchVersion !== null);
       const codeSearchReq = buildCodeSearchRequest({
@@ -788,7 +794,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         wikiSearchVersion,
-        CONTRACTS.operations['search.wiki.fetch'].apiVersionByRelease[release],
+        getContractOperation('search.wiki.fetch').apiVersionByRelease[release],
       );
       assert.ok(wikiSearchVersion !== null);
       const wikiSearchReq = buildWikiSearchRequest({
@@ -817,7 +823,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
 
       // Services org-wide wiki search (no project segment) with populated filters
       const wikiAllowedBody = new Set(
-        CONTRACTS.operations['search.wiki.fetch'].bodyProperties,
+        getContractOperation('search.wiki.fetch').bodyProperties,
       );
       const wikiOrgWideReq = buildWikiSearchRequest({
         baseUrls,
@@ -889,7 +895,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         witSearchVersion,
-        CONTRACTS.operations['search.workItem.fetch'].apiVersionByRelease[
+        getContractOperation('search.workItem.fetch').apiVersionByRelease[
           release
         ],
       );
@@ -929,7 +935,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
 
       // Services org-wide work item search (no project segment) with populated filters and orderBy
       const witAllowedBody = new Set(
-        CONTRACTS.operations['search.workItem.fetch'].bodyProperties,
+        getContractOperation('search.workItem.fetch').bodyProperties,
       );
       const witOrgWideReq = buildWorkItemSearchRequest({
         baseUrls,
@@ -1014,10 +1020,8 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
         '28010c54-d0c0-4c89-a5b0-1c9e188b9fb7',
         'identities',
       );
-      const imsContractVersion =
-        CONTRACTS.operations['ims.identities.read'].apiVersionByRelease[
-          release
-        ];
+      const imsContractVersion = getContractOperation('ims.identities.read')
+        .apiVersionByRelease[release];
       if (release === '5.0') {
         assert.strictEqual(imsContractVersion, null);
         assert.strictEqual(imsVersion, '5.0');
@@ -1058,7 +1062,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       );
       assert.strictEqual(
         stageVersion,
-        CONTRACTS.operations['build.stages.update'].apiVersionByRelease[
+        getContractOperation('build.stages.update').apiVersionByRelease[
           release
         ],
       );
@@ -1106,7 +1110,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
     const listOrgProfileReq = buildListOrganizationsProfileRequest(orgUrl);
     assert.strictEqual(
       new URL(listOrgProfileReq.url).host,
-      CONTRACTS.operations['profile.profiles.get'].host,
+      getContractOperation('profile.profiles.get').host,
     );
     assertMatchesOpenApiContract({
       contractId: 'profile.profiles.get',
@@ -1119,7 +1123,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
       buildListOrganizationsAccountsRequest('member-123');
     assert.strictEqual(
       new URL(listOrgAccountsReq.url).host,
-      CONTRACTS.operations['account.accounts.list'].host,
+      getContractOperation('account.accounts.list').host,
     );
     assertMatchesOpenApiContract({
       contractId: 'account.accounts.list',
@@ -1135,10 +1139,12 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
     assert.strictEqual(getMeUrl.pathname, `/${org}/_apis/profile/profiles/me`);
     assert.strictEqual(
       getMeUrl.searchParams.get('api-version'),
-      CONTRACTS.operations['profile.profiles.get'].apiVersionByRelease['7.1'],
+      getContractOperation('profile.profiles.get').apiVersionByRelease['7.1'],
     );
     const profileAllowedQuery = new Set(
-      CONTRACTS.operations['profile.profiles.get'].queryParamsByRelease['7.1'],
+      getContractOperation('profile.profiles.get').queryParamsByRelease[
+        '7.1'
+      ] ?? [],
     );
     for (const key of getMeUrl.searchParams.keys()) {
       assert.ok(profileAllowedQuery.has(key));
@@ -1512,8 +1518,8 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
             {
               projectId: 'Demo',
               pipelineId: 7,
-              branch: filterBranch ?? undefined,
-              state: filterState ?? undefined,
+              ...(filterBranch ? { branch: filterBranch } : {}),
+              ...(filterState ? { state: filterState } : {}),
               top,
               orderBy: 'createdDate desc',
             },
@@ -1557,9 +1563,10 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
 
           for (let i = 0; i < listed.runs.length; i += 1) {
             const run = listed.runs[i];
+            assert.ok(run !== undefined);
             if (expectedRef) {
               assert.strictEqual(
-                run.resources?.repositories?.self?.refName?.toLowerCase(),
+                run.resources?.repositories?.['self']?.refName?.toLowerCase(),
                 expectedRef.toLowerCase(),
               );
             }
@@ -1574,6 +1581,8 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
               assert.strictEqual(actualState, filterState.toLowerCase());
             }
             if (i > 0) {
+              const prevRun = listed.runs[i - 1];
+              assert.ok(prevRun !== undefined);
               const toEpochMs = (raw: unknown): number =>
                 typeof raw === 'object' &&
                 raw !== null &&
@@ -1581,7 +1590,7 @@ void describe('Azure DevOps M279 OpenAPI spec-driven differential & Hegel contra
                 typeof raw.getTime === 'function'
                   ? Number(raw.getTime())
                   : Date.parse(String(raw));
-              const prevMs = toEpochMs(listed.runs[i - 1].createdDate);
+              const prevMs = toEpochMs(prevRun.createdDate);
               const currMs = toEpochMs(run.createdDate);
               assert.ok(
                 prevMs >= currMs,

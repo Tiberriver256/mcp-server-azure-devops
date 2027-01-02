@@ -248,6 +248,9 @@ export class BoundedEventStore implements EventStore {
     const firstEvent = bucket.buffer[bucket.start];
     const lastOffset = (bucket.start + bucket.count - 1) % bucket.buffer.length;
     const lastEvent = bucket.buffer[lastOffset];
+    if (firstEvent === undefined || lastEvent === undefined) {
+      return parsed.streamId;
+    }
 
     if (parsed.seq >= lastEvent.seq) {
       return parsed.streamId;
@@ -260,7 +263,10 @@ export class BoundedEventStore implements EventStore {
     const toReplay: StoredEvent[] = [];
     for (let i = startOffset; i < bucket.count; i += 1) {
       const idx = (bucket.start + i) % bucket.buffer.length;
-      toReplay.push(bucket.buffer[idx]);
+      const stored = bucket.buffer[idx];
+      if (stored !== undefined) {
+        toReplay.push(stored);
+      }
     }
 
     for (const event of toReplay) {

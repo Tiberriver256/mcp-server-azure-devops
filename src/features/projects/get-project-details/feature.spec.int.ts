@@ -28,7 +28,7 @@ void describe(
       }
       connection = testConnection;
       projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
     });
 
     void test('should retrieve basic project details from Azure DevOps', async () => {
@@ -65,6 +65,7 @@ void describe(
       // There should be at least one team (the default team)
       if (result.teams && result.teams.length > 0) {
         const team = result.teams[0];
+        assert.ok(team);
         assert.notStrictEqual(team.id, undefined);
         assert.notStrictEqual(team.name, undefined);
         assert.notStrictEqual(team.url, undefined);
@@ -104,6 +105,7 @@ void describe(
         result.process.workItemTypes.length > 0
       ) {
         const workItemType = result.process.workItemTypes[0];
+        assert.ok(workItemType);
         assert.notStrictEqual(workItemType.name, undefined);
         assert.notStrictEqual(workItemType.description, undefined);
         assert.notStrictEqual(workItemType.states, undefined);
@@ -130,12 +132,14 @@ void describe(
         result.process.workItemTypes.length > 0
       ) {
         const workItemType = result.process.workItemTypes[0];
+        assert.ok(workItemType);
         assert.notStrictEqual(workItemType.fields, undefined);
         assert.strictEqual(Array.isArray(workItemType.fields), true);
 
         // There should be at least one field (like Title)
         if (workItemType.fields && workItemType.fields.length > 0) {
           const field = workItemType.fields[0];
+          assert.ok(field);
           assert.notStrictEqual(field.name, undefined);
           assert.notStrictEqual(field.referenceName, undefined);
         }

@@ -7,44 +7,48 @@ import {
 
 export interface ResolvePullRequestRepositoryOptions {
   readonly pullRequestId: number;
-  readonly repositoryId?: string;
-  readonly projectId?: string;
+  readonly repositoryId?: string | undefined;
+  readonly projectId?: string | undefined;
   /**
    * Trim `repositoryId` before checking whether it is present.
    * Defaults to `false`.
    */
-  readonly trimRepositoryId?: boolean;
+  readonly trimRepositoryId?: boolean | undefined;
   /**
    * Always fetch the pull request even when `repositoryId` is already provided
    * (using `gitApi.getPullRequest` when `repositoryId` is present, or
    * `gitApi.getPullRequestById` when omitted).
    * Defaults to `false`.
    */
-  readonly alwaysFetch?: boolean;
+  readonly alwaysFetch?: boolean | undefined;
   /**
    * Throw `AzureDevOpsResourceNotFoundError` when a pull request lookup returns
    * `null` or `undefined`.
    * Defaults to `false`.
    */
-  readonly throwIfNotFound?: boolean;
+  readonly throwIfNotFound?: boolean | undefined;
   /**
    * Optional validation hook invoked immediately after a pull request is fetched
    * (and after the not-found check, if enabled) and before checking for a
    * missing `repositoryId`.
    */
-  readonly validatePullRequest?: (pullRequest: GitPullRequest) => void;
+  readonly validatePullRequest?:
+    | ((pullRequest: GitPullRequest) => void)
+    | undefined;
   /**
    * Factory for the error thrown when `repositoryId` cannot be resolved.
    * Defaults to `AzureDevOpsValidationError` with message
    * `Unable to determine repositoryId for pull request ${pullRequestId}`.
    */
-  readonly createMissingRepositoryError?: (pullRequestId: number) => Error;
+  readonly createMissingRepositoryError?:
+    | ((pullRequestId: number) => Error)
+    | undefined;
 }
 
 export interface ResolvedPullRequestRepository {
   readonly repositoryId: string;
-  readonly projectId?: string;
-  readonly pullRequest?: GitPullRequest;
+  readonly projectId?: string | undefined;
+  readonly pullRequest?: GitPullRequest | undefined;
 }
 
 export interface ResolvedPullRequestWithEntity extends ResolvedPullRequestRepository {

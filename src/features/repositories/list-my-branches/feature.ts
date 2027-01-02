@@ -22,13 +22,13 @@ import type {
 
 export interface ListMyBranchesOptions {
   readonly projectId: string;
-  readonly repositoryId?: string;
-  readonly filter?: string;
-  readonly filterContains?: string;
-  readonly includeStatuses?: boolean;
-  readonly includeStats?: boolean;
-  readonly top?: number;
-  readonly maxRepositories?: number;
+  readonly repositoryId?: string | undefined;
+  readonly filter?: string | undefined;
+  readonly filterContains?: string | undefined;
+  readonly includeStatuses?: boolean | undefined;
+  readonly includeStats?: boolean | undefined;
+  readonly top?: number | undefined;
+  readonly maxRepositories?: number | undefined;
 }
 
 const REPO_FANOUT_CONCURRENCY = 5;

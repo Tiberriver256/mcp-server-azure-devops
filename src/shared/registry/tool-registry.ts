@@ -196,9 +196,7 @@ function normalizeJsonValue(
     }
 
     const out: Record<string, unknown> = {};
-    const entries: Array<[string, unknown]> = Object.entries(value);
-    for (let i = 0; i < entries.length; i += 1) {
-      const [propKey, propValue] = entries[i];
+    for (const [propKey, propValue] of Object.entries(value)) {
       const normalized = normalizeJsonValue(propValue, seen, propKey);
       if (normalized === OMIT_JSON_VALUE) {
         continue;
@@ -245,24 +243,24 @@ function isMcpToolResult(value: unknown): value is McpToolResult {
   if (!isPlainRecord(value) || !('content' in value)) {
     return false;
   }
-  if (!Array.isArray(value.content) || value.content.length === 0) {
+  if (!Array.isArray(value['content']) || value['content'].length === 0) {
     return false;
   }
   if (
     'isError' in value &&
-    value.isError !== undefined &&
-    typeof value.isError !== 'boolean'
+    value['isError'] !== undefined &&
+    typeof value['isError'] !== 'boolean'
   ) {
     return false;
   }
   if (
     'structuredContent' in value &&
-    value.structuredContent !== undefined &&
-    !isPlainRecord(value.structuredContent)
+    value['structuredContent'] !== undefined &&
+    !isPlainRecord(value['structuredContent'])
   ) {
     return false;
   }
-  return value.content.every(isTextContentBlock);
+  return value['content'].every(isTextContentBlock);
 }
 
 /**

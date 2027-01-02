@@ -236,38 +236,38 @@ export const extractPipelineReferenceFromObject = (
   const candidate: PipelineReference = {};
 
   const pipelineId = parseNumeric(
-    object.pipelineId ?? getRecordProperty(object, 'pipeline')?.id,
+    object['pipelineId'] ?? getRecordProperty(object, 'pipeline')?.['id'],
   );
   if (pipelineId !== undefined) {
     candidate.pipelineId = pipelineId;
   }
 
   const definitionId = parseNumeric(
-    object.definitionId ??
-      object.buildDefinitionId ??
-      object.pipelineDefinitionId ??
-      getRecordProperty(object, 'definition')?.id,
+    object['definitionId'] ??
+      object['buildDefinitionId'] ??
+      object['pipelineDefinitionId'] ??
+      getRecordProperty(object, 'definition')?.['id'],
   );
   if (definitionId !== undefined) {
     candidate.definitionId = definitionId;
   }
 
   const runId = parseNumeric(
-    object.runId ??
-      object.buildId ??
-      object.stageRunId ??
-      object.jobRunId ??
-      object.planId,
+    object['runId'] ??
+      object['buildId'] ??
+      object['stageRunId'] ??
+      object['jobRunId'] ??
+      object['planId'],
   );
   if (runId !== undefined) {
     candidate.runId = runId;
   }
 
   const buildId = parseNumeric(
-    object.buildId ??
-      getRecordProperty(object, 'build')?.id ??
-      parseIdFromUri(extractString(object.buildUri)) ??
-      parseIdFromUri(extractString(object.uri)),
+    object['buildId'] ??
+      getRecordProperty(object, 'build')?.['id'] ??
+      parseIdFromUri(extractString(object['buildUri'])) ??
+      parseIdFromUri(extractString(object['uri'])),
   );
   if (buildId !== undefined) {
     candidate.buildId = candidate.buildId ?? buildId;
@@ -277,15 +277,15 @@ export const extractPipelineReferenceFromObject = (
   }
 
   const displayName =
-    extractString(object.displayName) ?? extractString(object.name);
+    extractString(object['displayName']) ?? extractString(object['name']);
   if (displayName) {
     candidate.displayName = displayName;
   }
 
   const targetUrl =
-    extractString(object.targetUrl) ??
-    extractString(object.url) ??
-    extractString(object.href);
+    extractString(object['targetUrl']) ??
+    extractString(object['url']) ??
+    extractString(object['href']);
 
   return mergePipelineReferences(
     candidate,
@@ -341,18 +341,28 @@ export const mapStatusRecord = (
     extractPipelineReferenceFromObject(status.properties),
   );
 
+  const createdDate = toIsoString(status.creationDate);
+  const updatedDate = toIsoString(status.updatedDate);
+  const targetUrl = status.targetUrl ?? pipeline?.targetUrl;
+
   return {
-    id: status.id,
+    ...(status.id !== undefined ? { id: status.id } : {}),
     state: formatEnumValue(status.state, gitStatusStateMap),
-    description: status.description,
+    ...(status.description !== undefined
+      ? { description: status.description }
+      : {}),
     context: {
-      name: status.context?.name,
-      genre: status.context?.genre,
+      ...(status.context?.name !== undefined
+        ? { name: status.context.name }
+        : {}),
+      ...(status.context?.genre !== undefined
+        ? { genre: status.context.genre }
+        : {}),
     },
-    createdDate: toIsoString(status.creationDate),
-    updatedDate: toIsoString(status.updatedDate),
-    targetUrl: status.targetUrl ?? pipeline?.targetUrl,
-    pipeline,
+    ...(createdDate !== undefined ? { createdDate } : {}),
+    ...(updatedDate !== undefined ? { updatedDate } : {}),
+    ...(targetUrl !== undefined ? { targetUrl } : {}),
+    ...(pipeline !== undefined ? { pipeline } : {}),
   };
 };
 
@@ -372,34 +382,57 @@ export const mapEvaluationRecord = (
     extractPipelineReferenceFromObject(settings),
     extractPipelineReferenceFromObject(context),
     parsePipelineReferenceFromUrl(
-      extractString(settings.targetUrl) ?? extractString(context.targetUrl),
+      extractString(settings['targetUrl']) ??
+        extractString(context['targetUrl']),
     ),
   );
 
   const displayName =
-    extractString(settings.displayName) ??
-    extractString(context.displayName) ??
+    extractString(settings['displayName']) ??
+    extractString(context['displayName']) ??
     evaluation.configuration?.type?.displayName;
 
   const targetUrl =
     pipeline?.targetUrl ??
-    extractString(context.targetUrl) ??
-    extractString(settings.targetUrl);
+    extractString(context['targetUrl']) ??
+    extractString(settings['targetUrl']);
+
+  const startedDate = toIsoString(evaluation.startedDate);
+  const completedDate = toIsoString(evaluation.completedDate);
+  const message =
+    extractString(context['message']) ?? extractString(settings['message']);
 
   return {
-    evaluationId: evaluation.evaluationId,
+    ...(evaluation.evaluationId !== undefined
+      ? { evaluationId: evaluation.evaluationId }
+      : {}),
     status: formatEnumValue(evaluation.status, policyStatusMap),
-    isBlocking: evaluation.configuration?.isBlocking,
-    isEnabled: evaluation.configuration?.isEnabled,
-    configurationId: evaluation.configuration?.id,
-    configurationRevision: evaluation.configuration?.revision,
-    configurationTypeId: evaluation.configuration?.type?.id,
-    configurationTypeDisplayName: evaluation.configuration?.type?.displayName,
-    displayName,
-    startedDate: toIsoString(evaluation.startedDate),
-    completedDate: toIsoString(evaluation.completedDate),
-    message: extractString(context.message) ?? extractString(settings.message),
-    targetUrl,
-    pipeline,
+    ...(evaluation.configuration?.isBlocking !== undefined
+      ? { isBlocking: evaluation.configuration.isBlocking }
+      : {}),
+    ...(evaluation.configuration?.isEnabled !== undefined
+      ? { isEnabled: evaluation.configuration.isEnabled }
+      : {}),
+    ...(evaluation.configuration?.id !== undefined
+      ? { configurationId: evaluation.configuration.id }
+      : {}),
+    ...(evaluation.configuration?.revision !== undefined
+      ? { configurationRevision: evaluation.configuration.revision }
+      : {}),
+    ...(evaluation.configuration?.type?.id !== undefined
+      ? { configurationTypeId: evaluation.configuration.type.id }
+      : {}),
+    ...(evaluation.configuration?.type?.displayName !== undefined
+      ? {
+          configurationTypeDisplayName:
+            evaluation.configuration.type.displayName,
+        }
+      : {}),
+    ...(displayName !== undefined ? { displayName } : {}),
+    ...(startedDate !== undefined ? { startedDate } : {}),
+    ...(completedDate !== undefined ? { completedDate } : {}),
+    ...(message !== undefined ? { message } : {}),
+    ...(targetUrl !== undefined ? { targetUrl } : {}),
+    ...(pipeline !== undefined ? { pipeline } : {}),
   };
 };

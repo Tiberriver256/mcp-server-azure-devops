@@ -213,7 +213,7 @@ void describe('my-work-items-query pure core unit tests', () => {
 
   void it('filters, sorts, and paginates recent activity items accurately', () => {
     const raw = [
-      { id: undefined, title: 'Missing ID' },
+      { title: 'Missing ID' },
       {
         id: 10,
         title: 'Visited bug',

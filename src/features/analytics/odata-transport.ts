@@ -80,8 +80,8 @@ export async function executeAnalyticsHttpRequest<T>(
     return await ctx.http.request<T>({
       method: options.method,
       url: options.url,
-      query: options.query,
-      body: options.body,
+      ...(options.query !== undefined ? { query: options.query } : {}),
+      ...(options.body !== undefined ? { body: options.body } : {}),
       responseType: options.responseType,
       headers: {
         ...options.headers,

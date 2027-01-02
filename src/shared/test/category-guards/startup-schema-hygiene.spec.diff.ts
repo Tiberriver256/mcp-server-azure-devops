@@ -101,7 +101,7 @@ function unwrapTsExpression(node: unknown): AstNode | null {
       current.type === 'TSSatisfiesExpression' ||
       current.type === 'ParenthesizedExpression'
     ) {
-      current = current.expression;
+      current = current['expression'];
       continue;
     }
     return current;
@@ -116,30 +116,31 @@ function readLiteralPrimitive(node: unknown): string | number | null {
   }
   if (
     unwrapped.type === 'Literal' &&
-    (typeof unwrapped.value === 'string' || typeof unwrapped.value === 'number')
+    (typeof unwrapped['value'] === 'string' ||
+      typeof unwrapped['value'] === 'number')
   ) {
-    return unwrapped.value;
+    return unwrapped['value'];
   }
   if (
     unwrapped.type === 'UnaryExpression' &&
-    unwrapped.operator === '-' &&
-    isAstNode(unwrapped.argument) &&
-    unwrapped.argument.type === 'Literal' &&
-    typeof unwrapped.argument.value === 'number'
+    unwrapped['operator'] === '-' &&
+    isAstNode(unwrapped['argument']) &&
+    unwrapped['argument'].type === 'Literal' &&
+    typeof unwrapped['argument']['value'] === 'number'
   ) {
-    return -unwrapped.argument.value;
+    return -unwrapped['argument']['value'];
   }
   return null;
 }
 
 function readPropertyKey(prop: AstNode): string | null {
-  if (prop.computed === true) {
+  if (prop['computed'] === true) {
     return null;
   }
-  if (isAstNode(prop.key) && prop.key.type === 'Identifier') {
-    return typeof prop.key.name === 'string' ? prop.key.name : null;
+  if (isAstNode(prop['key']) && prop['key'].type === 'Identifier') {
+    return typeof prop['key']['name'] === 'string' ? prop['key']['name'] : null;
   }
-  const lit = readLiteralPrimitive(prop.key);
+  const lit = readLiteralPrimitive(prop['key']);
   return lit !== null ? String(lit) : null;
 }
 
@@ -164,23 +165,23 @@ function extractConstObjectMap(
     }
     if (
       node.type === 'VariableDeclarator' &&
-      isAstNode(node.id) &&
-      node.id.type === 'Identifier' &&
-      node.id.name === constName
+      isAstNode(node['id']) &&
+      node['id'].type === 'Identifier' &&
+      node['id']['name'] === constName
     ) {
-      const init = unwrapTsExpression(node.init);
+      const init = unwrapTsExpression(node['init']);
       if (
         init &&
         init.type === 'ObjectExpression' &&
-        Array.isArray(init.properties)
+        Array.isArray(init['properties'])
       ) {
         const result: Record<string, string | number> = {};
-        for (const prop of init.properties) {
+        for (const prop of init['properties']) {
           if (!isAstNode(prop) || prop.type !== 'Property') {
             continue;
           }
           const key = readPropertyKey(prop);
-          const value = readLiteralPrimitive(prop.value);
+          const value = readLiteralPrimitive(prop['value']);
           if (key !== null && value !== null) {
             result[key] = value;
           }
@@ -303,57 +304,59 @@ function extractTopLevelNumericConstMapNames(
     return [];
   }
   const names: string[] = [];
-  const body = Array.isArray(parsed.program.body) ? parsed.program.body : [];
+  const body = Array.isArray(parsed.program['body'])
+    ? parsed.program['body']
+    : [];
   for (const stmt of body) {
     if (!isAstNode(stmt)) {
       continue;
     }
     const decl =
-      stmt.type === 'ExportNamedDeclaration' && isAstNode(stmt.declaration)
-        ? stmt.declaration
+      stmt.type === 'ExportNamedDeclaration' && isAstNode(stmt['declaration'])
+        ? stmt['declaration']
         : stmt;
     if (
       decl.type !== 'VariableDeclaration' ||
-      decl.kind !== 'const' ||
-      !Array.isArray(decl.declarations)
+      decl['kind'] !== 'const' ||
+      !Array.isArray(decl['declarations'])
     ) {
       continue;
     }
-    for (const declarator of decl.declarations) {
+    for (const declarator of decl['declarations']) {
       if (
         !isAstNode(declarator) ||
         declarator.type !== 'VariableDeclarator' ||
-        !isAstNode(declarator.id) ||
-        declarator.id.type !== 'Identifier' ||
-        typeof declarator.id.name !== 'string'
+        !isAstNode(declarator['id']) ||
+        declarator['id'].type !== 'Identifier' ||
+        typeof declarator['id']['name'] !== 'string'
       ) {
         continue;
       }
-      const init = unwrapTsExpression(declarator.init);
+      const init = unwrapTsExpression(declarator['init']);
       if (
         !init ||
         init.type !== 'ObjectExpression' ||
-        !Array.isArray(init.properties) ||
-        init.properties.length < 2
+        !Array.isArray(init['properties']) ||
+        init['properties'].length < 2
       ) {
         continue;
       }
-      const props = init.properties.filter(
+      const props = init['properties'].filter(
         (prop): prop is AstNode => isAstNode(prop) && prop.type === 'Property',
       );
-      if (props.length !== init.properties.length) {
+      if (props.length !== init['properties'].length) {
         continue;
       }
       const allNumericValues = props.every(
-        (prop) => typeof readLiteralPrimitive(prop.value) === 'number',
+        (prop) => typeof readLiteralPrimitive(prop['value']) === 'number',
       );
       const allNumericKeysToString = props.every((prop) => {
         const key = readPropertyKey(prop);
-        const value = readLiteralPrimitive(prop.value);
+        const value = readLiteralPrimitive(prop['value']);
         return key !== null && /^-?\d+$/.test(key) && typeof value === 'string';
       });
       if (allNumericValues || allNumericKeysToString) {
-        names.push(declarator.id.name);
+        names.push(declarator['id']['name']);
       }
     }
   }
@@ -399,7 +402,7 @@ function mutateEveryNestedContainer(value: unknown): void {
         record[key] = !record[key];
       }
     }
-    record.__injected__ = true;
+    record['__injected__'] = true;
   }
 }
 
@@ -926,9 +929,11 @@ void describe('Category 1 — Output Defensive-Isolation & Boundary Safety', () 
       1,
       `jsonToolResult evaluated nested getter ${nestedReads} times (expected 1)`,
     );
-    assert.strictEqual(res.structuredContent?.title, 'top-1');
+    assert.strictEqual(res.structuredContent?.['title'], 'top-1');
+    const firstContent = res.content[0];
+    assert.ok(firstContent !== undefined);
     assert.deepStrictEqual(
-      JSON.parse(res.content[0].text),
+      JSON.parse(firstContent.text),
       res.structuredContent,
     );
 
@@ -948,7 +953,7 @@ void describe('Category 1 — Output Defensive-Isolation & Boundary Safety', () 
       1,
       `textToolResult evaluated getter ${textReads} times (expected 1)`,
     );
-    assert.strictEqual(textRes.structuredContent?.summary, 'summary-1');
+    assert.strictEqual(textRes.structuredContent?.['summary'], 'summary-1');
   });
 
   void it('proves enumerable getters on plain input objects are evaluated at most once during formatToolResult with includeStructuredContent', () => {
@@ -968,9 +973,11 @@ void describe('Category 1 — Output Defensive-Isolation & Boundary Safety', () 
       1,
       `formatToolResult evaluated getter ${getterReads} times (expected 1 — single-pass normalization must feed both text and structuredContent)`,
     );
-    assert.strictEqual(res.structuredContent?.dynamicValue, 'val-1');
+    assert.strictEqual(res.structuredContent?.['dynamicValue'], 'val-1');
+    const firstFormatted = res.content[0];
+    assert.ok(firstFormatted !== undefined);
     assert.deepStrictEqual(
-      JSON.parse(res.content[0].text),
+      JSON.parse(firstFormatted.text),
       res.structuredContent,
     );
   });
@@ -1008,7 +1015,7 @@ void describe('Category 1 — Output Defensive-Isolation & Boundary Safety', () 
         true,
         'own __proto__ key must be preserved as a safe own data property',
       );
-      const nested = res.structuredContent.nested as Record<string, unknown>;
+      const nested = res.structuredContent['nested'] as Record<string, unknown>;
       assert.strictEqual(
         Object.getPrototypeOf(nested),
         Object.prototype,
@@ -1150,10 +1157,9 @@ void describe('Category 1 — Output Defensive-Isolation & Boundary Safety', () 
     ]) {
       assert.deepStrictEqual(res.structuredContent, expectedBoxed);
     }
-    assert.deepStrictEqual(
-      JSON.parse(jsonToolResult(boxedPayload).content[0].text),
-      expectedBoxed,
-    );
+    const boxedContent = jsonToolResult(boxedPayload).content[0];
+    assert.ok(boxedContent !== undefined);
+    assert.deepStrictEqual(JSON.parse(boxedContent.text), expectedBoxed);
 
     const boxedBigIntPayloads: Array<Record<string, unknown>> = [
       { value: Object(1n) },

@@ -96,7 +96,7 @@ function extractHeadingSlugs(markdown: string): Set<string> {
       continue;
     }
     const match = /^#{1,6}\s+(.+?)\s*#*$/.exec(line);
-    if (!match) {
+    if (!match || match[1] === undefined) {
       continue;
     }
     const base = slugifyGitHubHeading(match[1]);
@@ -115,6 +115,9 @@ function extractMarkdownLinks(
   const lines = markdown.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = lines[i];
+    if (rawLine === undefined) {
+      continue;
+    }
     if (/^\s*```/.test(rawLine)) {
       inFence = !inFence;
       continue;
@@ -163,7 +166,9 @@ function collectRuntimeEnvVarsFromSource(): string[] {
     const text = readRepoFile(file);
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text)) !== null) {
-      vars.add(match[1]);
+      if (match[1] !== undefined) {
+        vars.add(match[1]);
+      }
     }
   }
   // Standard @azure/identity service principal env vars supported by azure-identity
@@ -179,10 +184,14 @@ function collectRuntimeCliFlagsFromSource(): string[] {
   const flags = new Set<string>();
 
   for (const match of runtimeSrc.matchAll(/case\s+'(--[a-z0-9-]+)':/g)) {
-    flags.add(match[1]);
+    if (match[1] !== undefined) {
+      flags.add(match[1]);
+    }
   }
   for (const match of filterSrc.matchAll(/case\s+'(--[a-z0-9-]+)':/g)) {
-    flags.add(match[1]);
+    if (match[1] !== undefined) {
+      flags.add(match[1]);
+    }
   }
   return [...flags].sort();
 }
@@ -259,12 +268,17 @@ function extractYamlJobBlock(workflowYaml: string, jobName: string): string {
   if (startIdx === -1) {
     return '';
   }
-  const block: string[] = [lines[startIdx]];
+  const startLine = lines[startIdx];
+  if (startLine === undefined) {
+    return '';
+  }
+  const block: string[] = [startLine];
   for (let i = startIdx + 1; i < lines.length; i += 1) {
-    if (/^ {2}[a-zA-Z0-9_-]+:\s*$/.test(lines[i])) {
+    const line = lines[i];
+    if (line === undefined || /^ {2}[a-zA-Z0-9_-]+:\s*$/.test(line)) {
       break;
     }
-    block.push(lines[i]);
+    block.push(line);
   }
   return block.join('\n');
 }
@@ -288,7 +302,7 @@ function extractToolSections(markdown: string): Map<string, string> {
     }
     if (!inFence) {
       const h3 = /^###\s+`([a-z0-9_]+)`\s*$/.exec(line.trim());
-      if (h3) {
+      if (h3 && h3[1] !== undefined) {
         flush();
         currentTool = h3[1];
         buffer = [line];
@@ -339,7 +353,9 @@ void describe('Documentation Integrity Suite', () => {
 
       const missing: string[] = [];
       for (const [toolset, tools] of Object.entries(registry)) {
-        const fileName = path.posix.basename(TOOLSET_DOC_FILES[toolset]);
+        const docRel = TOOLSET_DOC_FILES[toolset];
+        assert.ok(docRel, `No doc mapping defined for toolset '${toolset}'`);
+        const fileName = path.posix.basename(docRel);
         for (const tool of tools) {
           const linkPattern = `[\`${tool.name}\`](./${fileName}#${tool.name})`;
           if (!indexDoc.includes(linkPattern)) {
@@ -368,6 +384,7 @@ void describe('Documentation Integrity Suite', () => {
       const errors: string[] = [];
       for (const [toolset, tools] of Object.entries(registry)) {
         const docRel = TOOLSET_DOC_FILES[toolset];
+        assert.ok(docRel, `No doc mapping defined for toolset '${toolset}'`);
         const content = readRepoFile(docRel);
         const sections = extractToolSections(content);
 
@@ -421,7 +438,11 @@ void describe('Documentation Integrity Suite', () => {
 
         for (const block of blocks) {
           const nameMatch = /name:\s*'([^']+)'/.exec(block);
-          if (!nameMatch || !block.includes('ctx.resolveProjectId(')) {
+          if (
+            !nameMatch ||
+            nameMatch[1] === undefined ||
+            !block.includes('ctx.resolveProjectId(')
+          ) {
             continue;
           }
           const toolName = nameMatch[1];
@@ -432,7 +453,7 @@ void describe('Documentation Integrity Suite', () => {
           const projRow = /\|\s*`projectId`\s*\|[^|]+\|\s*([^|]+?)\s*\|/.exec(
             section,
           );
-          const requiredValue = projRow?.[1].trim();
+          const requiredValue = projRow?.[1]?.trim();
           if (requiredValue !== 'Conditional' && requiredValue !== 'Yes') {
             errors.push(
               `${docRel} (${toolName}): handler calls ctx.resolveProjectId() but projectId Required column is '${requiredValue ?? 'missing'}' (expected 'Conditional' or 'Yes')`,
@@ -576,6 +597,7 @@ void describe('Documentation Integrity Suite', () => {
 
       for (const [toolset, tools] of Object.entries(registry)) {
         const docRel = TOOLSET_DOC_FILES[toolset];
+        assert.ok(docRel, `No doc mapping defined for toolset '${toolset}'`);
         const sections = extractToolSections(readRepoFile(docRel));
 
         for (const tool of tools) {
@@ -665,6 +687,7 @@ void describe('Documentation Integrity Suite', () => {
       const errors: string[] = [];
       for (const [toolset, tools] of Object.entries(registry)) {
         const docRel = TOOLSET_DOC_FILES[toolset];
+        assert.ok(docRel, `No doc mapping defined for toolset '${toolset}'`);
         const sections = extractToolSections(readRepoFile(docRel));
 
         for (const tool of tools) {
@@ -750,6 +773,7 @@ void describe('Documentation Integrity Suite', () => {
         'Could not find Supported flags error string',
       );
       const unknownFlagText = unknownFlagMatch[1];
+      assert.ok(unknownFlagText !== undefined);
 
       const flags = collectRuntimeCliFlagsFromSource();
       const missingDoc = flags.filter((f) => !configDoc.includes(`\`${f}\``));
@@ -820,7 +844,7 @@ void describe('Documentation Integrity Suite', () => {
         const content = readRepoFile(docRel);
         for (const match of content.matchAll(/\bnpm run ([a-zA-Z0-9:_-]+)/g)) {
           const scriptName = match[1];
-          if (!(scriptName in pkg.scripts)) {
+          if (scriptName !== undefined && !(scriptName in pkg.scripts)) {
             badScripts.push(
               `${docRel}: unknown script 'npm run ${scriptName}'`,
             );
@@ -968,13 +992,17 @@ void describe('Documentation Integrity Suite', () => {
       for (const relPath of proxyTargets) {
         const lines = readRepoFile(relPath).split(/\r?\n/);
         for (let i = 0; i < lines.length; i += 1) {
-          const trimmed = lines[i].trim();
+          const line = lines[i];
+          if (line === undefined) {
+            continue;
+          }
+          const trimmed = line.trim();
           if (trimmed.startsWith('#')) {
             continue;
           }
           const envMatch =
             /AZURE_DEVOPS_TRUSTED_PROXIES=("?)([^"\s\\]+)\1/.exec(trimmed);
-          if (envMatch) {
+          if (envMatch && envMatch[2] !== undefined) {
             const assigned = envMatch[2];
             if (
               /^\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?$/.test(assigned) &&
@@ -988,7 +1016,7 @@ void describe('Documentation Integrity Suite', () => {
           const cliMatch = /--trusted-proxies(?:=|\s+)("?)([^"\s\\]+)\1/.exec(
             trimmed,
           );
-          if (cliMatch) {
+          if (cliMatch && cliMatch[2] !== undefined) {
             const assigned = cliMatch[2];
             if (
               /^\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?$/.test(assigned) &&
@@ -1126,6 +1154,9 @@ void describe('Documentation Integrity Suite', () => {
             continue;
           }
           const [rawPath] = link.target.split('#');
+          if (rawPath === undefined) {
+            continue;
+          }
           const resolved = path.posix.normalize(
             path.posix.join(path.posix.dirname(idx), rawPath),
           );
@@ -1135,7 +1166,9 @@ void describe('Documentation Integrity Suite', () => {
         for (const match of content.matchAll(
           /<read-this-entire-file>([^<]+)<\/read-this-entire-file>/g,
         )) {
-          reachable.add(match[1].trim());
+          if (match[1] !== undefined) {
+            reachable.add(match[1].trim());
+          }
         }
       }
 
@@ -1357,12 +1390,16 @@ void describe('Documentation Integrity Suite', () => {
         for (let i = 0; i < lines.length; i += 1) {
           const lineNo = i + 1;
           const rawLine = lines[i];
+          if (rawLine === undefined) {
+            continue;
+          }
           const trimmed = rawLine.trim();
 
           if (/^```/.test(trimmed)) {
             tableColumnCount = null;
             if (!inFence) {
-              if (i > 0 && lines[i - 1].trim().length > 0) {
+              const prevLine = i > 0 ? lines[i - 1] : undefined;
+              if (prevLine !== undefined && prevLine.trim().length > 0) {
                 errors.push(
                   `${docRel}:${lineNo} [LANG-20]: missing blank line before opening code fence`,
                 );
@@ -1376,7 +1413,8 @@ void describe('Documentation Integrity Suite', () => {
               fenceLang = lang.toLowerCase();
               inFence = true;
             } else {
-              if (i + 1 < lines.length && lines[i + 1].trim().length > 0) {
+              const nextLine = lines[i + 1];
+              if (nextLine !== undefined && nextLine.trim().length > 0) {
                 errors.push(
                   `${docRel}:${lineNo} [LANG-20]: missing blank line after closing code fence`,
                 );
@@ -1415,7 +1453,11 @@ void describe('Documentation Integrity Suite', () => {
           } else {
             tableColumnCount = null;
           }
-          if (headingMatch) {
+          if (
+            headingMatch &&
+            headingMatch[1] !== undefined &&
+            headingMatch[2] !== undefined
+          ) {
             const level = headingMatch[1].length;
             if (level === 1) {
               h1Count += 1;

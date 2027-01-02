@@ -12,13 +12,19 @@ import {
 
 function crc32(buf: Buffer): number {
   let crc = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    crc ^= buf[i];
+  for (const byte of buf) {
+    crc ^= byte;
     for (let j = 0; j < 8; j++) {
       crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
     }
   }
   return (crc ^ 0xffffffff) >>> 0;
+}
+
+function firstEntry(zip: ReturnType<typeof readZipArchive>): ZipEntryMeta {
+  const entry = zip.entries[0];
+  assert.ok(entry !== undefined);
+  return entry;
 }
 
 interface CustomZipOptions {
@@ -196,9 +202,10 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       useZip64: true,
     });
     const zip64 = readZipArchive(zip64Buf);
+    const zip64Entry = firstEntry(zip64);
     assert.strictEqual(
-      await readZipEntryTextAsync(zip64Buf, zip64.entries[0]),
-      zip64.readEntryText(zip64.entries[0]),
+      await readZipEntryTextAsync(zip64Buf, zip64Entry),
+      zip64.readEntryText(zip64Entry),
     );
   });
 
@@ -209,8 +216,9 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       method: 8,
     });
     const emptyZip = readZipArchive(emptyDeflateBuf);
+    const emptyEntry = firstEntry(emptyZip);
     assert.deepStrictEqual(
-      await readZipEntryBufferAsync(emptyDeflateBuf, emptyZip.entries[0], 0),
+      await readZipEntryBufferAsync(emptyDeflateBuf, emptyEntry, 0),
       Buffer.alloc(0),
     );
 
@@ -222,25 +230,22 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       spoofedUncompressedSize: 0,
     });
     const nonEmptyZeroZip = readZipArchive(nonEmptyZeroBuf);
+    const nonEmptyZeroEntry = firstEntry(nonEmptyZeroZip);
     const syncZeroErr = captureSyncError(() =>
-      nonEmptyZeroZip.readEntryBuffer(nonEmptyZeroZip.entries[0], 0),
+      nonEmptyZeroZip.readEntryBuffer(nonEmptyZeroEntry, 0),
     );
     const asyncZeroErr = await captureAsyncError(() =>
-      readZipEntryBufferAsync(nonEmptyZeroBuf, nonEmptyZeroZip.entries[0], 0),
+      readZipEntryBufferAsync(nonEmptyZeroBuf, nonEmptyZeroEntry, 0),
     );
     assert.strictEqual(asyncZeroErr.message, syncZeroErr.message);
 
     // Negative and NaN maxBytes
     for (const invalidLimit of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
       const syncErr = captureSyncError(() =>
-        emptyZip.readEntryBuffer(emptyZip.entries[0], invalidLimit),
+        emptyZip.readEntryBuffer(emptyEntry, invalidLimit),
       );
       const asyncErr = await captureAsyncError(() =>
-        readZipEntryBufferAsync(
-          emptyDeflateBuf,
-          emptyZip.entries[0],
-          invalidLimit,
-        ),
+        readZipEntryBufferAsync(emptyDeflateBuf, emptyEntry, invalidLimit),
       );
       assert.strictEqual(asyncErr.message, syncErr.message);
     }
@@ -252,11 +257,12 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       method: 8,
     });
     const normalZip = readZipArchive(normalBuf);
+    const normalEntry = firstEntry(normalZip);
     const syncDeclaredErr = captureSyncError(() =>
-      normalZip.readEntryBuffer(normalZip.entries[0], 1024),
+      normalZip.readEntryBuffer(normalEntry, 1024),
     );
     const asyncDeclaredErr = await captureAsyncError(() =>
-      readZipEntryBufferAsync(normalBuf, normalZip.entries[0], 1024),
+      readZipEntryBufferAsync(normalBuf, normalEntry, 1024),
     );
     assert.strictEqual(asyncDeclaredErr.message, syncDeclaredErr.message);
 
@@ -268,11 +274,12 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       spoofedUncompressedSize: 16,
     });
     const bombZip = readZipArchive(bombBuf);
+    const bombEntry = firstEntry(bombZip);
     const syncBombErr = captureSyncError(() =>
-      bombZip.readEntryBuffer(bombZip.entries[0], 1024),
+      bombZip.readEntryBuffer(bombEntry, 1024),
     );
     const asyncBombErr = await captureAsyncError(() =>
-      readZipEntryBufferAsync(bombBuf, bombZip.entries[0], 1024),
+      readZipEntryBufferAsync(bombBuf, bombEntry, 1024),
     );
     assert.strictEqual(asyncBombErr.message, syncBombErr.message);
 
@@ -284,11 +291,12 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       spoofedUncompressedSize: 0,
     });
     const spoofedStoredZip = readZipArchive(spoofedStoredBuf);
+    const spoofedStoredEntry = firstEntry(spoofedStoredZip);
     const syncStoredErr = captureSyncError(() =>
-      spoofedStoredZip.readEntryBuffer(spoofedStoredZip.entries[0], 2),
+      spoofedStoredZip.readEntryBuffer(spoofedStoredEntry, 2),
     );
     const asyncStoredErr = await captureAsyncError(() =>
-      readZipEntryBufferAsync(spoofedStoredBuf, spoofedStoredZip.entries[0], 2),
+      readZipEntryBufferAsync(spoofedStoredBuf, spoofedStoredEntry, 2),
     );
     assert.strictEqual(asyncStoredErr.message, syncStoredErr.message);
   });
@@ -301,11 +309,12 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       rawCompressedOverride: Buffer.from([0xff, 0xff, 0xff, 0xff, 0xff]),
     });
     const corruptZip = readZipArchive(corruptDeflateBuf);
+    const corruptEntry = firstEntry(corruptZip);
     const syncCorruptErr = captureSyncError(() =>
-      corruptZip.readEntryBuffer(corruptZip.entries[0]),
+      corruptZip.readEntryBuffer(corruptEntry),
     );
     const asyncCorruptErr = await captureAsyncError(() =>
-      readZipEntryBufferAsync(corruptDeflateBuf, corruptZip.entries[0]),
+      readZipEntryBufferAsync(corruptDeflateBuf, corruptEntry),
     );
     assert.strictEqual(asyncCorruptErr.message, syncCorruptErr.message);
 
@@ -315,11 +324,12 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       method: 12,
     });
     const unsupportedZip = readZipArchive(unsupportedMethodBuf);
+    const unsupportedEntry = firstEntry(unsupportedZip);
     const syncMethodErr = captureSyncError(() =>
-      unsupportedZip.readEntryBuffer(unsupportedZip.entries[0]),
+      unsupportedZip.readEntryBuffer(unsupportedEntry),
     );
     const asyncMethodErr = await captureAsyncError(() =>
-      readZipEntryBufferAsync(unsupportedMethodBuf, unsupportedZip.entries[0]),
+      readZipEntryBufferAsync(unsupportedMethodBuf, unsupportedEntry),
     );
     assert.strictEqual(asyncMethodErr.message, syncMethodErr.message);
 
@@ -352,7 +362,7 @@ void describe('zip-reader-async parity & event-loop behavior', () => {
       { name: 'logs/build.log', content: payload, method: 8 },
     ]);
     const zip = readZipArchive(archiveBuf);
-    const entry = zip.entries[0];
+    const entry = firstEntry(zip);
 
     // Inflate multiple entries concurrently on the libuv threadpool while
     // counting event-loop check-phase turns (deterministic across fast/slow CPUs

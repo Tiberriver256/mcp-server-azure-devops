@@ -51,11 +51,11 @@ export interface ToolLike {
 }
 
 export interface ToolFilterOptions {
-  toolsets?: readonly string[];
-  enabledTools?: readonly string[];
-  disabledTools?: readonly string[];
-  readOnly?: boolean;
-  spotlighting?: boolean;
+  toolsets?: readonly string[] | undefined;
+  enabledTools?: readonly string[] | undefined;
+  disabledTools?: readonly string[] | undefined;
+  readOnly?: boolean | undefined;
+  spotlighting?: boolean | undefined;
 }
 
 export interface ResolvedToolCatalog<T extends ToolLike = ToolLike> {
@@ -220,6 +220,9 @@ export function parseCliToolFilterArgs(argv: string[]): ToolFilterOptions {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === undefined) {
+      continue;
+    }
     if (!arg.startsWith('-')) {
       throw new AzureDevOpsValidationError(
         `Unexpected argument '${arg}'. Supported flags: ${SUPPORTED_CLI_FLAGS}`,

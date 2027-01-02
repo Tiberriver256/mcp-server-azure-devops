@@ -20,14 +20,14 @@ import type {
 } from './my-pipeline-runs.ts';
 
 export interface ListMyPipelineRunsOptions {
-  readonly projectId?: string;
-  readonly organizationId?: string;
-  readonly pipelineIds?: readonly number[];
-  readonly branch?: string;
-  readonly status?: MyPipelineRunStatus;
-  readonly result?: MyPipelineRunResult;
-  readonly top?: number;
-  readonly continuationToken?: string;
+  readonly projectId?: string | undefined;
+  readonly organizationId?: string | undefined;
+  readonly pipelineIds?: readonly number[] | undefined;
+  readonly branch?: string | undefined;
+  readonly status?: MyPipelineRunStatus | undefined;
+  readonly result?: MyPipelineRunResult | undefined;
+  readonly top?: number | undefined;
+  readonly continuationToken?: string | undefined;
 }
 
 /**

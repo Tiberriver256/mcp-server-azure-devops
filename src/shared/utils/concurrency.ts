@@ -16,15 +16,18 @@ export async function mapWithConcurrency<T, R>(
     : 1;
   const limit = Math.max(1, Math.min(safeConcurrency, items.length));
   const results = new Array<R>(items.length);
-  let nextIndex = 0;
+  const iterator = items.entries();
   let aborted = false;
 
   const worker = async (): Promise<void> => {
-    while (!aborted && nextIndex < items.length) {
-      const current = nextIndex;
-      nextIndex += 1;
+    while (!aborted) {
+      const next = iterator.next();
+      if (next.done) {
+        break;
+      }
+      const [current, item] = next.value;
       try {
-        results[current] = await mapper(items[current], current);
+        results[current] = await mapper(item, current);
       } catch (err) {
         aborted = true;
         throw err;
@@ -75,11 +78,13 @@ export async function probeFirstWithConcurrency<T, R>(
   probe: (candidate: T, index: number) => Promise<R | null | undefined>,
   options: ProbeFirstOptions<R>,
 ): Promise<R | null> {
-  if (candidates.length === 0) {
+  const iterator = candidates.entries();
+  const first = iterator.next();
+  if (first.done) {
     return null;
   }
 
-  const primaryResult = await probe(candidates[0], 0);
+  const primaryResult = await probe(first.value[1], 0);
   if (primaryResult !== null && primaryResult !== undefined) {
     return primaryResult;
   }
@@ -102,11 +107,15 @@ export async function probeFirstWithConcurrency<T, R>(
 
   const worker = async (): Promise<void> => {
     while (nextIndex < bestIndex && nextIndex < fatalErrorIndex) {
-      const current = nextIndex;
-      nextIndex += 1;
+      const next = iterator.next();
+      if (next.done) {
+        break;
+      }
+      const [current, candidate] = next.value;
+      nextIndex = current + 1;
 
       try {
-        const result = await probe(candidates[current], current);
+        const result = await probe(candidate, current);
         if (result === null || result === undefined) {
           continue;
         }

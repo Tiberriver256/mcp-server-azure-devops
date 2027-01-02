@@ -41,13 +41,13 @@ export interface AuthConfig {
   /**
    * Personal Access Token for Azure DevOps (required for PAT authentication)
    */
-  personalAccessToken?: string;
+  personalAccessToken?: string | undefined;
 
   /**
    * Pre-built credential (required for `entra-obo`, where it wraps the
    * caller's user assertion). Ignored by the other methods.
    */
-  credential?: TokenCredentialLike;
+  credential?: TokenCredentialLike | undefined;
 }
 
 /**
@@ -121,30 +121,30 @@ export interface AuthFactoryDependencies {
 }
 
 function hasEnvironmentCredentialEnv(env: NodeJS.ProcessEnv): boolean {
-  if (!env.AZURE_TENANT_ID || !env.AZURE_CLIENT_ID) {
+  if (!env['AZURE_TENANT_ID'] || !env['AZURE_CLIENT_ID']) {
     return false;
   }
   return Boolean(
-    env.AZURE_CLIENT_SECRET ||
-    env.AZURE_CLIENT_CERTIFICATE_PATH ||
-    (env.AZURE_USERNAME && env.AZURE_PASSWORD),
+    env['AZURE_CLIENT_SECRET'] ||
+    env['AZURE_CLIENT_CERTIFICATE_PATH'] ||
+    (env['AZURE_USERNAME'] && env['AZURE_PASSWORD']),
   );
 }
 
 function hasWorkloadIdentityEnv(env: NodeJS.ProcessEnv): boolean {
   return Boolean(
-    env.AZURE_FEDERATED_TOKEN_FILE &&
-    env.AZURE_CLIENT_ID &&
-    env.AZURE_TENANT_ID,
+    env['AZURE_FEDERATED_TOKEN_FILE'] &&
+    env['AZURE_CLIENT_ID'] &&
+    env['AZURE_TENANT_ID'],
   );
 }
 
 function hasManagedIdentityHostEnv(env: NodeJS.ProcessEnv): boolean {
   return Boolean(
-    env.IDENTITY_ENDPOINT ||
-    env.MSI_ENDPOINT ||
-    env.IMDS_ENDPOINT ||
-    env.AZURE_POD_IDENTITY_AUTHORITY_HOST,
+    env['IDENTITY_ENDPOINT'] ||
+    env['MSI_ENDPOINT'] ||
+    env['IMDS_ENDPOINT'] ||
+    env['AZURE_POD_IDENTITY_AUTHORITY_HOST'],
   );
 }
 
@@ -155,12 +155,12 @@ function createManagedIdentityCredential(
 ): TokenCredentialLike {
   const options: ManagedIdentityCredentialOptionsLike = {
     sendProbeRequest,
-    retryOptions: sendProbeRequest
-      ? { maxRetries: 1, retryDelayInMs: 200 }
-      : undefined,
+    ...(sendProbeRequest
+      ? { retryOptions: { maxRetries: 1, retryDelayInMs: 200 } }
+      : {}),
   };
-  if (env.AZURE_CLIENT_ID) {
-    options.clientId = env.AZURE_CLIENT_ID;
+  if (env['AZURE_CLIENT_ID']) {
+    options.clientId = env['AZURE_CLIENT_ID'];
   }
   return new identity.ManagedIdentityCredential(options);
 }
@@ -170,14 +170,14 @@ function createWorkloadIdentityCredential(
   env: NodeJS.ProcessEnv,
 ): TokenCredentialLike {
   const options: WorkloadIdentityCredentialOptionsLike = {};
-  if (env.AZURE_TENANT_ID) {
-    options.tenantId = env.AZURE_TENANT_ID;
+  if (env['AZURE_TENANT_ID']) {
+    options.tenantId = env['AZURE_TENANT_ID'];
   }
-  if (env.AZURE_CLIENT_ID) {
-    options.clientId = env.AZURE_CLIENT_ID;
+  if (env['AZURE_CLIENT_ID']) {
+    options.clientId = env['AZURE_CLIENT_ID'];
   }
-  if (env.AZURE_FEDERATED_TOKEN_FILE) {
-    options.tokenFilePath = env.AZURE_FEDERATED_TOKEN_FILE;
+  if (env['AZURE_FEDERATED_TOKEN_FILE']) {
+    options.tokenFilePath = env['AZURE_FEDERATED_TOKEN_FILE'];
   }
   return new identity.WorkloadIdentityCredential(options);
 }
@@ -196,7 +196,7 @@ export function createScopedAzureIdentityCredential(
   identity: AzureIdentityModule,
   env: NodeJS.ProcessEnv = process.env,
 ): TokenCredentialLike {
-  const override = env.AZURE_TOKEN_CREDENTIALS?.trim().toLowerCase();
+  const override = env['AZURE_TOKEN_CREDENTIALS']?.trim().toLowerCase();
   if (override) {
     switch (override) {
       case 'environmentcredential':
@@ -237,7 +237,7 @@ export function createScopedAzureIdentityCredential(
       }
       default:
         throw new AzureDevOpsAuthenticationError(
-          `Unsupported AZURE_TOKEN_CREDENTIALS value '${env.AZURE_TOKEN_CREDENTIALS}'. Use dev, prod, EnvironmentCredential, WorkloadIdentityCredential, ManagedIdentityCredential, AzureCliCredential, AzureDeveloperCliCredential, AzurePowerShellCredential, or VisualStudioCodeCredential.`,
+          `Unsupported AZURE_TOKEN_CREDENTIALS value '${env['AZURE_TOKEN_CREDENTIALS']}'. Use dev, prod, EnvironmentCredential, WorkloadIdentityCredential, ManagedIdentityCredential, AzureCliCredential, AzureDeveloperCliCredential, AzurePowerShellCredential, or VisualStudioCodeCredential.`,
         );
     }
   }

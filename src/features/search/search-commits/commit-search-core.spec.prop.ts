@@ -36,7 +36,7 @@ void describe('commit-search-core property tests', () => {
               filters: { branchName: withPrefixes },
             },
           });
-          const branches = req.body.filters?.branchName ?? [];
+          const branches = req.body.filters?.['branchName'] ?? [];
           assert.strictEqual(new Set(branches).size, branches.length);
           for (const branch of branches) {
             assert.strictEqual(branch.startsWith('refs/heads/'), false);
@@ -95,10 +95,12 @@ void describe('commit-search-core property tests', () => {
               },
             },
           });
-          assert.deepStrictEqual(req.body.filters?.commitStartDate, [
+          assert.deepStrictEqual(req.body.filters?.['commitStartDate'], [
             startDate,
           ]);
-          assert.deepStrictEqual(req.body.filters?.commitEndDate, [endDate]);
+          assert.deepStrictEqual(req.body.filters?.['commitEndDate'], [
+            endDate,
+          ]);
         }
       }),
       { numRuns: 100 },

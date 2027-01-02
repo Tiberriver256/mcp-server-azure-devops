@@ -45,9 +45,9 @@ export interface ValidatedBuildChangesInput {
  */
 export function validateBuildChangesInput(input: {
   readonly buildId: number;
-  readonly top?: number;
-  readonly continuationToken?: string;
-  readonly includeSourceChange?: boolean;
+  readonly top?: number | undefined;
+  readonly continuationToken?: string | undefined;
+  readonly includeSourceChange?: boolean | undefined;
 }): ValidatedBuildChangesInput {
   if (!Number.isInteger(input.buildId) || input.buildId <= 0) {
     throw new AzureDevOpsValidationError('buildId must be a positive integer');
@@ -82,7 +82,7 @@ export function normalizeBuildChanges(
   context: {
     readonly projectId: string;
     readonly buildId: number;
-    readonly continuationToken?: string;
+    readonly continuationToken?: string | undefined;
   },
 ): GetBuildChangesResult {
   const changes: BuildChangeSummary[] = (rawChanges ?? []).map((change) => {

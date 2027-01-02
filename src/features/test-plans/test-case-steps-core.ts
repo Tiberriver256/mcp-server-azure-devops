@@ -6,7 +6,7 @@ export type TestCaseStepMode = (typeof TEST_CASE_STEP_MODES)[number];
 
 export interface TestCaseStepData {
   readonly action: string;
-  readonly expectedResult?: string;
+  readonly expectedResult?: string | undefined;
 }
 
 export interface NumberedTestCaseStep {
@@ -142,7 +142,7 @@ export function appendTestStepsXml(
     return formatTestStepsXml([...parseTestStepsXml(existingXml), ...newSteps]);
   }
 
-  const rawAttrs = openMatch[1];
+  const rawAttrs = openMatch[1] ?? '';
   const trimmedRightAttrs = rawAttrs.trimEnd();
   const isSelfClosing = trimmedRightAttrs.endsWith('/');
   const cleanAttrs = isSelfClosing
@@ -150,14 +150,21 @@ export function appendTestStepsXml(
     : rawAttrs;
 
   const lastMatch = LAST_ATTR_RE.exec(cleanAttrs);
-  let maxId = Math.max(lastMatch ? Number.parseInt(lastMatch[1], 10) : 1, 1);
+  const lastAttrVal = lastMatch?.[1];
+  let maxId = Math.max(
+    lastAttrVal !== undefined ? Number.parseInt(lastAttrVal, 10) : 1,
+    1,
+  );
 
   NODE_ID_RE.lastIndex = 0;
   let idMatch = NODE_ID_RE.exec(existingXml);
   while (idMatch !== null) {
-    const parsedId = Number.parseInt(idMatch[1], 10);
-    if (parsedId > maxId) {
-      maxId = parsedId;
+    const idVal = idMatch[1];
+    if (idVal !== undefined) {
+      const parsedId = Number.parseInt(idVal, 10);
+      if (parsedId > maxId) {
+        maxId = parsedId;
+      }
     }
     idMatch = NODE_ID_RE.exec(existingXml);
   }
@@ -207,8 +214,9 @@ export function appendTestStepsXml(
 function decodeParameterizedString(rawInner: string): string {
   const unescapedOuter = unescapeXml(rawInner).trim();
   const wrapperMatch = OUTER_WRAPPER_TAG_RE.exec(unescapedOuter);
-  if (wrapperMatch) {
-    return unescapeXml(wrapperMatch[1]).trim();
+  const inner = wrapperMatch?.[1];
+  if (inner !== undefined) {
+    return unescapeXml(inner).trim();
   }
   return unescapedOuter;
 }
@@ -226,14 +234,14 @@ export function parseTestStepsXml(xml: string | undefined): TestCaseStepData[] {
   STEP_BLOCK_RE.lastIndex = 0;
   let stepMatch = STEP_BLOCK_RE.exec(xml);
   while (stepMatch !== null) {
-    const stepBody = stepMatch[1];
+    const stepBody = stepMatch[1] ?? '';
     PARAM_STRING_RE.lastIndex = 0;
     let action = '';
     let expected = '';
     let paramIndex = 0;
     let paramMatch = PARAM_STRING_RE.exec(stepBody);
     while (paramMatch !== null && paramIndex < 2) {
-      const decoded = decodeParameterizedString(paramMatch[1]);
+      const decoded = decodeParameterizedString(paramMatch[1] ?? '');
       if (paramIndex === 0) {
         action = decoded;
       } else {
@@ -300,8 +308,8 @@ export function parseFormattedStepsText(stepsText: string): TestCaseStepData[] {
  * Validate and resolve incoming steps from either `steps` or `stepsText` (mutually exclusive).
  */
 export function resolveIncomingSteps(input: {
-  readonly steps?: readonly TestCaseStepData[];
-  readonly stepsText?: string;
+  readonly steps?: readonly TestCaseStepData[] | undefined;
+  readonly stepsText?: string | undefined;
 }): TestCaseStepData[] {
   const { steps, stepsText } = input;
   let rawSteps: readonly TestCaseStepData[];
@@ -331,13 +339,17 @@ export function resolveIncomingSteps(input: {
 
   const normalized: TestCaseStepData[] = [];
   for (let i = 0; i < rawSteps.length; i++) {
-    const action = rawSteps[i].action.trim();
+    const step = rawSteps[i];
+    if (step === undefined) {
+      continue;
+    }
+    const action = step.action.trim();
     if (action.length === 0) {
       throw new AzureDevOpsValidationError(
         `Step ${i + 1} action must be non-empty`,
       );
     }
-    const expected = rawSteps[i].expectedResult?.trim();
+    const expected = step.expectedResult?.trim();
     normalized.push(
       expected && expected.length > 0
         ? { action, expectedResult: expected }
@@ -396,10 +408,10 @@ export function assertIsTestCaseWorkItem(
  */
 export function buildUpdateTestCaseStepsPatch(options: {
   readonly stepsXml: string;
-  readonly expectedRevision?: number;
-  readonly title?: string;
-  readonly priority?: number;
-  readonly state?: string;
+  readonly expectedRevision?: number | undefined;
+  readonly title?: string | undefined;
+  readonly priority?: number | undefined;
+  readonly state?: string | undefined;
 }): TestCasePatchOperation[] {
   const ops: TestCasePatchOperation[] = [];
 
@@ -474,16 +486,16 @@ export function buildUpdateTestCaseStepsPatch(options: {
  */
 export function normalizeUpdateTestCaseStepsResult(
   workItem: {
-    readonly id?: number;
-    readonly rev?: number;
-    readonly url?: string;
-    readonly fields?: Record<string, unknown>;
+    readonly id?: number | undefined;
+    readonly rev?: number | undefined;
+    readonly url?: string | undefined;
+    readonly fields?: Record<string, unknown> | undefined;
   },
   context: {
     readonly projectId: string;
     readonly testCaseId: number;
     readonly mode: TestCaseStepMode;
-    readonly previousStepCount?: number;
+    readonly previousStepCount?: number | undefined;
     readonly addedStepCount: number;
     readonly steps: readonly TestCaseStepData[];
     readonly stepsXml: string;

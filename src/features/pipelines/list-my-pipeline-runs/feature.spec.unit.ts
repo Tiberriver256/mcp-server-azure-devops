@@ -81,7 +81,7 @@ void describe('listMyPipelineRuns handler unit tests', () => {
     assert.strictEqual(res.count, 1);
     assert.strictEqual(res.hasMore, true);
     assert.strictEqual(res.continuationToken, 'next-tok');
-    assert.strictEqual(res.runs[0].result, 'failed');
+    assert.strictEqual(res.runs[0]?.result, 'failed');
   });
 
   void it('maps authentication, not-found, and generic errors to AzureDevOpsError subclasses', async () => {

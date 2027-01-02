@@ -162,7 +162,7 @@ export async function getTeamSettings(
   const { projectId, teamId, includeAreaPaths = false } = options;
   const teamContext: TeamContext = {
     project: projectId,
-    team: teamId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
   };
 
   try {

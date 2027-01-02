@@ -121,7 +121,7 @@ void describe('searchCode', () => {
       (capturedReq?.body as { $top?: number } | undefined)?.$top,
       10,
     );
-    assert.strictEqual(result.results[0].content, 'export const x = 1;');
+    assert.strictEqual(result.results[0]?.content, 'export const x = 1;');
   });
 
   void it('defaults search_code to includeContent=true, caps $top to 10, and enriches file content', async () => {
@@ -285,11 +285,11 @@ void describe('searchCode', () => {
       10,
     );
     assert.strictEqual(mockGetWebApi.mock.callCount(), 1);
-    assert.deepStrictEqual(mockGetWebApi.mock.calls[0].arguments, [
+    assert.deepStrictEqual(mockGetWebApi.mock.calls[0]?.arguments, [
       'other-org',
     ]);
     assert.strictEqual(mockGitApi.getItemContent.mock.callCount(), 1);
-    assert.strictEqual(result.results[0].content, 'export const y = 2;');
+    assert.strictEqual(result.results[0]?.content, 'export const y = 2;');
   });
 
   void it('skips ctx.getWebApi when includeContent is true but search returns 0 results', async () => {

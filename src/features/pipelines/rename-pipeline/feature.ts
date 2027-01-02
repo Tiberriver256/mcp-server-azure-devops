@@ -15,8 +15,8 @@ export interface RenamePipelineOptions {
   readonly projectId: string;
   readonly pipelineId: number;
   readonly newName: string;
-  readonly newFolder?: string;
-  readonly comment?: string;
+  readonly newFolder?: string | undefined;
+  readonly comment?: string | undefined;
 }
 
 /**

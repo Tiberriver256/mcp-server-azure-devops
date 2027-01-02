@@ -39,9 +39,9 @@ export function createProcessTerminalIO(
   env: NodeJS.ProcessEnv = process.env,
 ): TerminalIO {
   const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const term = (env.TERM ?? '').trim().toLowerCase();
+  const term = (env['TERM'] ?? '').trim().toLowerCase();
   const noColor =
-    Boolean(env.NO_COLOR !== undefined && env.NO_COLOR !== '') ||
+    Boolean(env['NO_COLOR'] !== undefined && env['NO_COLOR'] !== '') ||
     term === 'dumb' ||
     !isTTY;
   return {
@@ -231,9 +231,9 @@ export class LineStreamReader {
 
 export interface TextPromptOptions {
   readonly message: string;
-  readonly defaultValue?: string;
-  readonly placeholder?: string;
-  readonly validate?: (value: string) => string | undefined;
+  readonly defaultValue?: string | undefined;
+  readonly placeholder?: string | undefined;
+  readonly validate?: ((value: string) => string | undefined) | undefined;
 }
 
 export async function textPrompt(
@@ -524,6 +524,9 @@ export function parseSelectRawChunk(
   let i = 0;
   while (i < data.length) {
     const ch = data[i];
+    if (ch === undefined) {
+      break;
+    }
     if (ch === '\u0003') {
       events.push({ kind: 'cancel' });
       i += 1;
@@ -640,6 +643,9 @@ async function selectWithNumberedFallback<T extends string>(
   writeLine(io, `${paint(io, 'cyan', '?')} ${options.message}`);
   for (let idx = 0; idx < options.choices.length; idx += 1) {
     const choice = options.choices[idx];
+    if (choice === undefined) {
+      continue;
+    }
     const hint = choice.hint ? ` ${paint(io, 'dim', `(${choice.hint})`)}` : '';
     writeLine(io, `  ${idx + 1}. ${choice.label}${hint}`);
   }
@@ -659,12 +665,16 @@ async function selectWithNumberedFallback<T extends string>(
     }
     const trimmed = raw.trim();
     if (trimmed === '') {
-      return options.choices[defaultIndex].value;
+      const defaultChoice = options.choices[defaultIndex];
+      if (defaultChoice !== undefined) {
+        return defaultChoice.value;
+      }
     }
     if (/^\d+$/.test(trimmed)) {
       const parsed = Number.parseInt(trimmed, 10) - 1;
-      if (parsed >= 0 && parsed < options.choices.length) {
-        return options.choices[parsed].value;
+      const selected = options.choices[parsed];
+      if (parsed >= 0 && selected !== undefined) {
+        return selected.value;
       }
     }
     // Also allow matching choice value directly in scripted/piped runs
@@ -704,9 +714,11 @@ function selectWithRawTty<T extends string>(
       }
       if (finalized) {
         const chosen = options.choices[cursor];
-        io.output.write(
-          `${paint(io, 'green', 'v')} ${options.message}: ${paint(io, 'bold', chosen.label)}\n`,
-        );
+        if (chosen !== undefined) {
+          io.output.write(
+            `${paint(io, 'green', 'v')} ${options.message}: ${paint(io, 'bold', chosen.label)}\n`,
+          );
+        }
         renderedLines = 0;
         return;
       }
@@ -784,9 +796,12 @@ function selectWithRawTty<T extends string>(
           cursor = evt.index;
           render();
         } else if (evt.kind === 'submit') {
-          cleanup();
-          render(true);
-          resolve(options.choices[cursor].value);
+          const chosen = options.choices[cursor];
+          if (chosen !== undefined) {
+            cleanup();
+            render(true);
+            resolve(chosen.value);
+          }
           return;
         }
       }

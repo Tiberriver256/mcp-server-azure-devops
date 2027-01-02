@@ -231,7 +231,7 @@ async function downloadFromPipelineArtifact(
     !signedContentUrl &&
     isSameOrigin(downloadUrl, connection.serverUrl)
   ) {
-    headers.Authorization = await ctx.getAuthHeader();
+    headers['Authorization'] = await ctx.getAuthHeader();
     throwIfAborted(ctx?.signal);
   }
 
@@ -239,7 +239,7 @@ async function downloadFromPipelineArtifact(
     headers,
     responseType: 'arraybuffer',
     maxResponseBytes: MAX_ARTIFACT_ZIP_BYTES,
-    signal: ctx?.signal,
+    ...(ctx?.signal !== undefined ? { signal: ctx.signal } : {}),
   });
   throwIfAborted(ctx?.signal);
 

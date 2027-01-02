@@ -351,9 +351,9 @@ void describe('updateWorkItemsBatch unit', () => {
       ],
     });
     assert.ok(result.structuredContent);
-    assert.strictEqual(result.structuredContent.total, 2);
-    assert.strictEqual(result.structuredContent.succeededCount, 1);
-    assert.strictEqual(result.structuredContent.failedCount, 1);
+    assert.strictEqual(result.structuredContent['total'], 2);
+    assert.strictEqual(result.structuredContent['succeededCount'], 1);
+    assert.strictEqual(result.structuredContent['failedCount'], 1);
   });
 
   void test('rejects invalid tool arguments before calling Azure DevOps', async () => {

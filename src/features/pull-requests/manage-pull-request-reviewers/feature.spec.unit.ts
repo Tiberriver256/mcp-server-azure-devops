@@ -116,7 +116,7 @@ void describe('managePullRequestReviewers unit', () => {
       ),
       createPullRequestReviewer: mock.fn<CreateReviewerFn>((body) =>
         Promise.resolve({
-          id: body.id,
+          ...(body.id !== undefined ? { id: body.id } : {}),
           isRequired: Boolean(body.isRequired),
           vote: 0,
         }),
@@ -133,7 +133,7 @@ void describe('managePullRequestReviewers unit', () => {
             routeValues?: Record<string, unknown>,
           ) =>
             Promise.resolve({
-              requestUrl: `https://dev.azure.com/contoso/${String(routeValues?.project ?? 'DemoProject')}/_apis/git/repositories/${String(routeValues?.repositoryId)}/pullRequests/${String(routeValues?.pullRequestId)}/reviewers/${String(routeValues?.reviewerId)}`,
+              requestUrl: `https://dev.azure.com/contoso/${String(routeValues?.['project'] ?? 'DemoProject')}/_apis/git/repositories/${String(routeValues?.['repositoryId'])}/pullRequests/${String(routeValues?.['pullRequestId'])}/reviewers/${String(routeValues?.['reviewerId'])}`,
               apiVersion: '7.1',
             }),
         ),
@@ -153,7 +153,9 @@ void describe('managePullRequestReviewers unit', () => {
     } as unknown as WebApi;
 
     mockRequestAzureDevOps = mock.fn<RequestAdoFn>((opts) => {
-      const filterValue = String(opts.query?.filterValue ?? '').toLowerCase();
+      const filterValue = String(
+        opts.query?.['filterValue'] ?? '',
+      ).toLowerCase();
       if (filterValue === 'charlie@example.com') {
         return Promise.resolve({
           status: 200,
@@ -247,11 +249,12 @@ void describe('managePullRequestReviewers unit', () => {
     assert.equal(res.action, 'add');
     assert.equal(res.hasErrors, false);
     assert.equal(res.succeeded.length, 1);
-    assert.equal(res.succeeded[0].id, CHARLIE_ID);
+    assert.equal(res.succeeded[0]?.id, CHARLIE_ID);
     assert.equal(mockRequestAzureDevOps.mock.callCount(), 0);
 
-    const [body, repoId, prId, reviewerId] =
-      mockGitApi.createPullRequestReviewer.mock.calls[0].arguments;
+    const firstCall = mockGitApi.createPullRequestReviewer.mock.calls[0];
+    assert.ok(firstCall);
+    const [body, repoId, prId, reviewerId] = firstCall.arguments;
     assert.deepEqual(body, { id: CHARLIE_ID, isRequired: true });
     assert.equal(repoId, 'DemoRepo');
     assert.equal(prId, 42);
@@ -269,7 +272,7 @@ void describe('managePullRequestReviewers unit', () => {
 
     assert.equal(res.action, 'add');
     assert.equal(res.hasErrors, false);
-    assert.equal(res.succeeded[0].id, CHARLIE_ID);
+    assert.equal(res.succeeded[0]?.id, CHARLIE_ID);
     assert.equal(mockRequestAzureDevOps.mock.callCount(), 1);
     assert.equal(mockGitApi.createPullRequestReviewer.mock.callCount(), 1);
   });
@@ -317,7 +320,9 @@ void describe('managePullRequestReviewers unit', () => {
 
     assert.equal(res.action, 'update');
     assert.equal(res.hasErrors, false);
-    const [body] = mockGitApi.createPullRequestReviewer.mock.calls[0].arguments;
+    const firstCall = mockGitApi.createPullRequestReviewer.mock.calls[0];
+    assert.ok(firstCall);
+    const [body] = firstCall.arguments;
     assert.equal(body.isRequired, true);
   });
 
@@ -333,7 +338,7 @@ void describe('managePullRequestReviewers unit', () => {
     assert.equal(res.action, 'remove');
     assert.equal(res.hasErrors, false);
     assert.equal(res.succeeded.length, 1);
-    assert.equal(res.succeeded[0].id, BOB_ID);
+    assert.equal(res.succeeded[0]?.id, BOB_ID);
     assert.equal(mockGitApi.rest.del.mock.callCount(), 1);
   });
 
@@ -356,10 +361,10 @@ void describe('managePullRequestReviewers unit', () => {
     assert.equal(res.action, 'remove');
     assert.equal(res.hasErrors, true);
     assert.equal(res.succeeded.length, 1);
-    assert.equal(res.succeeded[0].id, BOB_ID);
+    assert.equal(res.succeeded[0]?.id, BOB_ID);
     assert.equal(res.failed.length, 1);
-    assert.equal(res.failed[0].id, CHARLIE_ID);
-    assert.match(res.failed[0].error ?? '', /404|not found/i);
+    assert.equal(res.failed[0]?.id, CHARLIE_ID);
+    assert.match(res.failed[0]?.error ?? '', /404|not found/i);
   });
 
   void it('throws AzureDevOpsResourceNotFoundError when removing single missing reviewer', async () => {
@@ -440,7 +445,9 @@ void describe('managePullRequestReviewers unit', () => {
     };
 
     mockRequestAzureDevOps.mock.mockImplementation((opts) => {
-      const filterValue = String(opts.query?.filterValue ?? '').toLowerCase();
+      const filterValue = String(
+        opts.query?.['filterValue'] ?? '',
+      ).toLowerCase();
       const idx = inputs.indexOf(filterValue);
       // Reverse delay so earlier indices finish slower than later indices
       const waitMs = 15 + (reviewerCount - idx) * 2;
@@ -463,7 +470,7 @@ void describe('managePullRequestReviewers unit', () => {
       const idx = expectedIds.indexOf(body.id ?? '');
       const waitMs = 15 + (reviewerCount - idx) * 2;
       return track(waitMs, () => ({
-        id: body.id,
+        ...(body.id !== undefined ? { id: body.id } : {}),
         isRequired: Boolean(body.isRequired),
         vote: 0,
       }));
@@ -530,7 +537,9 @@ void describe('managePullRequestReviewers unit', () => {
     ];
 
     mockRequestAzureDevOps.mock.mockImplementation((opts) => {
-      const filterValue = String(opts.query?.filterValue ?? '').toLowerCase();
+      const filterValue = String(
+        opts.query?.['filterValue'] ?? '',
+      ).toLowerCase();
       const idx = emails.indexOf(filterValue);
       return track(15, () => ({
         status: 200,
@@ -547,6 +556,8 @@ void describe('managePullRequestReviewers unit', () => {
       }));
     });
 
+    const daveId = ids[3];
+    assert.ok(daveId);
     mockGitApi.getPullRequestReviewers.mock.mockImplementation(() =>
       track(15, () => [
         {
@@ -556,13 +567,13 @@ void describe('managePullRequestReviewers unit', () => {
           vote: 0,
         },
         { id: BOB_ID, displayName: 'Bob', isRequired: false, vote: 0 },
-        { id: ids[3], displayName: 'Dave', isRequired: true, vote: 0 },
+        { id: daveId, displayName: 'Dave', isRequired: true, vote: 0 },
       ]),
     );
 
     mockGitApi.createPullRequestReviewer.mock.mockImplementation((body) =>
       track(15, () => ({
-        id: body.id,
+        ...(body.id !== undefined ? { id: body.id } : {}),
         isRequired: Boolean(body.isRequired),
         vote: 0,
       })),
@@ -622,8 +633,8 @@ void describe('managePullRequestReviewers unit', () => {
     assert.equal(resOnError.hasErrors, false);
     assert.equal(mockGitApi.getPullRequestReviewers.mock.callCount(), 1);
     assert.equal(mockGitApi.getPullRequestReviewer.mock.callCount(), 2);
-    assert.equal(resOnError.results[0].reviewer?.isRequired, true);
-    assert.equal(resOnError.results[1].reviewer?.isRequired, false);
+    assert.equal(resOnError.results[0]?.reviewer?.isRequired, true);
+    assert.equal(resOnError.results[1]?.reviewer?.isRequired, false);
 
     mockGitApi.getPullRequestReviewers.mock.mockImplementationOnce(() =>
       Promise.resolve(undefined as unknown as IdentityRefWithVote[]),
@@ -641,8 +652,8 @@ void describe('managePullRequestReviewers unit', () => {
     assert.equal(resOnNullish.hasErrors, false);
     assert.equal(mockGitApi.getPullRequestReviewers.mock.callCount(), 2);
     assert.equal(mockGitApi.getPullRequestReviewer.mock.callCount(), 4);
-    assert.equal(resOnNullish.results[0].reviewer?.isRequired, true);
-    assert.equal(resOnNullish.results[1].reviewer?.isRequired, false);
+    assert.equal(resOnNullish.results[0]?.reviewer?.isRequired, true);
+    assert.equal(resOnNullish.results[1]?.reviewer?.isRequired, false);
   });
 
   void it('runs duplicate entries targeting the same resolved GUID sequentially in input order', async () => {
@@ -673,7 +684,7 @@ void describe('managePullRequestReviewers unit', () => {
         activePerGuid.set(key, (activePerGuid.get(key) ?? 1) - 1);
 
         return {
-          id: body.id,
+          ...(body.id !== undefined ? { id: body.id } : {}),
           isRequired: Boolean(body.isRequired),
           vote: 0,
         };
@@ -729,7 +740,7 @@ void describe('managePullRequestReviewers unit', () => {
         }
         await delay(20);
         return {
-          id: body.id,
+          ...(body.id !== undefined ? { id: body.id } : {}),
           isRequired: Boolean(body.isRequired),
           vote: 0,
         };
@@ -770,9 +781,9 @@ void describe('managePullRequestReviewers unit', () => {
       res.failed.map((r) => r.input),
       ['nobody@example.com', BOB_ID, 'ambiguous@example.com'],
     );
-    assert.equal(res.failed[0].id, undefined);
-    assert.equal(res.failed[1].id, BOB_ID);
-    assert.equal(res.failed[2].id, undefined);
+    assert.equal(res.failed[0]?.id, undefined);
+    assert.equal(res.failed[1]?.id, BOB_ID);
+    assert.equal(res.failed[2]?.id, undefined);
 
     // Also verify all-fail aggregated error preserves deterministic input order
     await assert.rejects(
@@ -824,7 +835,9 @@ void describe('managePullRequestReviewers unit', () => {
     };
 
     mockRequestAzureDevOps.mock.mockImplementation((opts) => {
-      const filterValue = String(opts.query?.filterValue ?? '').toLowerCase();
+      const filterValue = String(
+        opts.query?.['filterValue'] ?? '',
+      ).toLowerCase();
       const idx = emails.indexOf(filterValue);
       return simulateNetwork(() => ({
         status: 200,
@@ -863,7 +876,7 @@ void describe('managePullRequestReviewers unit', () => {
 
     mockGitApi.createPullRequestReviewer.mock.mockImplementation((body) =>
       simulateNetwork(() => ({
-        id: body.id,
+        ...(body.id !== undefined ? { id: body.id } : {}),
         isRequired: Boolean(body.isRequired),
         vote: 0,
       })),
@@ -877,8 +890,10 @@ void describe('managePullRequestReviewers unit', () => {
         query: { filterValue: email },
         context: 'serial baseline',
       });
-      const resolvedId = (idRes.data as { value: Array<{ id: string }> })
-        .value[0].id;
+      const firstMatch = (idRes.data as { value: Array<{ id: string }> })
+        .value[0];
+      assert.ok(firstMatch);
+      const resolvedId = firstMatch.id;
       const existing = await mockGitApi.getPullRequestReviewer(
         'DemoRepo',
         42,

@@ -8,7 +8,7 @@ import {
 } from '../../../shared/test/test-helpers.ts';
 
 const shouldSkip = shouldSkipIntegrationTest();
-const projectId = process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '';
+const projectId = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '';
 const skipReason = shouldSkip
   ? 'No real Azure DevOps connection available'
   : !projectId
@@ -40,6 +40,7 @@ void describe('listPipelines integration', { skip: skipReason }, () => {
     // If there are pipelines, check their structure
     if (pipelines.length > 0) {
       const pipeline = pipelines[0];
+      assert.ok(pipeline);
       assert.notStrictEqual(pipeline.id, undefined);
       assert.notStrictEqual(pipeline.name, undefined);
       assert.notStrictEqual(pipeline.folder, undefined);

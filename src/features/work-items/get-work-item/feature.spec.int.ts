@@ -35,7 +35,7 @@ void describe(
       }
       connection = testConnection;
       projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
 
       // Create a test work item
       const uniqueTitle = `Test Work Item ${new Date().toISOString()}`;
@@ -119,6 +119,7 @@ void describe(
       // Verify we can access the related work item
       if (result.relations && result.relations.length > 0) {
         const relation = result.relations[0];
+        assert.ok(relation);
         assert.strictEqual(relation.rel, 'System.LinkTypes.Related');
         assert.ok(relation.url?.includes(linkedWorkItemId.toString()));
       }

@@ -120,7 +120,11 @@ function readContextArg(
     if (!Object.hasOwn(contextArgs, key)) {
       continue;
     }
-    const trimmed = contextArgs[key].trim();
+    const raw = contextArgs[key];
+    if (raw === undefined) {
+      continue;
+    }
+    const trimmed = raw.trim();
     if (trimmed.length > 0) {
       return trimmed;
     }

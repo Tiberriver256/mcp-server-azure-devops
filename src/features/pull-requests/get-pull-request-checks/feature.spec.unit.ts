@@ -85,17 +85,22 @@ void describe('getPullRequestChecks', () => {
     });
 
     assert.strictEqual(result.statuses.length, 2);
-    assert.strictEqual(result.statuses[0].state, 'failed');
-    assert.strictEqual(result.statuses[0].pipeline?.pipelineId, 55);
-    assert.strictEqual(result.statuses[0].pipeline?.runId, 123);
-    assert.strictEqual(result.statuses[1].pipeline?.buildId, 456);
-    assert.strictEqual(result.statuses[1].pipeline?.definitionId, 789);
+    const [firstStatus, secondStatus] = result.statuses;
+    assert.ok(firstStatus);
+    assert.ok(secondStatus);
+    assert.strictEqual(firstStatus.state, 'failed');
+    assert.strictEqual(firstStatus.pipeline?.pipelineId, 55);
+    assert.strictEqual(firstStatus.pipeline?.runId, 123);
+    assert.strictEqual(secondStatus.pipeline?.buildId, 456);
+    assert.strictEqual(secondStatus.pipeline?.definitionId, 789);
 
     assert.strictEqual(result.policyEvaluations.length, 1);
-    assert.strictEqual(result.policyEvaluations[0].status, 'rejected');
-    assert.strictEqual(result.policyEvaluations[0].pipeline?.definitionId, 987);
-    assert.strictEqual(result.policyEvaluations[0].pipeline?.buildId, 456);
-    assert.ok(result.policyEvaluations[0].targetUrl?.includes('buildId=456'));
+    const firstEval = result.policyEvaluations[0];
+    assert.ok(firstEval);
+    assert.strictEqual(firstEval.status, 'rejected');
+    assert.strictEqual(firstEval.pipeline?.definitionId, 987);
+    assert.strictEqual(firstEval.pipeline?.buildId, 456);
+    assert.ok(firstEval.targetUrl?.includes('buildId=456'));
 
     assert.strictEqual(getProject.mock.callCount(), 1);
     assert.deepStrictEqual(getProject.mock.calls[0]?.arguments, ['project']);

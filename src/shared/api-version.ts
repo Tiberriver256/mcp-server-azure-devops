@@ -1,14 +1,14 @@
 export const DEFAULT_API_VERSION_CACHE_SIZE = 64;
 
 export interface ApiResourceLocationLike {
-  readonly id?: string;
-  readonly area?: string;
-  readonly resourceName?: string;
-  readonly routeTemplate?: string;
-  readonly resourceVersion?: number;
-  readonly minVersion?: string;
-  readonly maxVersion?: string;
-  readonly releasedVersion?: string;
+  readonly id?: string | undefined;
+  readonly area?: string | undefined;
+  readonly resourceName?: string | undefined;
+  readonly routeTemplate?: string | undefined;
+  readonly resourceVersion?: number | undefined;
+  readonly minVersion?: string | undefined;
+  readonly maxVersion?: string | undefined;
+  readonly releasedVersion?: string | undefined;
 }
 
 export interface ApiVersionMajorMinor {
@@ -18,7 +18,7 @@ export interface ApiVersionMajorMinor {
 
 export interface ParsedApiVersion extends ApiVersionMajorMinor {
   readonly isPreview: boolean;
-  readonly previewNum?: number;
+  readonly previewNum?: number | undefined;
 }
 
 export interface ParseOptionsCatalogOptions {
@@ -63,8 +63,13 @@ export function parseApiVersion(raw: string): ParsedApiVersion | null {
   if (!match) {
     return null;
   }
-  const major = Number.parseInt(match[1], 10);
-  const minor = Number.parseInt(match[2], 10);
+  const majorStr = match[1];
+  const minorStr = match[2];
+  if (majorStr === undefined || minorStr === undefined) {
+    return null;
+  }
+  const major = Number.parseInt(majorStr, 10);
+  const minor = Number.parseInt(minorStr, 10);
   if (!Number.isFinite(major) || !Number.isFinite(minor)) {
     return null;
   }
@@ -158,21 +163,27 @@ export function toApiResourceLocation(
   }
   const rec = Object.fromEntries(Object.entries(item));
   return {
-    id: typeof rec.id === 'string' ? rec.id : undefined,
-    area: typeof rec.area === 'string' ? rec.area : undefined,
+    id: typeof rec['id'] === 'string' ? rec['id'] : undefined,
+    area: typeof rec['area'] === 'string' ? rec['area'] : undefined,
     resourceName:
-      typeof rec.resourceName === 'string' ? rec.resourceName : undefined,
+      typeof rec['resourceName'] === 'string' ? rec['resourceName'] : undefined,
     routeTemplate:
-      typeof rec.routeTemplate === 'string' ? rec.routeTemplate : undefined,
-    resourceVersion:
-      typeof rec.resourceVersion === 'number' &&
-      Number.isFinite(rec.resourceVersion)
-        ? rec.resourceVersion
+      typeof rec['routeTemplate'] === 'string'
+        ? rec['routeTemplate']
         : undefined,
-    minVersion: typeof rec.minVersion === 'string' ? rec.minVersion : undefined,
-    maxVersion: typeof rec.maxVersion === 'string' ? rec.maxVersion : undefined,
+    resourceVersion:
+      typeof rec['resourceVersion'] === 'number' &&
+      Number.isFinite(rec['resourceVersion'])
+        ? rec['resourceVersion']
+        : undefined,
+    minVersion:
+      typeof rec['minVersion'] === 'string' ? rec['minVersion'] : undefined,
+    maxVersion:
+      typeof rec['maxVersion'] === 'string' ? rec['maxVersion'] : undefined,
     releasedVersion:
-      typeof rec.releasedVersion === 'string' ? rec.releasedVersion : undefined,
+      typeof rec['releasedVersion'] === 'string'
+        ? rec['releasedVersion']
+        : undefined,
   };
 }
 

@@ -151,15 +151,17 @@ void describe('work planning tools: outputSchema differential validation', () =>
       assert.ok(tool, name);
       const def = tool.toDefinition();
       assert.ok(def.outputSchema, `${name} has outputSchema`);
-      assert.strictEqual(def.outputSchema.type, 'object');
+      assert.strictEqual(def.outputSchema['type'], 'object');
       assert.strictEqual(def.annotations.openWorldHint, false);
 
       const { ctx } = makeWorkPlanningCtx({ workApi, witApi });
       const result = await tool.execute(ctx, args);
 
       assert.ok(result.structuredContent, `${name} structuredContent`);
+      const firstContent = result.content[0];
+      assert.ok(firstContent);
       assert.deepStrictEqual(
-        JSON.parse(result.content[0].text),
+        JSON.parse(firstContent.text),
         result.structuredContent,
       );
       const validate = ajv.getValidator(def.outputSchema);
@@ -200,8 +202,8 @@ void describe('work planning tools: outputSchema differential validation', () =>
       previousId: 0,
       iterationId: ITERATION_ID,
     });
-    assert.strictEqual(backlog.structuredContent?.scope, 'backlog');
-    assert.strictEqual(sprint.structuredContent?.scope, 'iteration');
+    assert.strictEqual(backlog.structuredContent?.['scope'], 'backlog');
+    assert.strictEqual(sprint.structuredContent?.['scope'], 'iteration');
   });
 
   void it('get_backlog_work_items paginates with top and skip and hydrates only the page', async () => {
@@ -211,8 +213,8 @@ void describe('work planning tools: outputSchema differential validation', () =>
     assert.ok(tool);
     const { ctx } = makeWorkPlanningCtx({ workApi, witApi });
     const result = await tool.execute(ctx, { backlogId: 'b', top: 2, skip: 1 });
-    assert.deepStrictEqual(result.structuredContent?.workItemIds, [12, 13]);
-    assert.strictEqual(result.structuredContent?.hasMore, false);
-    assert.strictEqual(result.structuredContent?.workItems, undefined);
+    assert.deepStrictEqual(result.structuredContent?.['workItemIds'], [12, 13]);
+    assert.strictEqual(result.structuredContent?.['hasMore'], false);
+    assert.strictEqual(result.structuredContent?.['workItems'], undefined);
   });
 });

@@ -54,6 +54,11 @@ void describe('spotlighting properties', () => {
           const nonce = match[1];
           const safeSource = match[2];
           const extractedPayload = match[3];
+          assert.ok(
+            nonce !== undefined &&
+              safeSource !== undefined &&
+              extractedPayload !== undefined,
+          );
 
           assert.match(nonce, /^[0-9a-f]{32}$/);
           assertCleanSanitizedLabel(safeSource);
@@ -155,8 +160,11 @@ void describe('spotlighting properties', () => {
           // Every block wrapped with distinct nonce and exact payload preserved
           const seenNonces = new Set<string>();
           for (let i = 0; i < texts.length; i += 1) {
-            const match = ENVELOPE_REGEX.exec(wrappedOnce.content[i].text);
+            const block = wrappedOnce.content[i];
+            assert.ok(block !== undefined);
+            const match = ENVELOPE_REGEX.exec(block.text);
             assert.ok(match);
+            assert.ok(match[1] !== undefined && match[2] !== undefined);
             assert.strictEqual(match[3], texts[i]);
             assertCleanSanitizedLabel(match[2]);
             seenNonces.add(match[1]);

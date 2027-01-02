@@ -32,11 +32,11 @@ import type {
 } from '../vstfs-artifact-uri.ts';
 
 export interface ListWorkItemsForArtifactOptions {
-  readonly artifactUris?: readonly string[];
-  readonly gitArtifacts?: readonly GitArtifactDescriptor[];
-  readonly projectId?: string;
-  readonly includeWorkItemDetails?: boolean;
-  readonly fields?: readonly string[];
+  readonly artifactUris?: readonly string[] | undefined;
+  readonly gitArtifacts?: readonly GitArtifactDescriptor[] | undefined;
+  readonly projectId?: string | undefined;
+  readonly includeWorkItemDetails?: boolean | undefined;
+  readonly fields?: readonly string[] | undefined;
 }
 
 export interface ListWorkItemsForArtifactResult {
@@ -125,7 +125,9 @@ export async function listWorkItemsForArtifact(
           ),
         {
           batchSize: MAX_WORK_ITEM_BATCH_SIZE,
-          signal: execution?.signal,
+          ...(execution?.signal !== undefined
+            ? { signal: execution.signal }
+            : {}),
         },
       );
       result.items = orderBatchResults(workItemIds, returned).items;

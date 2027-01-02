@@ -793,7 +793,7 @@ void describe('http-policy properties', () => {
           value !== null &&
           !Array.isArray(value) &&
           Object.hasOwn(value, 'method') &&
-          (value as Record<string, unknown>).method === 'initialize';
+          (value as Record<string, unknown>)['method'] === 'initialize';
 
         if (requireInitialize && !expectedInit) {
           assert.strictEqual(result.ok, false);

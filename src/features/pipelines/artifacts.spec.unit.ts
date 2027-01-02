@@ -97,11 +97,11 @@ void describe('fetchRunArtifacts', () => {
       'embedding-metrics',
     ]);
     assert.strictEqual(artifacts.length, 1);
-    assert.deepStrictEqual(artifacts[0].items, [
+    assert.deepStrictEqual(artifacts[0]?.items, [
       { path: 'data', itemType: 'folder', size: undefined },
       { path: 'data/metrics.json', itemType: 'file', size: 2048 },
     ]);
-    assert.strictEqual(artifacts[0].itemsTruncated, undefined);
+    assert.strictEqual(artifacts[0]?.itemsTruncated, undefined);
   });
 
   void it('probes fallback container item paths concurrently with bounded concurrency when primary misses or fails', async () => {
@@ -172,7 +172,7 @@ void describe('fetchRunArtifacts', () => {
       elapsedMs < perCallDelayMs * 5,
       `Expected bounded parallel fallback to beat serial latency, took ${elapsedMs.toFixed(1)}ms`,
     );
-    assert.deepStrictEqual(artifacts[0].items, [
+    assert.deepStrictEqual(artifacts[0]?.items, [
       { path: 'summary.json', itemType: 'file', size: 128 },
     ]);
   });
@@ -237,7 +237,7 @@ void describe('fetchRunArtifacts', () => {
 
     const artifacts = await fetchRunArtifacts(connection, projectId, runId);
 
-    assert.deepStrictEqual(artifacts[0].items, [
+    assert.deepStrictEqual(artifacts[0]?.items, [
       { path: 'priority-winner.json', itemType: 'file', size: 64 },
     ]);
   });
@@ -306,18 +306,18 @@ void describe('fetchRunArtifacts', () => {
       'https://dev.azure.com/test-org/_apis/resources/pipeline-artifact.zip',
     );
     assert.ok(callArgs[1]);
-    assert.deepStrictEqual(callArgs[1].headers, {
+    assert.deepStrictEqual(callArgs[1]['headers'], {
       Authorization: 'Basic dGVzdA==',
     });
-    assert.strictEqual(callArgs[1].responseType, 'arraybuffer');
-    assert.strictEqual(callArgs[1].maxResponseBytes, MAX_ARTIFACT_ZIP_BYTES);
+    assert.strictEqual(callArgs[1]['responseType'], 'arraybuffer');
+    assert.strictEqual(callArgs[1]['maxResponseBytes'], MAX_ARTIFACT_ZIP_BYTES);
 
     assert.strictEqual(artifacts.length, 1);
-    assert.deepStrictEqual(artifacts[0].items, [
+    assert.deepStrictEqual(artifacts[0]?.items, [
       { path: 'logs', itemType: 'folder' },
       { path: 'logs/summary.json', itemType: 'file', size: 11 },
     ]);
-    assert.strictEqual(artifacts[0].itemsTruncated, undefined);
+    assert.strictEqual(artifacts[0]?.itemsTruncated, undefined);
   });
 
   void it('omits Authorization header when downloading from external signed URLs', async () => {
@@ -374,10 +374,10 @@ void describe('fetchRunArtifacts', () => {
       'https://artprodcus3.artifacts.visualstudio.com/drop.zip',
     );
     assert.ok(callArgs[1]);
-    assert.deepStrictEqual(callArgs[1].headers, {});
-    assert.strictEqual(callArgs[1].responseType, 'arraybuffer');
-    assert.strictEqual(callArgs[1].maxResponseBytes, MAX_ARTIFACT_ZIP_BYTES);
-    assert.deepStrictEqual(artifacts[0].items, [
+    assert.deepStrictEqual(callArgs[1]['headers'], {});
+    assert.strictEqual(callArgs[1]['responseType'], 'arraybuffer');
+    assert.strictEqual(callArgs[1]['maxResponseBytes'], MAX_ARTIFACT_ZIP_BYTES);
+    assert.deepStrictEqual(artifacts[0]?.items, [
       { path: 'app.js', itemType: 'file', size: 1 },
     ]);
   });
@@ -437,11 +437,11 @@ void describe('fetchRunArtifacts', () => {
     );
 
     assert.strictEqual(artifacts.length, 2);
-    assert.strictEqual(artifacts[0].name, 'drop');
-    assert.strictEqual(artifacts[0].items, undefined);
-    assert.strictEqual(artifacts[1].name, 'bundle');
-    assert.strictEqual(artifacts[1].items, undefined);
-    assert.strictEqual(artifacts[1].signedContentUrl, undefined);
+    assert.strictEqual(artifacts[0]?.name, 'drop');
+    assert.strictEqual(artifacts[0]?.items, undefined);
+    assert.strictEqual(artifacts[1]?.name, 'bundle');
+    assert.strictEqual(artifacts[1]?.items, undefined);
+    assert.strictEqual(artifacts[1]?.signedContentUrl, undefined);
     assert.strictEqual(getPipelinesApi.mock.callCount(), 0);
     assert.strictEqual(getArtifact.mock.callCount(), 0);
     assert.strictEqual(getFileContainerApi.mock.callCount(), 0);
@@ -500,7 +500,7 @@ void describe('fetchRunArtifacts', () => {
     assert.strictEqual(getPipelinesApi.mock.callCount(), 0);
     assert.strictEqual(getArtifact.mock.callCount(), 0);
     assert.strictEqual(artifacts.length, 1);
-    assert.deepStrictEqual(artifacts[0].items, [
+    assert.deepStrictEqual(artifacts[0]?.items, [
       { path: 'readme.txt', itemType: 'file', size: 42 },
     ]);
   });
@@ -585,15 +585,15 @@ void describe('fetchRunArtifacts', () => {
       'pkg',
       GetArtifactExpandOptions.SignedContent,
     ]);
-    assert.strictEqual(artifacts[0].signedContentUrl, undefined);
-    assert.deepStrictEqual(artifacts[0].items, [
+    assert.strictEqual(artifacts[0]?.signedContentUrl, undefined);
+    assert.deepStrictEqual(artifacts[0]?.items, [
       { path: 'out.txt', itemType: 'file', size: 5 },
     ]);
     assert.strictEqual(
-      artifacts[1].signedContentUrl,
+      artifacts[1]?.signedContentUrl,
       'https://signed.example/pkg.zip',
     );
-    assert.deepStrictEqual(artifacts[1].items, [
+    assert.deepStrictEqual(artifacts[1]?.items, [
       { path: 'index.js', itemType: 'file', size: 2 },
     ]);
   });

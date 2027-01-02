@@ -80,11 +80,12 @@ void describe('getPullRequestComments', () => {
 
     // Verify results
     assert.strictEqual(result.length, 1);
-    assert.ok(result[0].comments);
-    assert.strictEqual(result[0].comments.length, 2);
+    const firstThread = result[0];
+    assert.ok(firstThread?.comments);
+    assert.strictEqual(firstThread.comments.length, 2);
 
     // Verify file path and line number are added to each comment
-    for (const comment of result[0].comments) {
+    for (const comment of firstThread.comments) {
       assert.ok(Object.hasOwn(comment, 'filePath'));
       assert.strictEqual(comment.filePath, '/src/app.ts');
       assert.ok(Object.hasOwn(comment, 'rightFileStart'));
@@ -144,9 +145,9 @@ void describe('getPullRequestComments', () => {
       { projectId: 'p', repositoryId: 'r', pullRequestId: 7 },
     );
     assert.strictEqual(withoutDeleted.length, 1);
-    assert.strictEqual(withoutDeleted[0].id, 2);
-    assert.strictEqual(withoutDeleted[0].comments?.length, 1);
-    assert.strictEqual(withoutDeleted[0].comments?.[0].id, 20);
+    assert.strictEqual(withoutDeleted[0]?.id, 2);
+    assert.strictEqual(withoutDeleted[0]?.comments?.length, 1);
+    assert.strictEqual(withoutDeleted[0]?.comments?.[0]?.id, 20);
     assert.deepStrictEqual(mockGitApi.getThreads.mock.calls[0]?.arguments, [
       'r',
       7,
@@ -166,7 +167,7 @@ void describe('getPullRequestComments', () => {
       },
     );
     assert.strictEqual(withDeleted.length, 2);
-    assert.strictEqual(withDeleted[1].comments?.length, 2);
+    assert.strictEqual(withDeleted[1]?.comments?.length, 2);
     assert.deepStrictEqual(mockGitApi.getThreads.mock.calls[1]?.arguments, [
       'r',
       7,
@@ -219,11 +220,13 @@ void describe('getPullRequestComments', () => {
 
     // Verify results
     assert.strictEqual(result.length, 1);
-    assert.strictEqual(result[0].comments?.length, 1);
-    assert.strictEqual(result[0].status, 'active');
+    const firstThread = result[0];
+    assert.ok(firstThread);
+    assert.strictEqual(firstThread.comments?.length, 1);
+    assert.strictEqual(firstThread.status, 'active');
 
     // Verify file path and line number are null for comments without thread context
-    const comment = result[0].comments?.[0];
+    const comment = firstThread.comments?.[0];
     assert.ok(comment);
     assert.ok(Object.hasOwn(comment, 'filePath'));
     assert.strictEqual(comment.filePath, undefined);
@@ -291,10 +294,12 @@ void describe('getPullRequestComments', () => {
 
     // Verify results
     assert.strictEqual(result.length, 1);
-    assert.strictEqual(result[0].comments?.length, 1);
+    const firstThread = result[0];
+    assert.ok(firstThread);
+    assert.strictEqual(firstThread.comments?.length, 1);
 
     // Verify rightFileStart is undefined, leftFileStart is present
-    const comment = result[0].comments?.[0];
+    const comment = firstThread.comments?.[0];
     assert.ok(comment);
     assert.ok(Object.hasOwn(comment, 'filePath'));
     assert.strictEqual(comment.filePath, '/src/app.ts');
@@ -368,11 +373,13 @@ void describe('getPullRequestComments', () => {
 
     // Verify results
     assert.strictEqual(result.length, 1);
-    assert.strictEqual(result[0].id, threadId);
-    assert.strictEqual(result[0].comments?.length, 1);
+    const firstThread = result[0];
+    assert.ok(firstThread);
+    assert.strictEqual(firstThread.id, threadId);
+    assert.strictEqual(firstThread.comments?.length, 1);
 
     // Verify file path and line number are added
-    const comment = result[0].comments?.[0];
+    const comment = firstThread.comments?.[0];
     assert.ok(comment);
     assert.ok(Object.hasOwn(comment, 'filePath'));
     assert.strictEqual(comment.filePath, '/src/utils.ts');
@@ -475,14 +482,14 @@ void describe('getPullRequestComments', () => {
     );
     assert.strictEqual(mockConnection.getGitApi.mock.callCount(), 1);
     assert.strictEqual(mockGitApi.getThreads.mock.callCount(), 1);
-    const firstComment = result[0].comments?.[0];
+    const firstComment = result[0]?.comments?.[0];
     assert.ok(firstComment);
     assert.ok(Object.hasOwn(firstComment, 'rightFileStart'));
     assert.deepStrictEqual(firstComment.rightFileStart, {
       line: 1,
       offset: 1,
     });
-    const secondComment = result[1].comments?.[0];
+    const secondComment = result[1]?.comments?.[0];
     assert.ok(secondComment);
     assert.ok(Object.hasOwn(secondComment, 'rightFileStart'));
     assert.deepStrictEqual(secondComment.rightFileStart, {

@@ -12,11 +12,11 @@ export interface CommentUpdateInput {
   readonly workItemId: number;
   readonly commentId: number;
   readonly text: string;
-  readonly format?: CommentTextFormat;
+  readonly format?: CommentTextFormat | undefined;
 }
 
 export interface CommentLocationLike {
-  readonly resourceVersion?: number | string;
+  readonly resourceVersion?: number | string | undefined;
 }
 
 export interface CommentUpdatePlan {

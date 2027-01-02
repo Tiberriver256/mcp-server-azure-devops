@@ -83,7 +83,7 @@ void describe('listBranches unit', () => {
         getVersioningData: mock.fn<GetVersioningDataFn>(
           (_apiVersion, _area, _locId, routeValues, queryParams) => {
             const url = new URL(
-              `https://dev.azure.com/contoso/${String(routeValues?.project)}/_apis/git/repositories/${String(routeValues?.repositoryId)}/refs`,
+              `https://dev.azure.com/contoso/${String(routeValues?.['project'])}/_apis/git/repositories/${String(routeValues?.['repositoryId'])}/refs`,
             );
             for (const [k, v] of Object.entries(queryParams ?? {})) {
               if (v !== undefined) {
@@ -170,14 +170,19 @@ void describe('listBranches unit', () => {
 
     assert.equal(res.count, 2);
     assert.equal(res.branches.length, 2);
-    assert.equal(res.branches[0].name, 'main');
-    assert.equal(res.branches[0].refName, 'refs/heads/main');
-    assert.equal(res.branches[1].name, 'feature/analytics');
-    assert.equal(res.branches[1].refName, 'refs/heads/feature/analytics');
-    assert.equal(res.branches[1].isLocked, true);
+    const [firstBranch, secondBranch] = res.branches;
+    assert.ok(firstBranch);
+    assert.ok(secondBranch);
+    assert.equal(firstBranch.name, 'main');
+    assert.equal(firstBranch.refName, 'refs/heads/main');
+    assert.equal(secondBranch.name, 'feature/analytics');
+    assert.equal(secondBranch.refName, 'refs/heads/feature/analytics');
+    assert.equal(secondBranch.isLocked, true);
     assert.equal(res.continuationToken, '2');
 
-    const [url] = mockGitApi.rest.get.mock.calls[0].arguments;
+    const firstCall = mockGitApi.rest.get.mock.calls[0];
+    assert.ok(firstCall);
+    const [url] = firstCall.arguments;
     const parsed = new URL(url);
     assert.equal(parsed.searchParams.get('filter'), 'heads/');
     assert.equal(parsed.searchParams.get('$top'), '2');
@@ -185,10 +190,12 @@ void describe('listBranches unit', () => {
   });
 
   void it('omits filter when includeMyBranches is true', async () => {
+    const firstSampleRef = sampleRefs[0];
+    assert.ok(firstSampleRef);
     mockGitApi.rest.get.mock.mockImplementationOnce(() =>
       Promise.resolve({
         statusCode: 200,
-        result: { value: [sampleRefs[0]] },
+        result: { value: [firstSampleRef] },
         headers: {},
       }),
     );
@@ -201,7 +208,9 @@ void describe('listBranches unit', () => {
 
     assert.equal(res.branches.length, 1);
     assert.equal(res.continuationToken, undefined);
-    const [url] = mockGitApi.rest.get.mock.calls[0].arguments;
+    const firstCall = mockGitApi.rest.get.mock.calls[0];
+    assert.ok(firstCall);
+    const [url] = firstCall.arguments;
     const parsed = new URL(url);
     assert.equal(parsed.searchParams.get('includeMyBranches'), 'true');
     assert.equal(parsed.searchParams.has('filter'), false);
@@ -225,7 +234,7 @@ void describe('listBranches unit', () => {
     mockGitApi.vsoClient.getVersioningData.mock.mockImplementationOnce(
       (_apiVersion, _area, _locId, routeValues, queryParams) => {
         const url = new URL(
-          `https://ado.corp/tfs/DefaultCollection/${String(routeValues?.project)}/_apis/git/repositories/${String(routeValues?.repositoryId)}/refs`,
+          `https://ado.corp/tfs/DefaultCollection/${String(routeValues?.['project'])}/_apis/git/repositories/${String(routeValues?.['repositoryId'])}/refs`,
         );
         for (const [k, v] of Object.entries(queryParams ?? {})) {
           if (v !== undefined) {
@@ -246,7 +255,9 @@ void describe('listBranches unit', () => {
       continuationToken: '10',
     });
 
-    const [url] = mockGitApi.rest.get.mock.calls[0].arguments;
+    const firstCall = mockGitApi.rest.get.mock.calls[0];
+    assert.ok(firstCall);
+    const [url] = firstCall.arguments;
     const parsed = new URL(url);
     assert.equal(parsed.searchParams.has('$top'), false);
     assert.equal(parsed.searchParams.has('continuationToken'), false);
@@ -315,7 +326,7 @@ void describe('listBranches unit', () => {
     assert.equal(res.count, 2);
     assert.equal(mockGitApi.getRefs.mock.callCount(), 1);
     assert.equal(
-      mockGitApi.getRefs.mock.calls[0].arguments[2],
+      mockGitApi.getRefs.mock.calls[0]?.arguments[2],
       'heads/feature/',
     );
   });

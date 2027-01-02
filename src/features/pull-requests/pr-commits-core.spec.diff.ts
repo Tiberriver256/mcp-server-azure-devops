@@ -116,9 +116,11 @@ void describe('pr-commits-core differential & AJV outputSchema tests', () => {
       },
     );
 
-    assert.deepStrictEqual(normalized.resultsByCommit.abcd, []);
+    assert.deepStrictEqual(normalized.resultsByCommit['abcd'], []);
     assert.strictEqual(normalized.pullRequests.length, 1);
-    assert.strictEqual('title' in normalized.pullRequests[0], false);
+    const firstPr = normalized.pullRequests[0];
+    assert.ok(firstPr);
+    assert.strictEqual('title' in firstPr, false);
     const validation = validator(normalized);
     assert.strictEqual(
       validation.valid,

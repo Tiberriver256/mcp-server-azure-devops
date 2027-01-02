@@ -78,7 +78,9 @@ void describe('createPipeline handler unit tests', () => {
 
     assert.strictEqual(getRepository.mock.callCount(), 1);
     assert.strictEqual(requestAzureDevOps.mock.callCount(), 1);
-    const reqArg = requestAzureDevOps.mock.calls[0].arguments[0] as {
+    const firstCall = requestAzureDevOps.mock.calls[0];
+    assert.ok(firstCall);
+    const reqArg = firstCall.arguments[0] as {
       method: string;
       url: string;
       body: { configuration: { repository: { id: string; name: string } } };

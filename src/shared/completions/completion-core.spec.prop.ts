@@ -53,6 +53,7 @@ void describe('completion-core property tests', () => {
           for (let i = 1; i < result.values.length; i += 1) {
             const prev = result.values[i - 1];
             const curr = result.values[i];
+            assert.ok(prev !== undefined && curr !== undefined);
             const prevLower = prev.toLowerCase();
             const currLower = curr.toLowerCase();
             if (prevLower === currLower) {

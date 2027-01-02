@@ -101,7 +101,6 @@ void describe('getFileContent', () => {
     const versionDescriptor = {
       versionType: GitVersionType.Branch,
       version: branchName,
-      versionOptions: undefined,
     };
 
     const result = await getFileContent(
@@ -275,7 +274,6 @@ void describe('getFileContent', () => {
     assert.deepStrictEqual(mockGetItems.mock.calls[0]?.arguments[8], {
       version: 'test-branch',
       versionType: GitVersionType.Branch,
-      versionOptions: undefined,
     });
     assert.strictEqual(
       mockGetItemContent.mock.calls[0]?.arguments[1],

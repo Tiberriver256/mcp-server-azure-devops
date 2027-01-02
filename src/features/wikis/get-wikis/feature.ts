@@ -13,13 +13,13 @@ export interface GetWikisOptions {
    * The ID or name of the organization
    * If not provided, the default organization will be used
    */
-  organizationId?: string;
+  organizationId?: string | undefined;
 
   /**
    * The ID or name of the project
    * If not provided, the wikis from all projects will be returned
    */
-  projectId?: string;
+  projectId?: string | undefined;
 }
 
 /**

@@ -39,7 +39,10 @@ function token(
 
 void describe('verifyRs256Jwt', () => {
   void it('accepts a valid token and an audience array', async () => {
-    assert.equal((await verifyRs256Jwt(token(), getKey, expected)).iss, ISSUER);
+    assert.equal(
+      (await verifyRs256Jwt(token(), getKey, expected))['iss'],
+      ISSUER,
+    );
     const multi = token({ aud: ['other', AUDIENCE] });
     assert.ok(await verifyRs256Jwt(multi, getKey, expected));
   });

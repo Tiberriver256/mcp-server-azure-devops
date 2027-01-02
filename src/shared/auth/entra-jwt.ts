@@ -47,23 +47,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function parseKeySet(body: unknown): Map<string, KeyObject> {
   const keys = new Map<string, KeyObject>();
-  const entries = isRecord(body) && Array.isArray(body.keys) ? body.keys : [];
+  const entries =
+    isRecord(body) && Array.isArray(body['keys']) ? body['keys'] : [];
   for (const entry of entries) {
     if (
       !isRecord(entry) ||
-      entry.kty !== 'RSA' ||
-      typeof entry.kid !== 'string' ||
-      (entry.use !== undefined && entry.use !== 'sig') ||
-      typeof entry.n !== 'string' ||
-      typeof entry.e !== 'string'
+      entry['kty'] !== 'RSA' ||
+      typeof entry['kid'] !== 'string' ||
+      (entry['use'] !== undefined && entry['use'] !== 'sig') ||
+      typeof entry['n'] !== 'string' ||
+      typeof entry['e'] !== 'string'
     ) {
       continue;
     }
     try {
       keys.set(
-        entry.kid,
+        entry['kid'],
         createPublicKey({
-          key: { kty: 'RSA', n: entry.n, e: entry.e },
+          key: { kty: 'RSA', n: entry['n'], e: entry['e'] },
           format: 'jwk',
         }),
       );
@@ -205,14 +206,14 @@ export async function verifyRs256Jwt(
     throw new Error('token is not a compact JWT');
   }
   const header = decodeSegment(headerPart, 'header');
-  if (header.alg !== 'RS256') {
+  if (header['alg'] !== 'RS256') {
     throw new Error('token algorithm must be RS256');
   }
-  if (typeof header.kid !== 'string' || header.kid.length === 0) {
+  if (typeof header['kid'] !== 'string' || header['kid'].length === 0) {
     throw new Error('token header has no kid');
   }
 
-  const key = await getKey(header.kid);
+  const key = await getKey(header['kid']);
   const signed = Buffer.from(`${headerPart}.${payloadPart}`, 'utf8');
   const signature = Buffer.from(signaturePart, 'base64url');
   if (!verifySignature('RSA-SHA256', signed, key, signature)) {
@@ -221,27 +222,29 @@ export async function verifyRs256Jwt(
 
   const payload = decodeSegment(payloadPart, 'payload');
   const tolerance = expected.clockToleranceSeconds;
-  if (typeof payload.exp !== 'number') {
+  if (typeof payload['exp'] !== 'number') {
     throw new Error('token has no exp claim');
   }
-  if (payload.exp + tolerance <= expected.nowSeconds) {
+  if (payload['exp'] + tolerance <= expected.nowSeconds) {
     throw new Error('token has expired');
   }
-  if (payload.nbf !== undefined) {
-    if (typeof payload.nbf !== 'number') {
+  if (payload['nbf'] !== undefined) {
+    if (typeof payload['nbf'] !== 'number') {
       throw new Error('token nbf claim is not a number');
     }
-    if (payload.nbf - tolerance > expected.nowSeconds) {
+    if (payload['nbf'] - tolerance > expected.nowSeconds) {
       throw new Error('token is not yet valid');
     }
   }
   if (
-    typeof payload.iss !== 'string' ||
-    !expected.issuers.includes(payload.iss)
+    typeof payload['iss'] !== 'string' ||
+    !expected.issuers.includes(payload['iss'])
   ) {
     throw new Error('token issuer is not accepted');
   }
-  const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  const audiences = Array.isArray(payload['aud'])
+    ? payload['aud']
+    : [payload['aud']];
   if (
     !audiences.some(
       (aud) => typeof aud === 'string' && expected.audiences.includes(aud),

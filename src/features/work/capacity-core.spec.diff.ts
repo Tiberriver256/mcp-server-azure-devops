@@ -19,7 +19,7 @@ void describe('capacity-core differential tests', () => {
           const members = groups.map((entries) =>
             normalizeTeamMemberCapacity({
               activities: entries.map((entry) => ({
-                name: entry.name,
+                ...(entry.name !== undefined ? { name: entry.name } : {}),
                 capacityPerDay: entry.cents / 100,
               })),
             }),

@@ -9,12 +9,12 @@ import { WikiType } from '../schemas.ts';
 import { createWikiClient } from '../wiki-client.ts';
 
 export interface CreateWikiOptions {
-  organizationId?: string;
-  projectId?: string;
+  organizationId?: string | undefined;
+  projectId?: string | undefined;
   name: string;
-  type?: WikiType;
-  repositoryId?: string;
-  mappedPath?: string;
+  type?: WikiType | undefined;
+  repositoryId?: string | undefined;
+  mappedPath?: string | undefined;
 }
 
 /**
@@ -60,14 +60,16 @@ export async function createWiki(
       name,
       projectId,
       type,
-      ...(type === WikiType.CodeWiki && {
-        repositoryId,
-        mappedPath,
-        version: {
-          version: 'main',
-          versionType: 'branch' as const,
-        },
-      }),
+      ...(type === WikiType.CodeWiki && repositoryId !== undefined
+        ? {
+            repositoryId,
+            mappedPath,
+            version: {
+              version: 'main',
+              versionType: 'branch' as const,
+            },
+          }
+        : {}),
     });
   } catch (error) {
     if (error instanceof AzureDevOpsError) {

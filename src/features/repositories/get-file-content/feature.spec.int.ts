@@ -26,8 +26,8 @@ void describe(
     before(
       async () => {
         projectId =
-          process.env.AZURE_DEVOPS_TEST_PROJECT_ID ||
-          process.env.AZURE_DEVOPS_DEFAULT_PROJECT ||
+          process.env['AZURE_DEVOPS_TEST_PROJECT_ID'] ||
+          process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] ||
           '';
 
         if (!projectId) {
@@ -37,10 +37,10 @@ void describe(
         }
 
         config = {
-          organizationUrl: process.env.AZURE_DEVOPS_ORG_URL || '',
+          organizationUrl: process.env['AZURE_DEVOPS_ORG_URL'] || '',
           authMethod: AuthenticationMethod.PersonalAccessToken,
-          personalAccessToken: process.env.AZURE_DEVOPS_PAT || '',
-          defaultProject: process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '',
+          personalAccessToken: process.env['AZURE_DEVOPS_PAT'] || '',
+          defaultProject: process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '',
         };
 
         if (!config.organizationUrl || !config.personalAccessToken) {
@@ -54,21 +54,22 @@ void describe(
         const gitApi = await connection.getGitApi();
 
         repositoryId =
-          process.env.AZURE_DEVOPS_TEST_REPOSITORY_ID ||
-          process.env.AZURE_DEVOPS_DEFAULT_REPOSITORY ||
+          process.env['AZURE_DEVOPS_TEST_REPOSITORY_ID'] ||
+          process.env['AZURE_DEVOPS_DEFAULT_REPOSITORY'] ||
           '';
 
         if (!repositoryId) {
           const repos = await gitApi.getRepositories(projectId);
-          if (!repos || repos.length === 0 || !repos[0].id) {
+          const firstRepo = repos?.[0];
+          if (!firstRepo?.id) {
             throw new Error(
               'No repositories found. Set AZURE_DEVOPS_DEFAULT_REPOSITORY or AZURE_DEVOPS_TEST_REPOSITORY_ID to run this test.',
             );
           }
-          repositoryId = repos[0].id;
+          repositoryId = firstRepo.id;
         }
 
-        knownFilePath = process.env.AZURE_DEVOPS_TEST_FILE_PATH || '';
+        knownFilePath = process.env['AZURE_DEVOPS_TEST_FILE_PATH'] || '';
 
         // If no explicit file path, discover a file at repo root
         if (!knownFilePath) {
@@ -132,7 +133,7 @@ void describe(
       'should handle specific version (branch)',
       { timeout: 30000 },
       async () => {
-        const branchName = process.env.AZURE_DEVOPS_TEST_BRANCH || 'main';
+        const branchName = process.env['AZURE_DEVOPS_TEST_BRANCH'] || 'main';
 
         const result = await getFileContent(
           connection,

@@ -92,7 +92,7 @@ void describe(
     const createdBranchNames: string[] = [];
 
     before(async () => {
-      projectName = process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '';
+      projectName = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '';
       if (!projectName) {
         throw new Error(
           'AZURE_DEVOPS_DEFAULT_PROJECT must be set for this test',
@@ -109,15 +109,16 @@ void describe(
 
       const gitApi = await connection.getGitApi();
 
-      repositoryId = process.env.AZURE_DEVOPS_DEFAULT_REPOSITORY || '';
+      repositoryId = process.env['AZURE_DEVOPS_DEFAULT_REPOSITORY'] || '';
       if (!repositoryId) {
         const repos = await gitApi.getRepositories(projectName);
-        if (!repos || repos.length === 0 || !repos[0].id) {
+        const firstRepo = repos?.[0];
+        if (!firstRepo?.id) {
           throw new Error(
             'No repositories found. Set AZURE_DEVOPS_DEFAULT_REPOSITORY to run pull request integration tests.',
           );
         }
-        repositoryId = repos[0].id;
+        repositoryId = firstRepo.id;
       }
 
       const repository = await gitApi.getRepository(repositoryId, projectName);

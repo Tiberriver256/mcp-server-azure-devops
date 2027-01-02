@@ -37,30 +37,30 @@ export interface ResolveRequestOriginInput {
 }
 
 export interface HttpTransportConfigInput {
-  readonly host?: string;
-  readonly port?: number;
-  readonly path?: string;
-  readonly mode?: StreamableHttpMode;
-  readonly enableJsonResponse?: boolean;
-  readonly authToken?: string;
-  readonly allowPerRequestPat?: boolean;
-  readonly requirePerRequestPat?: boolean;
+  readonly host?: string | undefined;
+  readonly port?: number | undefined;
+  readonly path?: string | undefined;
+  readonly mode?: StreamableHttpMode | undefined;
+  readonly enableJsonResponse?: boolean | undefined;
+  readonly authToken?: string | undefined;
+  readonly allowPerRequestPat?: boolean | undefined;
+  readonly requirePerRequestPat?: boolean | undefined;
   readonly authenticateRequest?: unknown;
-  readonly oauthProtectedResource?: OAuthProtectedResourceConfig;
-  readonly allowUnauthenticated?: boolean;
-  readonly maxSessions?: number;
-  readonly maxConcurrentStatelessRequests?: number;
-  readonly sessionIdleTimeoutMs?: number;
-  readonly shutdownDrainMs?: number;
-  readonly webhookSecret?: string;
-  readonly webhookRateLimitPerMinute?: number;
-  readonly webhookAuthFailLimitPerMinute?: number;
-  readonly webhookRateLimitWindowMs?: number;
-  readonly mcpRateLimitPerMinute?: number;
-  readonly mcpAuthFailLimitPerMinute?: number;
-  readonly mcpRateLimitWindowMs?: number;
-  readonly healthRateLimitPerMinute?: number;
-  readonly maxTrackedRateLimitKeys?: number;
+  readonly oauthProtectedResource?: OAuthProtectedResourceConfig | undefined;
+  readonly allowUnauthenticated?: boolean | undefined;
+  readonly maxSessions?: number | undefined;
+  readonly maxConcurrentStatelessRequests?: number | undefined;
+  readonly sessionIdleTimeoutMs?: number | undefined;
+  readonly shutdownDrainMs?: number | undefined;
+  readonly webhookSecret?: string | undefined;
+  readonly webhookRateLimitPerMinute?: number | undefined;
+  readonly webhookAuthFailLimitPerMinute?: number | undefined;
+  readonly webhookRateLimitWindowMs?: number | undefined;
+  readonly mcpRateLimitPerMinute?: number | undefined;
+  readonly mcpAuthFailLimitPerMinute?: number | undefined;
+  readonly mcpRateLimitWindowMs?: number | undefined;
+  readonly healthRateLimitPerMinute?: number | undefined;
+  readonly maxTrackedRateLimitKeys?: number | undefined;
   readonly version: string;
 }
 
@@ -220,7 +220,7 @@ export function isJsonContentType(
   if (typeof contentType !== 'string') {
     return false;
   }
-  const essence = contentType.split(';', 1)[0].trim().toLowerCase();
+  const essence = (contentType.split(';', 1)[0] ?? '').trim().toLowerCase();
   return essence === 'application/json';
 }
 
@@ -579,7 +579,7 @@ export function resolveRequestOrigin(input: ResolveRequestOriginInput): string {
       ? input.forwardedProtoHeader[0]
       : input.forwardedProtoHeader;
     if (typeof rawProto === 'string') {
-      const firstProto = rawProto.split(',', 1)[0].trim().toLowerCase();
+      const firstProto = (rawProto.split(',', 1)[0] ?? '').trim().toLowerCase();
       if (firstProto === 'https' || firstProto === 'http') {
         scheme = firstProto;
       }

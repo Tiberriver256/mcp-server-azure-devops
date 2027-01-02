@@ -15,7 +15,7 @@ const RFC3986_URL_RE =
 
 function oracleResolveUrl(rawUrl: string, projectId?: string) {
   const m = RFC3986_URL_RE.exec(rawUrl);
-  if (!m) {
+  if (!m || m[1] === undefined || m[2] === undefined) {
     return null;
   }
   const scheme = m[1].toLowerCase();
@@ -53,18 +53,21 @@ function oracleResolveUrl(rawUrl: string, projectId?: string) {
     };
   }
 
-  if (pathParts.length === 0) {
+  const firstPart = pathParts[0];
+  if (firstPart === undefined) {
     return null;
   }
-  if (pathParts.length === 1 && pathParts[0].toLowerCase() === 'tfs') {
+  if (pathParts.length === 1 && firstPart.toLowerCase() === 'tfs') {
     return null;
   }
 
   let effectiveParts = pathParts;
+  const lastPart = pathParts[pathParts.length - 1];
   if (
     projectId &&
     pathParts.length >= 2 &&
-    pathParts[pathParts.length - 1].toLowerCase() === projectId.toLowerCase()
+    lastPart !== undefined &&
+    lastPart.toLowerCase() === projectId.toLowerCase()
   ) {
     effectiveParts = pathParts.slice(0, -1);
   }

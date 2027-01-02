@@ -3,22 +3,22 @@ import { AzureDevOpsValidationError } from '../shared/errors/azure-devops-errors
 export interface EnvTemplateValues {
   readonly orgUrl: string;
   readonly authMethod: 'pat' | 'azure-identity' | 'azure-cli' | 'entra-obo';
-  readonly pat?: string;
-  readonly apiVersion?: string;
-  readonly defaultProject?: string;
-  readonly toolsets?: string;
-  readonly readOnly?: boolean;
-  readonly spotlighting?: boolean;
-  readonly transport?: 'stdio' | 'http';
-  readonly httpHost?: string;
-  readonly httpPort?: number;
-  readonly httpMode?: 'stateful' | 'stateless';
-  readonly allowedHosts?: string;
-  readonly trustedProxies?: string;
-  readonly httpAuthToken?: string;
-  readonly oboTenantId?: string;
-  readonly oboClientId?: string;
-  readonly oboManagedIdentityClientId?: string;
+  readonly pat?: string | undefined;
+  readonly apiVersion?: string | undefined;
+  readonly defaultProject?: string | undefined;
+  readonly toolsets?: string | undefined;
+  readonly readOnly?: boolean | undefined;
+  readonly spotlighting?: boolean | undefined;
+  readonly transport?: 'stdio' | 'http' | undefined;
+  readonly httpHost?: string | undefined;
+  readonly httpPort?: number | undefined;
+  readonly httpMode?: 'stateful' | 'stateless' | undefined;
+  readonly allowedHosts?: string | undefined;
+  readonly trustedProxies?: string | undefined;
+  readonly httpAuthToken?: string | undefined;
+  readonly oboTenantId?: string | undefined;
+  readonly oboClientId?: string | undefined;
+  readonly oboManagedIdentityClientId?: string | undefined;
 }
 
 export interface EnvOptionSpec {

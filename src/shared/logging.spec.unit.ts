@@ -9,13 +9,13 @@ import {
 } from './logging.ts';
 
 void describe('logging level filtering', () => {
-  const originalAdoLevel = process.env.AZURE_DEVOPS_LOG_LEVEL;
-  const originalLogLevel = process.env.LOG_LEVEL;
+  const originalAdoLevel = process.env['AZURE_DEVOPS_LOG_LEVEL'];
+  const originalLogLevel = process.env['LOG_LEVEL'];
   let stderrChunks: string[];
 
   beforeEach(() => {
-    delete process.env.AZURE_DEVOPS_LOG_LEVEL;
-    delete process.env.LOG_LEVEL;
+    delete process.env['AZURE_DEVOPS_LOG_LEVEL'];
+    delete process.env['LOG_LEVEL'];
     stderrChunks = [];
     mock.method(process.stderr, 'write', (chunk: unknown) => {
       stderrChunks.push(String(chunk));
@@ -26,14 +26,14 @@ void describe('logging level filtering', () => {
   afterEach(() => {
     mock.restoreAll();
     if (originalAdoLevel === undefined) {
-      delete process.env.AZURE_DEVOPS_LOG_LEVEL;
+      delete process.env['AZURE_DEVOPS_LOG_LEVEL'];
     } else {
-      process.env.AZURE_DEVOPS_LOG_LEVEL = originalAdoLevel;
+      process.env['AZURE_DEVOPS_LOG_LEVEL'] = originalAdoLevel;
     }
     if (originalLogLevel === undefined) {
-      delete process.env.LOG_LEVEL;
+      delete process.env['LOG_LEVEL'];
     } else {
-      process.env.LOG_LEVEL = originalLogLevel;
+      process.env['LOG_LEVEL'] = originalLogLevel;
     }
   });
 
@@ -54,7 +54,7 @@ void describe('logging level filtering', () => {
   });
 
   void it('filters stderr output according to configured threshold', () => {
-    process.env.AZURE_DEVOPS_LOG_LEVEL = 'error';
+    process.env['AZURE_DEVOPS_LOG_LEVEL'] = 'error';
     logDebug('dbg');
     logInfo('inf');
     logWarn('wrn');
@@ -62,7 +62,7 @@ void describe('logging level filtering', () => {
     assert.deepStrictEqual(stderrChunks, ['err\n']);
 
     stderrChunks.length = 0;
-    process.env.AZURE_DEVOPS_LOG_LEVEL = 'debug';
+    process.env['AZURE_DEVOPS_LOG_LEVEL'] = 'debug';
     logDebug('dbg');
     logInfo('inf');
     logWarn('wrn');

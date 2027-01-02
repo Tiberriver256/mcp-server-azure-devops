@@ -58,7 +58,7 @@ export async function getPullRequestChanges(
       throw new AzureDevOpsError('No iterations found for pull request');
     }
     const latest = iterations[iterations.length - 1];
-    if (latest.id === undefined) {
+    if (latest?.id === undefined) {
       throw new AzureDevOpsError(
         'Latest pull request iteration is missing an ID',
       );
@@ -88,7 +88,9 @@ export async function getPullRequestChanges(
         options.repositoryId,
         options.projectId,
         changeEntries,
-        { signal: execution?.signal },
+        execution?.signal !== undefined
+          ? { signal: execution.signal }
+          : undefined,
       );
       return { safeChanges, files };
     })();
@@ -113,8 +115,12 @@ export async function getPullRequestChanges(
       changes: safeChanges,
       evaluations: safeEvaluations,
       files,
-      sourceRefName: pullRequest?.sourceRefName,
-      targetRefName: pullRequest?.targetRefName,
+      ...(pullRequest.sourceRefName !== undefined
+        ? { sourceRefName: pullRequest.sourceRefName }
+        : {}),
+      ...(pullRequest.targetRefName !== undefined
+        ? { targetRefName: pullRequest.targetRefName }
+        : {}),
     };
   } catch (error) {
     if (error instanceof AzureDevOpsError) {

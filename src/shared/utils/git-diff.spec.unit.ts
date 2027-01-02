@@ -28,9 +28,11 @@ void describe('git-diff utilities', () => {
     );
 
     assert.strictEqual(diffs.length, 1);
-    assert.strictEqual(diffs[0].path, '/a.ts');
-    assert.ok(diffs[0].patch.includes('-blob:old-a'));
-    assert.ok(diffs[0].patch.includes('+blob:new-a'));
+    const firstDiff = diffs[0];
+    assert.ok(firstDiff !== undefined);
+    assert.strictEqual(firstDiff.path, '/a.ts');
+    assert.ok(firstDiff.patch.includes('-blob:old-a'));
+    assert.ok(firstDiff.patch.includes('+blob:new-a'));
     assert.strictEqual(getBlobContent.mock.callCount(), 2);
   });
 
@@ -67,12 +69,12 @@ void describe('git-diff utilities', () => {
     assert.strictEqual(grouped.length, 4);
     assert.deepStrictEqual(grouped[0], []);
     assert.deepStrictEqual(
-      grouped[1].map((d) => d.path),
+      grouped[1]?.map((d) => d.path),
       ['/g1-f0.ts', '/g1-f1.ts'],
     );
     assert.deepStrictEqual(grouped[2], []);
     assert.deepStrictEqual(
-      grouped[3].map((d) => d.path),
+      grouped[3]?.map((d) => d.path),
       ['/g3-f0.ts'],
     );
   });
@@ -129,7 +131,7 @@ void describe('git-diff utilities', () => {
     assert.strictEqual(readCounts.get('shared-mid'), 1);
     assert.strictEqual(readCounts.get('unique-1'), 1);
     assert.strictEqual(readCounts.get('unique-2'), 1);
-    assert.ok(grouped[0][1].patch.includes('+text-shared-mid'));
-    assert.ok(grouped[1][0].patch.includes('-text-shared-mid'));
+    assert.ok(grouped[0]?.[1]?.patch.includes('+text-shared-mid'));
+    assert.ok(grouped[1]?.[0]?.patch.includes('-text-shared-mid'));
   });
 });

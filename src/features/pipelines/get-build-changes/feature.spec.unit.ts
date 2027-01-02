@@ -33,7 +33,7 @@ void describe('getBuildChanges handler unit tests', () => {
     });
 
     assert.strictEqual(getBuildChangesMock.mock.callCount(), 1);
-    assert.deepStrictEqual(getBuildChangesMock.mock.calls[0].arguments, [
+    assert.deepStrictEqual(getBuildChangesMock.mock.calls[0]?.arguments, [
       'MyProj',
       123,
       'tok-1',
@@ -42,7 +42,7 @@ void describe('getBuildChanges handler unit tests', () => {
     ]);
     assert.strictEqual(result.count, 1);
     assert.strictEqual(result.continuationToken, 'next-tok');
-    assert.strictEqual(result.changes[0].id, 'abc1234');
+    assert.strictEqual(result.changes[0]?.id, 'abc1234');
   });
 
   void it('propagates validation errors and wraps unexpected errors', async () => {

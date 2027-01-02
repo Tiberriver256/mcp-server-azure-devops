@@ -28,9 +28,13 @@ function oracleParseAsOf(input: string): number | null {
     return null;
   }
   const g = m.groups as Record<string, string | undefined>;
-  const [y, mo, d] = [Number(g.y), Number(g.mo), Number(g.d)];
-  const [h, mi, s] = [Number(g.h ?? 0), Number(g.mi ?? 0), Number(g.s ?? 0)];
-  const ms = Number((g.f ?? '0').padEnd(3, '0').slice(0, 3));
+  const [y, mo, d] = [Number(g['y']), Number(g['mo']), Number(g['d'])];
+  const [h, mi, s] = [
+    Number(g['h'] ?? 0),
+    Number(g['mi'] ?? 0),
+    Number(g['s'] ?? 0),
+  ];
+  const ms = Number((g['f'] ?? '0').padEnd(3, '0').slice(0, 3));
   if (h > 23 || mi > 59 || s > 59) {
     return null;
   }
@@ -46,10 +50,10 @@ function oracleParseAsOf(input: string): number | null {
     return null;
   }
   let offsetMinutes = 0;
-  if (g.z !== undefined && g.z !== 'Z') {
-    const sign = g.z.startsWith('-') ? -1 : 1;
-    const oh = Number(g.z.slice(1, 3));
-    const om = Number(g.z.slice(4, 6));
+  if (g['z'] !== undefined && g['z'] !== 'Z') {
+    const sign = g['z'].startsWith('-') ? -1 : 1;
+    const oh = Number(g['z'].slice(1, 3));
+    const om = Number(g['z'].slice(4, 6));
     if (oh > 23 || om > 59) {
       return null;
     }

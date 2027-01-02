@@ -47,7 +47,10 @@ export function isLinkWiqlQuery(wiql: string): boolean {
  * and otherwise returns an integer clamped to `[1, MAX_WIQL_TOP]`.
  */
 export function computeServerQueryTop(
-  options: { readonly skip?: number; readonly top?: number } = {},
+  options: {
+    readonly skip?: number | undefined;
+    readonly top?: number | undefined;
+  } = {},
 ): number | undefined {
   const effectiveSkip = options.skip ?? 0;
   const effectiveTop = options.top ?? MAX_WORK_ITEM_BATCH_SIZE;
@@ -122,7 +125,10 @@ export function getQueryWorkItemRefs(
  */
 export function paginateWorkItemIds(
   workItemRefs: readonly WorkItemReference[],
-  options: { readonly skip?: number; readonly top?: number } = {},
+  options: {
+    readonly skip?: number | undefined;
+    readonly top?: number | undefined;
+  } = {},
 ): number[] {
   let sliced = workItemRefs;
   if (options.skip !== undefined) {

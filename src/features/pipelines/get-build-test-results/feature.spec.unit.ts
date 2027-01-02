@@ -117,7 +117,6 @@ void describe('getBuildTestResults unit', () => {
         automatedTestStorage: 'net.spec.ts',
         outcome: 'Aborted',
         errorMessage: 'Test host aborted after 5000ms',
-        stackTrace: undefined,
         durationInMs: 5000,
       },
     ];

@@ -64,6 +64,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
           });
           assert.strictEqual(links.length, 1);
           const link = links[0];
+          assert.ok(link !== undefined);
           assert.strictEqual(link.type, 'resource_link');
           const parsed = parseAdoResourceUri(link.uri);
           assert.strictEqual(parsed.organization, org);
@@ -110,6 +111,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
           });
           assert.strictEqual(links.length, 1);
           const link = links[0];
+          assert.ok(link !== undefined);
           assert.strictEqual(link.mimeType, 'text/markdown');
           const parsed = parseAdoResourceUri(link.uri);
           assert.strictEqual(parsed.organization, org);
@@ -143,7 +145,9 @@ void describe('tool-resource-links properties and unit coverage', () => {
             eventsEnabled,
           });
           assert.strictEqual(prLinks.length, eventsEnabled ? 2 : 1);
-          const parsedPrRepo = parseAdoResourceUri(prLinks[0].uri);
+          const [prLink0, prLink1] = prLinks;
+          assert.ok(prLink0 !== undefined);
+          const parsedPrRepo = parseAdoResourceUri(prLink0.uri);
           assert.strictEqual(parsedPrRepo.organization, org);
           assert.strictEqual(parsedPrRepo.project, project);
           assert.strictEqual(parsedPrRepo.repository, repo);
@@ -152,7 +156,8 @@ void describe('tool-resource-links properties and unit coverage', () => {
             pullRequestId: id,
           });
           if (eventsEnabled) {
-            const parsedPrEv = parseAdoEventResourceUri(prLinks[1].uri);
+            assert.ok(prLink1 !== undefined);
+            const parsedPrEv = parseAdoEventResourceUri(prLink1.uri);
             assert.deepStrictEqual(parsedPrEv, {
               organization: org,
               project,
@@ -172,7 +177,9 @@ void describe('tool-resource-links properties and unit coverage', () => {
           });
           assert.strictEqual(wiLinks.length, eventsEnabled ? 1 : 0);
           if (eventsEnabled) {
-            assert.deepStrictEqual(parseAdoEventResourceUri(wiLinks[0].uri), {
+            const wiLink0 = wiLinks[0];
+            assert.ok(wiLink0 !== undefined);
+            assert.deepStrictEqual(parseAdoEventResourceUri(wiLink0.uri), {
               organization: org,
               project,
               target: { kind: 'work-item', workItemId: id },
@@ -188,7 +195,9 @@ void describe('tool-resource-links properties and unit coverage', () => {
           });
           assert.strictEqual(runLinks.length, eventsEnabled ? 1 : 0);
           if (eventsEnabled) {
-            assert.deepStrictEqual(parseAdoEventResourceUri(runLinks[0].uri), {
+            const runLink0 = runLinks[0];
+            assert.ok(runLink0 !== undefined);
+            assert.deepStrictEqual(parseAdoEventResourceUri(runLink0.uri), {
               organization: org,
               project,
               target: { kind: 'pipeline', runId: id },
@@ -342,7 +351,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
       organization: 'org',
       defaultProject: 'proj',
     });
-    assert.strictEqual(omittedPathLink[0].uri, 'ado://org/proj/repo/contents');
+    assert.strictEqual(omittedPathLink[0]?.uri, 'ado://org/proj/repo/contents');
 
     // Sentinel 'no default project' is ignored
     assert.deepStrictEqual(
@@ -369,7 +378,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
       defaultProject: 'proj',
     });
     assert.strictEqual(rootLink.length, 1);
-    assert.strictEqual(rootLink[0].uri, 'ado://org/proj/repo/contents');
+    assert.strictEqual(rootLink[0]?.uri, 'ado://org/proj/repo/contents');
 
     const sanitizedNameLinks = deriveToolResourceLinks({
       toolName: 'get_file_content',
@@ -382,10 +391,10 @@ void describe('tool-resource-links properties and unit coverage', () => {
       defaultProject: 'proj',
     });
     assert.strictEqual(sanitizedNameLinks.length, 1);
-    assert.ok(
-      !sanitizedNameLinks[0].name.includes('superSecretToken1234567890'),
-    );
-    assert.ok(sanitizedNameLinks[0].name.includes('[REDACTED]'));
+    const sanitizedLink = sanitizedNameLinks[0];
+    assert.ok(sanitizedLink !== undefined);
+    assert.ok(!sanitizedLink.name.includes('superSecretToken1234567890'));
+    assert.ok(sanitizedLink.name.includes('[REDACTED]'));
 
     // Control-byte smuggling inside secret patterns must still be redacted in resource_link.name
     const smuggledBearerLinks = deriveToolResourceLinks({
@@ -399,11 +408,13 @@ void describe('tool-resource-links properties and unit coverage', () => {
       defaultProject: 'proj',
     });
     assert.strictEqual(smuggledBearerLinks.length, 1);
+    const smuggledLink = smuggledBearerLinks[0];
+    assert.ok(smuggledLink !== undefined);
     assert.strictEqual(
-      smuggledBearerLinks[0].name.includes('supersecrettoken1234567890'),
+      smuggledLink.name.includes('supersecrettoken1234567890'),
       false,
     );
-    assert.ok(smuggledBearerLinks[0].name.includes('[REDACTED]'));
+    assert.ok(smuggledLink.name.includes('[REDACTED]'));
 
     const smuggledUrlName = sanitizeLinkName(
       'ht\u0000tps://user:secretpat@dev.azure.com/org',
@@ -423,7 +434,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
     });
     assert.strictEqual(prIdFallback.length, 1);
     assert.strictEqual(
-      prIdFallback[0].uri,
+      prIdFallback[0]?.uri,
       'ado://org/proj-guid/repo-guid/pullrequests/77/contents',
     );
 
@@ -436,7 +447,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
     });
     assert.strictEqual(prEventOnly.length, 1);
     assert.strictEqual(
-      prEventOnly[0].uri,
+      prEventOnly[0]?.uri,
       'ado://org/proj/events/pull-requests/88',
     );
 
@@ -448,7 +459,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
       organization: 'org',
     });
     assert.strictEqual(
-      wiFromArgs[0].uri,
+      wiFromArgs[0]?.uri,
       'ado://org/proj/events/work-items/42',
     );
 
@@ -460,7 +471,7 @@ void describe('tool-resource-links properties and unit coverage', () => {
       defaultProject: 'proj',
     });
     assert.strictEqual(
-      runFromArgs[0].uri,
+      runFromArgs[0]?.uri,
       'ado://org/proj/events/pipelines/99',
     );
 
@@ -499,7 +510,9 @@ void describe('tool-resource-links properties and unit coverage', () => {
             resultText: '{}',
           });
           assert.strictEqual(bearerLinks.length, 1);
-          assert.strictEqual(bearerLinks[0].name.includes(secret), false);
+          const bearerLink = bearerLinks[0];
+          assert.ok(bearerLink !== undefined);
+          assert.strictEqual(bearerLink.name.includes(secret), false);
 
           const urlName = sanitizeLinkName(
             `ht${ctrl}tps://user:${secret}@dev.azure.com/org`,

@@ -13,10 +13,10 @@ import {
 
 function oracleBuildWiql(params: {
   mode: 'assigned' | 'created';
-  projectId?: string;
-  states?: string[];
-  workItemTypes?: string[];
-  excludeClosed?: boolean;
+  projectId?: string | undefined;
+  states?: string[] | undefined;
+  workItemTypes?: string[] | undefined;
+  excludeClosed?: boolean | undefined;
 }): string {
   const esc = (s: string) => s.trim().split("'").join("''");
   const dedup = (arr?: string[]) => {

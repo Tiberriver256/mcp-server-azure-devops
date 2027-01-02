@@ -86,7 +86,7 @@ void describe('getIterationWorkItems unit', () => {
 
     assert.strictEqual(mockGetIterationWorkItems.mock.callCount(), 1);
     assert.deepStrictEqual(mockGetIterationWorkItems.mock.calls[0]?.arguments, [
-      { project: 'DemoProject', team: undefined },
+      { project: 'DemoProject' },
       SPRINT_2_UUID,
     ]);
     assert.strictEqual(mockGetWitApi.mock.callCount(), 0);

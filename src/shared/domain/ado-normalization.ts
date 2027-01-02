@@ -161,9 +161,9 @@ export function summarizeIdentity(
   if (!isRecord(value)) {
     return undefined;
   }
-  const id = asNonEmptyString(value.id);
-  const displayName = asNonEmptyString(value.displayName);
-  const uniqueName = asNonEmptyString(value.uniqueName);
+  const id = asNonEmptyString(value['id']);
+  const displayName = asNonEmptyString(value['displayName']);
+  const uniqueName = asNonEmptyString(value['uniqueName']);
   if (
     id === undefined &&
     displayName === undefined &&

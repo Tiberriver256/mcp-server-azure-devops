@@ -23,7 +23,7 @@ function fakeProvider(): AuthProvider {
 }
 
 function fakeOboAuthenticator(req: {
-  headers: { authorization?: string };
+  headers: { authorization?: string | undefined };
 }): Promise<EntraRequestAuthResult> {
   if (req.headers.authorization === 'Bearer valid-user-token') {
     return Promise.resolve({

@@ -222,7 +222,13 @@ void describe('vstfs-artifact-uri differential tests', () => {
             Array<{ id?: number } | null | undefined>
           > = {};
           for (const [key, refs] of entries) {
-            dictionary[key] = refs;
+            dictionary[key] = refs.map((ref) =>
+              ref === null || ref === undefined
+                ? ref
+                : ref.id !== undefined
+                  ? { id: ref.id }
+                  : {},
+            );
           }
           const actual = mapArtifactQueryResult(requested, {
             artifactUrisQueryResult: dictionary,
