@@ -3,7 +3,7 @@ export interface BoundedLruMapOptions<V> {
    * Optional predicate returning `true` when a cached value has expired and
    * should be pruned on read or before evicting live entries.
    */
-  readonly isExpired?: (value: V) => boolean;
+  readonly isExpired?: ((value: V) => boolean) | undefined;
 }
 
 function assertPositiveInteger(value: number, name: string): void {
@@ -19,7 +19,7 @@ function assertPositiveInteger(value: number, name: string): void {
  */
 export class BoundedLruMap<K, V> extends Map<K, V> {
   private readonly maxEntries: number;
-  private readonly isExpired?: (value: V) => boolean;
+  private readonly isExpired?: ((value: V) => boolean) | undefined;
 
   constructor(maxEntries: number, options: BoundedLruMapOptions<V> = {}) {
     assertPositiveInteger(maxEntries, 'maxEntries');

@@ -362,8 +362,8 @@ export function createHttpClient(config: HttpClientConfig = {}): HttpClient {
     const response = await fetchFn(fullUrl, {
       method,
       headers,
-      body: serializedBody,
-      signal,
+      ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+      ...(signal !== undefined ? { signal } : {}),
     });
 
     const responseHeaders = headersToRecord(response.headers);

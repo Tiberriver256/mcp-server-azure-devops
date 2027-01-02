@@ -74,6 +74,9 @@ function oracleParseXmlForm(xmlForm: string): {
     while ((m = tagRe.exec(withoutCdata)) !== null) {
       const isClose = m[1] === '/';
       const fullName = m[2];
+      if (fullName === undefined) {
+        continue;
+      }
       const attrBlob = m[3] ?? '';
       const isSelfClose = m[4] === '/';
       const localName = fullName.includes(':')
@@ -81,13 +84,11 @@ function oracleParseXmlForm(xmlForm: string): {
         : fullName.toLowerCase();
 
       if (isClose) {
-        if (hiddenStack.length > 0) {
-          const top = hiddenStack[hiddenStack.length - 1];
-          if (top.tag === localName) {
-            top.depth -= 1;
-            if (top.depth === 0) {
-              hiddenStack.pop();
-            }
+        const top = hiddenStack[hiddenStack.length - 1];
+        if (top !== undefined && top.tag === localName) {
+          top.depth -= 1;
+          if (top.depth === 0) {
+            hiddenStack.pop();
           }
         }
         continue;
@@ -97,7 +98,10 @@ function oracleParseXmlForm(xmlForm: string): {
       attrRe.lastIndex = 0;
       let am: RegExpExecArray | null;
       while ((am = attrRe.exec(attrBlob)) !== null) {
-        attrs.set(am[1].toLowerCase(), decode(am[2] ?? am[3] ?? ''));
+        const attrKey = am[1];
+        if (attrKey !== undefined) {
+          attrs.set(attrKey.toLowerCase(), decode(am[2] ?? am[3] ?? ''));
+        }
       }
 
       const explicitHidden =
@@ -118,11 +122,9 @@ function oracleParseXmlForm(xmlForm: string): {
           }
         }
       } else if (!isSelfClose) {
-        if (
-          hiddenStack.length > 0 &&
-          hiddenStack[hiddenStack.length - 1].tag === localName
-        ) {
-          hiddenStack[hiddenStack.length - 1].depth += 1;
+        const top = hiddenStack[hiddenStack.length - 1];
+        if (top !== undefined && top.tag === localName) {
+          top.depth += 1;
         } else if (explicitHidden) {
           hiddenStack.push({ tag: localName, depth: 1 });
         }
@@ -141,7 +143,7 @@ function oracleParseXmlForm(xmlForm: string): {
     /<(?:[A-Za-z_][\w.-]*:)?WebLayout\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?WebLayout>/i.exec(
       cleaned,
     );
-  if (webMatch) {
+  if (webMatch?.[1] !== undefined) {
     const webParsed = scan(webMatch[1]);
     if (webParsed.hasXmlForm) {
       return webParsed;
@@ -183,10 +185,10 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
       .map(({ includeWebLayout, webControls, legacyControls }) => {
         const renderCtrl = (c: {
           fieldName: string;
-          visible?: string;
-          singleQuote?: boolean;
-          inHiddenGroup?: boolean;
-          nestedSameTagDepth?: number;
+          visible?: string | undefined;
+          singleQuote?: boolean | undefined;
+          inHiddenGroup?: boolean | undefined;
+          nestedSameTagDepth?: number | undefined;
         }) => {
           const q = c.singleQuote ? "'" : '"';
           const vis =
@@ -650,7 +652,7 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
           def.outputSchema,
           `Tool ${tool.name} must declare outputSchema`,
         );
-        assert.strictEqual(def.outputSchema.type, 'object');
+        assert.strictEqual(def.outputSchema['type'], 'object');
 
         // Verify definition passes MCP ListToolsResultSchema
         ListToolsResultSchema.parse({

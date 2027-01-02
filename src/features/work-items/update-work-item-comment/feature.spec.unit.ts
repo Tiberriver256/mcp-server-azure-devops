@@ -17,7 +17,7 @@ interface SetupOptions {
   location?: { resourceVersion: number } | undefined | 'throw';
   restResponse?: { statusCode: number; result: unknown };
   restError?: Error;
-  requestUrl?: string;
+  requestUrl?: string | undefined;
   apiVersion?: string;
   teamProject?: string;
 }

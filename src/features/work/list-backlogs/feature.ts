@@ -7,12 +7,12 @@ import { mapWorkApiError } from '../errors.ts';
 
 export interface ListBacklogsOptions {
   readonly projectId: string;
-  readonly teamId?: string;
+  readonly teamId?: string | undefined;
 }
 
 export interface ListBacklogsResult {
   projectId: string;
-  teamId?: string;
+  teamId?: string | undefined;
   count: number;
   backlogs: BacklogLevel[];
 }
@@ -26,7 +26,10 @@ export async function listBacklogs(
   options: ListBacklogsOptions,
 ): Promise<ListBacklogsResult> {
   const { projectId, teamId } = options;
-  const teamContext: TeamContext = { project: projectId, team: teamId };
+  const teamContext: TeamContext = {
+    project: projectId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
+  };
 
   try {
     const workApi = await connection.getWorkApi();

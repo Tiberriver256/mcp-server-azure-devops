@@ -10,7 +10,11 @@ import { MY_APPROVAL_STATES, normalizeMyApprovals } from './my-approvals.ts';
 import type { MyApprovalState } from './my-approvals.ts';
 
 function oracleOrderApprovalIds(
-  items: ReadonlyArray<{ id: string; status: string; createdOn?: string }>,
+  items: ReadonlyArray<{
+    id: string;
+    status: string;
+    createdOn?: string | undefined;
+  }>,
   state: MyApprovalState,
   top: number,
 ): string[] {

@@ -23,15 +23,15 @@ import {
  * exactly one of `runId` / `buildNumber` identifies the run.
  */
 export interface RunReferenceInput {
-  pipelineId?: number;
-  pipelineName?: string;
-  runId?: number;
-  buildNumber?: string;
+  pipelineId?: number | undefined;
+  pipelineName?: string | undefined;
+  runId?: number | undefined;
+  buildNumber?: string | undefined;
 }
 
 export interface ResolvedRunReference {
   runId: number;
-  pipelineId?: number;
+  pipelineId?: number | undefined;
 }
 
 const MAX_CANDIDATES_SHOWN = 10;
@@ -210,8 +210,9 @@ export async function resolvePipelineIdByName(
         normalizeFolder(definition.path) === normalizeFolder(folder)),
   );
 
-  if (matches.length === 1) {
-    return matches[0].id;
+  const firstMatch = matches[0];
+  if (matches.length === 1 && firstMatch !== undefined) {
+    return firstMatch.id;
   }
 
   if (matches.length > 1) {
@@ -262,7 +263,7 @@ export async function resolveRunIdByBuildNumber(
   projectId: string,
   buildNumber: string,
   pipelineId?: number,
-): Promise<{ runId: number; pipelineId?: number }> {
+): Promise<{ runId: number; pipelineId?: number | undefined }> {
   const buildApi = await connection.getBuildApi();
 
   const rawBuilds = await buildApi.getBuilds(
@@ -322,6 +323,12 @@ export async function resolveRunIdByBuildNumber(
   }
 
   const [build] = matches;
+  if (build === undefined) {
+    throw new AzureDevOpsResourceNotFoundError(
+      `No run with build number "${buildNumber}" found for ${scope}. ` +
+        'It may have been deleted by retention policies.',
+    );
+  }
   return {
     runId: build.id,
     pipelineId:

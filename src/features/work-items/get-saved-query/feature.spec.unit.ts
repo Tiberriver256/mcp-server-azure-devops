@@ -354,7 +354,7 @@ void describe('getSavedQuery unit', () => {
     );
     const result = await tool.execute(ctx, { query: QUERY_ID });
     assert.ok(result.structuredContent);
-    assert.strictEqual(result.structuredContent.mode, 'query');
+    assert.strictEqual(result.structuredContent['mode'], 'query');
     assert.deepStrictEqual(m.getQuery.mock.calls[0]?.arguments, [
       'DemoProject',
       QUERY_ID,

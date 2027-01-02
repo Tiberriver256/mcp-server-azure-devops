@@ -91,8 +91,10 @@ void describe('prompt-catalog differential tests vs official MCP SDK Zod schemas
             })),
           });
           assert.strictEqual(validated.messages.length, 1);
-          assert.strictEqual(validated.messages[0].role, 'user');
-          assert.strictEqual(validated.messages[0].content.type, 'text');
+          const firstMessage = validated.messages[0];
+          assert.ok(firstMessage !== undefined);
+          assert.strictEqual(firstMessage.role, 'user');
+          assert.strictEqual(firstMessage.content.type, 'text');
         },
       ),
       { numRuns: 150 },

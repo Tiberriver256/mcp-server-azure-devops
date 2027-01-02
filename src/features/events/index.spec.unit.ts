@@ -69,7 +69,9 @@ void describe('Opt-in events read-only toolset', () => {
     const ctx = makeDummyCtx();
 
     const listRes = await listTool.execute(ctx, {});
-    const listJson = JSON.parse(listRes.content[0].text) as {
+    const listContent = listRes.content[0];
+    assert.ok(listContent);
+    const listJson = JSON.parse(listContent.text) as {
       resultType: string;
       events: Array<{ name: string }>;
     };
@@ -83,7 +85,9 @@ void describe('Opt-in events read-only toolset', () => {
       name: 'ado.pipeline.run_state_changed',
       cursor: null,
     });
-    const boot = JSON.parse(bootRes.content[0].text) as {
+    const bootContent = bootRes.content[0];
+    assert.ok(bootContent);
+    const boot = JSON.parse(bootContent.text) as {
       cursor: string;
       events: unknown[];
     };
@@ -108,12 +112,16 @@ void describe('Opt-in events read-only toolset', () => {
       name: 'ado.pipeline.run_state_changed',
       cursor: boot.cursor,
     });
-    const polled = JSON.parse(pollRes.content[0].text) as {
+    const pollContent = pollRes.content[0];
+    assert.ok(pollContent);
+    const polled = JSON.parse(pollContent.text) as {
       events: Array<{ name: string; data: { runId: number } }>;
     };
     assert.equal(polled.events.length, 1);
-    assert.equal(polled.events[0].name, 'ado.pipeline.run_state_changed');
-    assert.equal(polled.events[0].data.runId, 500);
+    const firstEvent = polled.events[0];
+    assert.ok(firstEvent);
+    assert.equal(firstEvent.name, 'ado.pipeline.run_state_changed');
+    assert.equal(firstEvent.data.runId, 500);
 
     engine.close();
   });
@@ -121,11 +129,13 @@ void describe('Opt-in events read-only toolset', () => {
   void it('default eventsFeature resolves EventEngine dynamically from ctx.eventEngine', async () => {
     const engine = new EventEngine();
     const ctx = makeDummyCtx(engine);
-    const pollTool = eventsFeature.tools.find((t) => t.name === 'poll_events')!;
+    const pollTool = eventsFeature.tools.find((t) => t.name === 'poll_events');
+    assert.ok(pollTool);
 
-    const boot = JSON.parse(
-      (await pollTool.execute(ctx, { name: 'ado.git.pushed' })).content[0].text,
-    ) as { cursor: string };
+    const bootRes = await pollTool.execute(ctx, { name: 'ado.git.pushed' });
+    const bootContent = bootRes.content[0];
+    assert.ok(bootContent);
+    const boot = JSON.parse(bootContent.text) as { cursor: string };
 
     engine.publish({
       eventId: 'git-1',
@@ -134,16 +144,17 @@ void describe('Opt-in events read-only toolset', () => {
       data: { project: 'DemoProject', repository: 'DemoRepo', commitCount: 2 },
     });
 
-    const polled = JSON.parse(
-      (
-        await pollTool.execute(ctx, {
-          name: 'ado.git.pushed',
-          cursor: boot.cursor,
-        })
-      ).content[0].text,
-    ) as { events: Array<{ eventId: string }> };
+    const pollRes = await pollTool.execute(ctx, {
+      name: 'ado.git.pushed',
+      cursor: boot.cursor,
+    });
+    const pollContent = pollRes.content[0];
+    assert.ok(pollContent);
+    const polled = JSON.parse(pollContent.text) as {
+      events: Array<{ eventId: string }>;
+    };
     assert.equal(polled.events.length, 1);
-    assert.equal(polled.events[0].eventId, 'git-1');
+    assert.equal(polled.events[0]?.eventId, 'git-1');
 
     engine.close();
   });

@@ -29,7 +29,7 @@ void describe(
       }
       connection = testConnection;
       projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
     });
 
     void test('should list repositories in a project', async () => {
@@ -47,6 +47,7 @@ void describe(
       // Check structure of returned items (even if empty)
       if (result.length > 0) {
         const firstRepo = result[0];
+        assert.ok(firstRepo);
         assert.notStrictEqual(firstRepo.id, undefined);
         assert.notStrictEqual(firstRepo.name, undefined);
         assert.notStrictEqual(firstRepo.project, undefined);
@@ -73,6 +74,7 @@ void describe(
       // Verify links are included, if repositories exist
       if (result.length > 0) {
         const firstRepo = result[0];
+        assert.ok(firstRepo);
         assert.notStrictEqual(firstRepo._links, undefined);
       }
     });

@@ -10,8 +10,8 @@ import { loadEnvFile } from '../src/shared/config/load-env.ts';
 loadEnvFile(path.resolve(process.cwd(), '.env'));
 
 // Test runs should prefer PAT auth when a PAT is present.
-if (process.env.AZURE_DEVOPS_PAT) {
-  process.env.AZURE_DEVOPS_AUTH_METHOD = 'pat';
+if (process.env['AZURE_DEVOPS_PAT']) {
+  process.env['AZURE_DEVOPS_AUTH_METHOD'] = 'pat';
 }
 
 const originalConsoleLog = console.log;
@@ -37,12 +37,12 @@ let activeFilterCount = 0;
 const filteredTests = new WeakSet<object>();
 
 const isNodeTestRunner =
-  process.env.NODE_TEST_CONTEXT !== undefined ||
+  process.env['NODE_TEST_CONTEXT'] !== undefined ||
   process.execArgv.includes('--test');
 
 if (isNodeTestRunner) {
   beforeEach((t) => {
-    if (process.env.DEBUG !== 'true') {
+    if (process.env['DEBUG'] !== 'true') {
       if (activeFilterCount === 0) {
         logMock = mock.method(console, 'log', quietLog);
         warnMock = mock.method(console, 'warn', quietWarn);

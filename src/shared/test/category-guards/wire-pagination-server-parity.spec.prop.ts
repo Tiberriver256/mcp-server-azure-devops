@@ -357,7 +357,7 @@ void describe('Category 4 Property Guard 2: Pagination ceiling & AJV outputSchem
           creationDate: new Date(Date.UTC(2026, 0, 1, 0, 0, sec)),
         })),
       fc.constantFrom(
-        { pullRequestId: undefined, title: 'Missing ID', status: 1 },
+        { title: 'Missing ID', status: 1 },
         { pullRequestId: Number.NaN, title: 'NaN ID', status: 1 },
         { pullRequestId: 1.5, title: 'Non-integer ID', status: 1 },
       ),

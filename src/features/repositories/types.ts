@@ -13,7 +13,7 @@ import type { IdentityRef } from 'azure-devops-node-api/interfaces/common/VSSInt
  */
 export interface ListRepositoriesOptions {
   projectId: string;
-  includeLinks?: boolean;
+  includeLinks?: boolean | undefined;
 }
 
 /**
@@ -22,10 +22,10 @@ export interface ListRepositoriesOptions {
 export interface GetRepositoryDetailsOptions {
   projectId: string;
   repositoryId: string;
-  includeStatistics?: boolean;
-  includeRefs?: boolean;
-  refFilter?: string;
-  branchName?: string;
+  includeStatistics?: boolean | undefined;
+  includeRefs?: boolean | undefined;
+  refFilter?: string | undefined;
+  branchName?: string | undefined;
 }
 
 /**
@@ -48,9 +48,9 @@ export interface RepositoryDetails {
 export interface GetAllRepositoriesTreeOptions {
   organizationId: string;
   projectId: string;
-  repositoryPattern?: string;
-  depth?: number;
-  pattern?: string;
+  repositoryPattern?: string | undefined;
+  depth?: number | undefined;
+  pattern?: string | undefined;
 }
 
 /**
@@ -62,11 +62,11 @@ export interface GetRepositoryTreeOptions {
   /**
    * Path within the repository to start from. Defaults to '/'
    */
-  path?: string;
+  path?: string | undefined;
   /**
    * Maximum depth to traverse (0 = unlimited)
    */
-  depth?: number;
+  depth?: number | undefined;
 }
 
 /**
@@ -89,19 +89,19 @@ export interface FileChange {
    * Optional path hint for the change. If omitted, the path from the diff
    * header will be used.
    */
-  path?: string;
+  path?: string | undefined;
   /** Unified diff patch representing the change */
-  patch?: string;
+  patch?: string | undefined;
   /**
    * Alternative to patch: exact string to search for in the file.
    * Must be used together with 'replace'. The server will generate the diff.
    */
-  search?: string;
+  search?: string | undefined;
   /**
    * Alternative to patch: exact string to replace 'search' with.
    * Must be used together with 'search'. The server will generate the diff.
    */
-  replace?: string;
+  replace?: string | undefined;
 }
 
 /**
@@ -122,9 +122,9 @@ export interface ListCommitsOptions {
   projectId: string;
   repositoryId: string;
   branchName: string;
-  top?: number;
-  skip?: number;
-  includeDiffs?: boolean;
+  top?: number | undefined;
+  skip?: number | undefined;
+  includeDiffs?: boolean | undefined;
 }
 
 /**
@@ -191,14 +191,14 @@ export interface AllRepositoriesTreeResponse {
 export interface ListBranchesOptions {
   projectId: string;
   repositoryId: string;
-  filter?: string;
-  filterContains?: string;
-  includeMyBranches?: boolean;
-  includeStatuses?: boolean;
-  latestStatusesOnly?: boolean;
-  includeStats?: boolean;
-  top?: number;
-  continuationToken?: string;
+  filter?: string | undefined;
+  filterContains?: string | undefined;
+  includeMyBranches?: boolean | undefined;
+  includeStatuses?: boolean | undefined;
+  latestStatusesOnly?: boolean | undefined;
+  includeStats?: boolean | undefined;
+  top?: number | undefined;
+  continuationToken?: string | undefined;
 }
 
 /**

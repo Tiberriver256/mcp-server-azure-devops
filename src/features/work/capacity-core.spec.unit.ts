@@ -66,8 +66,8 @@ void describe('validateCapacityPatch', () => {
     assert.deepStrictEqual(patch, {
       activities: [
         { name: 'Development', capacityPerDay: 24 },
-        { name: undefined, capacityPerDay: 0 },
-        { name: undefined, capacityPerDay: 0.5 },
+        { capacityPerDay: 0 },
+        { capacityPerDay: 0.5 },
       ],
     });
   });
@@ -116,11 +116,11 @@ void describe('validateCapacityPatch', () => {
       daysOff: [{ start: '2026-12-24', end: '2026-12-26T00:00:00Z' }],
     });
     assert.strictEqual(
-      patch.daysOff?.[0].start?.toISOString(),
+      patch.daysOff?.[0]?.start?.toISOString(),
       '2026-12-24T00:00:00.000Z',
     );
     assert.strictEqual(
-      patch.daysOff?.[0].end?.toISOString(),
+      patch.daysOff?.[0]?.end?.toISOString(),
       '2026-12-26T00:00:00.000Z',
     );
     assert.deepStrictEqual(validateCapacityPatch({ daysOff: [] }), {

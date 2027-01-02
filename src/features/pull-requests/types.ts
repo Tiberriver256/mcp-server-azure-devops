@@ -12,12 +12,12 @@ export type PullRequest = GitPullRequest;
  * Extended Comment type with string enum values
  */
 export interface CommentWithStringEnums extends Omit<Comment, 'commentType'> {
-  commentType?: string;
-  filePath?: string;
-  leftFileStart?: CommentPosition;
-  leftFileEnd?: CommentPosition;
-  rightFileStart?: CommentPosition;
-  rightFileEnd?: CommentPosition;
+  commentType?: string | undefined;
+  filePath?: string | undefined;
+  leftFileStart?: CommentPosition | undefined;
+  leftFileEnd?: CommentPosition | undefined;
+  rightFileStart?: CommentPosition | undefined;
+  rightFileEnd?: CommentPosition | undefined;
 }
 
 /**
@@ -27,8 +27,8 @@ export interface CommentThreadWithStringEnums extends Omit<
   GitPullRequestCommentThread,
   'status' | 'comments'
 > {
-  status?: string;
-  comments?: CommentWithStringEnums[];
+  status?: string | undefined;
+  comments?: CommentWithStringEnums[] | undefined;
 }
 
 /**
@@ -43,16 +43,16 @@ export interface AddCommentResponse {
  * Options for creating a pull request
  */
 export interface CreatePullRequestOptions {
-  organizationId?: string;
+  organizationId?: string | undefined;
   title: string;
-  description?: string;
+  description?: string | undefined;
   sourceRefName: string;
   targetRefName: string;
-  reviewers?: string[];
-  isDraft?: boolean;
-  workItemRefs?: number[];
-  tags?: string[];
-  additionalProperties?: Record<string, string | number | boolean>;
+  reviewers?: string[] | undefined;
+  isDraft?: boolean | undefined;
+  workItemRefs?: number[] | undefined;
+  tags?: string[] | undefined;
+  additionalProperties?: Record<string, string | number | boolean> | undefined;
 }
 
 /**
@@ -61,13 +61,13 @@ export interface CreatePullRequestOptions {
 export interface ListPullRequestsOptions {
   projectId: string;
   repositoryId: string;
-  status?: 'all' | 'active' | 'completed' | 'abandoned';
-  creatorId?: string;
-  reviewerId?: string;
-  sourceRefName?: string;
-  targetRefName?: string;
-  top?: number;
-  skip?: number;
+  status?: 'all' | 'active' | 'completed' | 'abandoned' | undefined;
+  creatorId?: string | undefined;
+  reviewerId?: string | undefined;
+  sourceRefName?: string | undefined;
+  targetRefName?: string | undefined;
+  top?: number | undefined;
+  skip?: number | undefined;
 }
 
 /**
@@ -77,9 +77,9 @@ export interface GetPullRequestCommentsOptions {
   projectId: string;
   repositoryId: string;
   pullRequestId: number;
-  threadId?: number;
-  includeDeleted?: boolean;
-  top?: number;
+  threadId?: number | undefined;
+  includeDeleted?: boolean | undefined;
+  top?: number | undefined;
 }
 
 /**
@@ -87,16 +87,16 @@ export interface GetPullRequestCommentsOptions {
  */
 export interface AddPullRequestCommentOptions {
   projectId: string;
-  repositoryId?: string;
+  repositoryId?: string | undefined;
   pullRequestId: number;
   content: string;
   // For responding to an existing comment
-  threadId?: number;
-  parentCommentId?: number;
+  threadId?: number | undefined;
+  parentCommentId?: number | undefined;
   // For file comments (new threads)
-  filePath?: string;
-  lineNumber?: number;
-  endLineNumber?: number;
+  filePath?: string | undefined;
+  lineNumber?: number | undefined;
+  endLineNumber?: number | undefined;
   // Additional options
   status?:
     | 'active'
@@ -105,37 +105,38 @@ export interface AddPullRequestCommentOptions {
     | 'closed'
     | 'pending'
     | 'byDesign'
-    | 'unknown';
+    | 'unknown'
+    | undefined;
 }
 
 /**
  * Options for updating a pull request
  */
 export interface UpdatePullRequestOptions {
-  organizationId?: string;
+  organizationId?: string | undefined;
   projectId: string;
   repositoryId: string;
   pullRequestId: number;
-  title?: string;
-  description?: string;
-  status?: 'active' | 'abandoned' | 'completed';
-  isDraft?: boolean;
-  addWorkItemIds?: number[];
-  removeWorkItemIds?: number[];
-  addReviewers?: string[]; // Array of reviewer identifiers (email or ID)
-  removeReviewers?: string[]; // Array of reviewer identifiers (email or ID)
-  addTags?: string[];
-  removeTags?: string[];
-  additionalProperties?: Record<string, string | number | boolean>;
+  title?: string | undefined;
+  description?: string | undefined;
+  status?: 'active' | 'abandoned' | 'completed' | undefined;
+  isDraft?: boolean | undefined;
+  addWorkItemIds?: number[] | undefined;
+  removeWorkItemIds?: number[] | undefined;
+  addReviewers?: string[] | undefined; // Array of reviewer identifiers (email or ID)
+  removeReviewers?: string[] | undefined; // Array of reviewer identifiers (email or ID)
+  addTags?: string[] | undefined;
+  removeTags?: string[] | undefined;
+  additionalProperties?: Record<string, string | number | boolean> | undefined;
 }
 
 /**
  * Options for updating a pull request thread status
  */
 export interface UpdatePullRequestThreadStatusOptions {
-  projectId?: string;
-  organizationId?: string;
-  repositoryId?: string;
+  projectId?: string | undefined;
+  organizationId?: string | undefined;
+  repositoryId?: string | undefined;
   pullRequestId: number;
   threadId: number;
   status:
@@ -168,18 +169,18 @@ export type PullRequestMergeStrategyName =
  * Options for merging or completing a pull request
  */
 export interface MergePullRequestOptions {
-  projectId?: string;
-  repositoryId?: string;
+  projectId?: string | undefined;
+  repositoryId?: string | undefined;
   pullRequestId: number;
-  mergeStrategy?: PullRequestMergeStrategyName;
-  deleteSourceBranch?: boolean;
-  transitionWorkItems?: boolean;
-  mergeCommitMessage?: string;
-  bypassPolicy?: boolean;
-  bypassReason?: string;
-  autoComplete?: boolean;
-  autoCompleteIgnoreConfigIds?: number[];
-  lastMergeSourceCommitId?: string;
+  mergeStrategy?: PullRequestMergeStrategyName | undefined;
+  deleteSourceBranch?: boolean | undefined;
+  transitionWorkItems?: boolean | undefined;
+  mergeCommitMessage?: string | undefined;
+  bypassPolicy?: boolean | undefined;
+  bypassReason?: string | undefined;
+  autoComplete?: boolean | undefined;
+  autoCompleteIgnoreConfigIds?: number[] | undefined;
+  lastMergeSourceCommitId?: string | undefined;
 }
 
 /**
@@ -208,15 +209,15 @@ export type PullRequestVoteInput =
  * Options for voting on a pull request
  */
 export interface VotePullRequestOptions {
-  projectId?: string;
-  organizationId?: string;
-  repositoryId?: string;
+  projectId?: string | undefined;
+  organizationId?: string | undefined;
+  repositoryId?: string | undefined;
   pullRequestId: number;
   vote: PullRequestVoteInput;
-  reviewerId?: string;
-  isRequired?: boolean;
-  isReapprove?: boolean;
-  hasDeclined?: boolean;
+  reviewerId?: string | undefined;
+  isRequired?: boolean | undefined;
+  isReapprove?: boolean | undefined;
+  hasDeclined?: boolean | undefined;
 }
 
 /**
@@ -243,23 +244,23 @@ export type ManagePullRequestReviewersAction =
 export type ReviewerInput =
   | string
   | {
-      id?: string;
-      reviewer?: string;
-      isRequired?: boolean;
+      id?: string | undefined;
+      reviewer?: string | undefined;
+      isRequired?: boolean | undefined;
     };
 
 /**
  * Options for managing pull request reviewers
  */
 export interface ManagePullRequestReviewersOptions {
-  projectId?: string;
-  organizationId?: string;
-  repositoryId?: string;
+  projectId?: string | undefined;
+  organizationId?: string | undefined;
+  repositoryId?: string | undefined;
   pullRequestId: number;
   action: ManagePullRequestReviewersAction;
-  reviewers?: ReviewerInput[];
-  reviewerId?: string;
-  isRequired?: boolean;
+  reviewers?: ReviewerInput[] | undefined;
+  reviewerId?: string | undefined;
+  isRequired?: boolean | undefined;
 }
 
 /**

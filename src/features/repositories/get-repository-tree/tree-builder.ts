@@ -21,7 +21,7 @@ export interface BuildRepositoryTreeParams {
   repositoryName: string;
   rootPath: string;
   items: readonly GitItem[] | null | undefined;
-  depth?: number;
+  depth?: number | undefined;
 }
 
 /**
@@ -77,9 +77,13 @@ export function buildRepositoryTree(
       continue;
     }
 
+    const name = segments[segments.length - 1];
+    if (name === undefined) {
+      continue;
+    }
     const isFolder = Boolean(item.isFolder);
     tree.push({
-      name: segments[segments.length - 1],
+      name,
       path: itemPath,
       isFolder,
       level,

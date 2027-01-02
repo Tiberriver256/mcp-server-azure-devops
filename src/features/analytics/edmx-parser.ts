@@ -248,7 +248,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
         if (name) {
           const entity: MutableEntityType = {
             name,
-            baseType,
+            ...(baseType !== undefined ? { baseType } : {}),
             keys: [],
             properties: [],
             navigationProperties: [],
@@ -360,7 +360,7 @@ export function parseEdmxMetadata(xmlInput: string): ParsedEdmxMetadata {
   const entityTypes = resolveEntityTypeInheritance(rawEntityTypes);
 
   return {
-    namespace,
+    ...(namespace !== undefined ? { namespace } : {}),
     entitySets,
     entityTypes,
   };

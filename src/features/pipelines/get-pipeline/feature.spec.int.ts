@@ -9,7 +9,7 @@ import {
 } from '../../../shared/test/test-helpers.ts';
 
 const shouldSkip = shouldSkipIntegrationTest();
-const projectId = process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '';
+const projectId = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '';
 const skipReason = shouldSkip
   ? 'No real Azure DevOps connection available'
   : !projectId

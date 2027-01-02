@@ -199,8 +199,9 @@ void describe('MCP 2025-11-25 server metadata, tool titles, resource_link, loggi
         }),
       );
       assert.strictEqual(wiRes.content.length, 2);
-      assert.strictEqual(wiRes.content[0].type, 'text');
-      assert.match(wiRes.content[0].text, /^<<[0-9a-f]{32}>>/);
+      const wiFirst = wiRes.content[0];
+      assert.ok(wiFirst && wiFirst.type === 'text');
+      assert.match(wiFirst.text, /^<<[0-9a-f]{32}>>/);
       assert.deepStrictEqual(wiRes.content[1], {
         type: 'resource_link',
         uri: 'ado://contoso/DemoProject/events/work-items/101',
@@ -216,7 +217,9 @@ void describe('MCP 2025-11-25 server metadata, tool titles, resource_link, loggi
         }),
       );
       assert.strictEqual(prRes.content.length, 3);
-      assert.strictEqual(prRes.content[0].type, 'text');
+      const prFirst = prRes.content[0];
+      assert.ok(prFirst);
+      assert.strictEqual(prFirst.type, 'text');
       assert.deepStrictEqual(prRes.content[1], {
         type: 'resource_link',
         uri: 'ado://contoso/DemoProject/DemoRepo/pullrequests/42/contents',
@@ -315,7 +318,7 @@ void describe('MCP 2025-11-25 server metadata, tool titles, resource_link, loggi
 
     const receivedLogs: Array<{
       level: string;
-      logger?: string;
+      logger?: string | undefined;
       data: unknown;
     }> = [];
     const pair = await connectTestPair(server);
@@ -331,9 +334,11 @@ void describe('MCP 2025-11-25 server metadata, tool titles, resource_link, loggi
       await pair.client.callTool({ name: 'list_projects', arguments: {} });
       await delay(20);
       assert.strictEqual(receivedLogs.length, 1);
-      assert.strictEqual(receivedLogs[0].level, 'error');
-      assert.strictEqual(receivedLogs[0].logger, 'tools');
-      const serializedError = JSON.stringify(receivedLogs[0].data);
+      const firstLog = receivedLogs[0];
+      assert.ok(firstLog);
+      assert.strictEqual(firstLog.level, 'error');
+      assert.strictEqual(firstLog.logger, 'tools');
+      const serializedError = JSON.stringify(firstLog.data);
       assert.strictEqual(
         serializedError.includes('superSecretJwtToken1234567890'),
         false,
@@ -426,8 +431,8 @@ void describe('MCP 2025-11-25 server metadata, tool titles, resource_link, loggi
     const progressEvents: Array<{
       progressToken: string | number;
       progress: number;
-      total?: number;
-      message?: string;
+      total?: number | undefined;
+      message?: string | undefined;
     }> = [];
     const pair = await connectTestPair(server);
     pair.client.setNotificationHandler(
@@ -453,10 +458,13 @@ void describe('MCP 2025-11-25 server metadata, tool titles, resource_link, loggi
         (e) => e.progressToken === 'wi-token-1',
       );
       assert.strictEqual(wiProgress.length, 2);
-      assert.strictEqual(wiProgress[0].progress, 1);
-      assert.strictEqual(wiProgress[0].total, 2);
-      assert.strictEqual(wiProgress[1].progress, 2);
-      assert.strictEqual(wiProgress[1].total, 2);
+      const [wi0, wi1] = wiProgress;
+      assert.ok(wi0);
+      assert.ok(wi1);
+      assert.strictEqual(wi0.progress, 1);
+      assert.strictEqual(wi0.total, 2);
+      assert.strictEqual(wi1.progress, 2);
+      assert.strictEqual(wi1.total, 2);
 
       await pair.client.request(
         {
@@ -473,10 +481,13 @@ void describe('MCP 2025-11-25 server metadata, tool titles, resource_link, loggi
         (e) => e.progressToken === 'repo-token-2',
       );
       assert.strictEqual(repoProgress.length, 2);
-      assert.strictEqual(repoProgress[0].progress, 1);
-      assert.strictEqual(repoProgress[0].total, 2);
-      assert.strictEqual(repoProgress[1].progress, 2);
-      assert.strictEqual(repoProgress[1].total, 2);
+      const [repo0, repo1] = repoProgress;
+      assert.ok(repo0);
+      assert.ok(repo1);
+      assert.strictEqual(repo0.progress, 1);
+      assert.strictEqual(repo0.total, 2);
+      assert.strictEqual(repo1.progress, 2);
+      assert.strictEqual(repo1.total, 2);
 
       await pair.client.request(
         {
@@ -522,7 +533,9 @@ void describe('MCP 2025-11-25 server metadata, tool titles, resource_link, loggi
         { signal: ac.signal },
       )) as { isError?: boolean; content: Array<{ text: string }> };
       assert.strictEqual(cancelledRes.isError, true);
-      assert.match(cancelledRes.content[0].text, /Operation cancelled/);
+      const cancelledFirst = cancelledRes.content[0];
+      assert.ok(cancelledFirst);
+      assert.match(cancelledFirst.text, /Operation cancelled/);
     } finally {
       await pair.close();
     }

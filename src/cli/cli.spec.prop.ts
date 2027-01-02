@@ -235,7 +235,7 @@ void describe('CLI property-based and UI fuzz tests', () => {
           pat: raw,
         });
         const parsed = parseEnv(rendered);
-        assert.equal(parsed.AZURE_DEVOPS_PAT, raw);
+        assert.equal(parsed['AZURE_DEVOPS_PAT'], raw);
         // Never allow injected extra keys beyond the 3 active keys
         assert.deepEqual(Object.keys(parsed).sort(), [
           'AZURE_DEVOPS_AUTH_METHOD',
@@ -298,7 +298,7 @@ void describe('CLI property-based and UI fuzz tests', () => {
           for (const [k, v] of Object.entries(siblingServers)) {
             assert.deepEqual(section[k], { ...v });
           }
-          assert.ok(section.azureDevOps);
+          assert.ok(section['azureDevOps']);
         },
       ),
       { numRuns: 100 },

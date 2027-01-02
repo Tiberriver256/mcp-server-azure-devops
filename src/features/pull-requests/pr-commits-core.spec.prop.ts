@@ -47,8 +47,8 @@ void describe('pr-commits-core property tests', () => {
         (shas, prIds, queryType) => {
           const normalizedShas = normalizeCommitShas(shas);
           const bucket: Record<string, Array<{ pullRequestId: number }>> = {};
-          for (let i = 0; i < normalizedShas.length; i++) {
-            bucket[normalizedShas[i].toUpperCase()] = prIds.map((id) => ({
+          for (const sha of normalizedShas) {
+            bucket[sha.toUpperCase()] = prIds.map((id) => ({
               pullRequestId: id,
             }));
           }
@@ -69,10 +69,10 @@ void describe('pr-commits-core property tests', () => {
             assert.ok(Object.hasOwn(res.resultsByCommit, sha));
           }
           for (let i = 1; i < res.pullRequests.length; i++) {
-            assert.ok(
-              res.pullRequests[i - 1].pullRequestId <
-                res.pullRequests[i].pullRequestId,
-            );
+            const prev = res.pullRequests[i - 1];
+            const curr = res.pullRequests[i];
+            assert.ok(prev && curr);
+            assert.ok(prev.pullRequestId < curr.pullRequestId);
           }
         },
       ),

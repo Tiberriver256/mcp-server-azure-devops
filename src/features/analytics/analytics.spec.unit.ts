@@ -28,8 +28,8 @@ import {
 interface RecordedRequest {
   method: string;
   url: string;
-  query?: Record<string, string | number | boolean | undefined>;
-  headers?: Record<string, string>;
+  query?: Record<string, string | number | boolean | undefined> | undefined;
+  headers?: Record<string, string> | undefined;
   body?: unknown;
 }
 
@@ -164,7 +164,7 @@ void describe('Analytics feature module & handlers', () => {
     assert.equal(snapshot?.isSnapshot, true);
     assert.equal(snapshot?.requiresAggregation, true);
     assert.equal(
-      requests[0].url,
+      requests[0]?.url,
       'https://analytics.dev.azure.com/myorg/DemoProject/_odata/v3.0-preview/$metadata',
     );
 
@@ -560,8 +560,11 @@ void describe('Analytics feature module & handlers', () => {
     });
     assert.ok('properties' in firstDetail);
     (firstDetail.keys as unknown as string[]).push('InjectedKey');
-    (firstDetail.properties as unknown as { name: string }[])[0].name =
-      'MutatedName';
+    const firstProp = (
+      firstDetail.properties as unknown as { name: string }[]
+    )[0];
+    assert.ok(firstProp);
+    firstProp.name = 'MutatedName';
     (firstDetail.properties as unknown as { name: string }[]).push({
       name: 'Extra',
     });
@@ -575,7 +578,7 @@ void describe('Analytics feature module & handlers', () => {
     });
     assert.ok('properties' in secondDetail);
     assert.deepEqual(secondDetail.keys, ['WorkItemId']);
-    assert.equal(secondDetail.properties[0].name, 'WorkItemId');
+    assert.equal(secondDetail.properties[0]?.name, 'WorkItemId');
     assert.equal(secondDetail.properties.length, 4);
     assert.equal(secondDetail.navigationProperties.length, 3);
     // Only 1 additional HTTP request was made for the cached session
@@ -686,13 +689,15 @@ void describe('Analytics feature module & handlers', () => {
 
     assert.equal(res['@odata.count'], 2);
     assert.equal(res.returnedCount, 1);
-    assert.equal(res.value[0].WorkItemId, 101);
+    assert.equal(res.value[0]?.['WorkItemId'], 101);
+    const req0 = requests[0];
+    assert.ok(req0);
     assert.equal(
-      requests[0].url,
+      req0.url,
       'https://analytics.dev.azure.com/myorg/DemoProject/_odata/v3.0-preview/WorkItems',
     );
-    assert.equal(requests[0].query?.$count, 'true');
-    assert.equal(requests[0].query?.$top, 1);
+    assert.equal(req0.query?.['$count'], 'true');
+    assert.equal(req0.query?.['$top'], 1);
 
     // Org-scoped omits project segment even when defaultProject is set
     await queryAnalytics(ctx, {
@@ -702,7 +707,7 @@ void describe('Analytics feature module & handlers', () => {
       select: ['WorkItemId'],
     });
     assert.equal(
-      requests[1].url,
+      requests[1]?.url,
       'https://analytics.dev.azure.com/myorg/_odata/v3.0-preview/WorkItems',
     );
 
@@ -720,14 +725,16 @@ void describe('Analytics feature module & handlers', () => {
       scope: 'project',
       version: 'v3.0-preview',
     });
+    const serverReq0 = serverMock.requests[0];
+    assert.ok(serverReq0);
     assert.equal(
-      serverMock.requests[0].url,
+      serverReq0.url,
       'https://ado.corp:8080/tfs/DefaultCollection/DemoProject/_odata/v3.0-preview/WorkItems',
     );
     // Injected safe default $select
     assert.ok(
-      typeof serverMock.requests[0].query?.$select === 'string' &&
-        serverMock.requests[0].query.$select.includes('WorkItemId'),
+      typeof serverReq0.query?.['$select'] === 'string' &&
+        serverReq0.query['$select'].includes('WorkItemId'),
     );
   });
 
@@ -763,14 +770,16 @@ void describe('Analytics feature module & handlers', () => {
     });
 
     assert.equal(res.usedBatch, true);
-    assert.equal(res.value[0].WorkItemId, 101);
+    assert.equal(res.value[0]?.['WorkItemId'], 101);
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].method, 'POST');
+    const req0 = requests[0];
+    assert.ok(req0);
+    assert.equal(req0.method, 'POST');
     assert.equal(
-      requests[0].url,
+      req0.url,
       'https://analytics.dev.azure.com/myorg/DemoProject/_odata/v3.0-preview/$batch',
     );
-    const body = String(requests[0].body ?? '');
+    const body = String(req0.body ?? '');
     assert.equal((body.match(/^GET\s+/gm) ?? []).length, 1);
   });
 
@@ -808,14 +817,16 @@ void describe('Analytics feature module & handlers', () => {
     });
 
     assert.equal(res.usedBatch, true);
-    assert.equal(res.value[0].WorkItemId, 202);
+    assert.equal(res.value[0]?.['WorkItemId'], 202);
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].method, 'POST');
+    const req0 = requests[0];
+    assert.ok(req0);
+    assert.equal(req0.method, 'POST');
     assert.equal(
-      requests[0].url,
+      req0.url,
       'https://analytics.dev.azure.com/myorg/DemoProject/_odata/v3.0-preview/$batch',
     );
-    const body = String(requests[0].body ?? '');
+    const body = String(req0.body ?? '');
     assert.equal((body.match(/^GET\s+/gm) ?? []).length, 1);
     assert.ok(body.includes('GET WorkItems?'));
     assert.ok(body.includes('$skiptoken=2'));
@@ -908,7 +919,7 @@ void describe('Analytics feature module & handlers', () => {
       nextLink: `${base}?$select=WorkItemId,Title&$top=2&$skiptoken=2`,
     });
     assert.equal(page2.returnedCount, 1);
-    assert.equal(page2.value[0].WorkItemId, 202);
+    assert.equal(page2.value[0]?.['WorkItemId'], 202);
     assert.equal(requests.length, 1);
 
     // Legitimate minimal server-issued nextLink with only $skiptoken passes
@@ -1038,9 +1049,9 @@ void describe('Analytics feature module & handlers', () => {
     });
 
     assert.equal(result.entitySet, 'PipelineRuns');
-    assert.equal(result.value[0].PassRatePercent, 50);
+    assert.equal(result.value[0]?.['PassRatePercent'], 50);
     assert.equal(requests.length, 1);
-    assert.ok(typeof requests[0].query?.$apply === 'string');
+    assert.ok(typeof requests[0]?.query?.['$apply'] === 'string');
   });
 
   void it('get_analytics_metrics computes accurate multi-day FailRatePercent/FlakyRatePercent using post-groupby filtering', async () => {
@@ -1123,13 +1134,12 @@ void describe('Analytics feature module & handlers', () => {
     });
     assert.equal(failedResult.returnedCount, 1);
     assert.equal(failedResult.value.length, 1);
-    assert.equal(failedResult.value[0].FailRatePercent, 10);
+    assert.equal(failedResult.value[0]?.['FailRatePercent'], 10);
+    const failedApply = failedMock.requests[0]?.query?.['$apply'];
     assert.ok(
-      typeof failedMock.requests[0].query?.$apply === 'string' &&
-        !failedMock.requests[0].query.$apply.includes('ResultFailCount gt 0') &&
-        failedMock.requests[0].query.$apply.endsWith(
-          '/filter(FailedCount gt 0)',
-        ),
+      typeof failedApply === 'string' &&
+        !failedApply.includes('ResultFailCount gt 0') &&
+        failedApply.endsWith('/filter(FailedCount gt 0)'),
     );
 
     // End-to-end flaky_tests: 1 flaky out of 10 total => 10% (not 100%), and 0-flaky rows stripped
@@ -1165,11 +1175,12 @@ void describe('Analytics feature module & handlers', () => {
     });
     assert.equal(flakyResult.returnedCount, 1);
     assert.equal(flakyResult.value.length, 1);
-    assert.equal(flakyResult.value[0].FlakyRatePercent, 10);
+    assert.equal(flakyResult.value[0]?.['FlakyRatePercent'], 10);
+    const flakyApply = flakyMock.requests[0]?.query?.['$apply'];
     assert.ok(
-      typeof flakyMock.requests[0].query?.$apply === 'string' &&
-        !flakyMock.requests[0].query.$apply.includes('ResultFlakyCount gt 0') &&
-        flakyMock.requests[0].query.$apply.endsWith('/filter(FlakyCount gt 0)'),
+      typeof flakyApply === 'string' &&
+        !flakyApply.includes('ResultFlakyCount gt 0') &&
+        flakyApply.endsWith('/filter(FlakyCount gt 0)'),
     );
   });
 
@@ -1321,8 +1332,8 @@ void describe('Analytics feature module & handlers', () => {
         const urlStr = typeof input === 'string' ? input : input.toString();
         fetchedUrls.push(urlStr);
         const headers = init?.headers as Record<string, string> | undefined;
-        if (headers?.Authorization) {
-          fetchedAuthHeaders.push(headers.Authorization);
+        if (headers?.['Authorization']) {
+          fetchedAuthHeaders.push(headers['Authorization']);
         }
         return new Response(
           JSON.stringify({
@@ -1357,15 +1368,21 @@ void describe('Analytics feature module & handlers', () => {
     });
 
     assert.equal(fetchedUrls.length, 1);
+    const fetchedUrl0 = fetchedUrls[0];
+    assert.ok(fetchedUrl0 !== undefined);
     assert.match(
-      fetchedUrls[0],
+      fetchedUrl0,
       /^https:\/\/analytics\.dev\.azure\.com\/myorg\/_odata\/v3\.0-preview\/WorkItems\?/,
     );
-    assert.match(fetchedUrls[0], /%2B08/i);
+    assert.match(fetchedUrl0, /%2B08/i);
     assert.equal(fetchedAuthHeaders.length, 1);
-    assert.match(fetchedAuthHeaders[0], /^Basic /);
+    const authHeader0 = fetchedAuthHeaders[0];
+    assert.ok(authHeader0 !== undefined);
+    assert.match(authHeader0, /^Basic /);
 
-    const parsed = JSON.parse(mcpResult.content[0].text);
+    const content0 = mcpResult.content[0];
+    assert.ok(content0);
+    const parsed = JSON.parse(content0.text);
     assert.equal(parsed.value[0].WorkItemId, 102);
 
     // Schema-level top > 1000 rejected before fetch

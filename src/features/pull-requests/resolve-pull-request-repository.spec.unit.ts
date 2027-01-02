@@ -266,7 +266,6 @@ void describe('resolvePullRequestRepository', () => {
   void it('runs validatePullRequest after not-found check and before missing-repository check', async () => {
     const pr: GitPullRequest = {
       pullRequestId: 99,
-      repository: undefined,
     };
     const { api } = createMockGitApi({
       getPullRequestById: async () => pr,

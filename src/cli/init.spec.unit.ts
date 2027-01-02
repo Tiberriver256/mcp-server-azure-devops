@@ -208,13 +208,13 @@ void describe('init and doctor CLI', () => {
         );
         assert.ok(fs.existsSync(expectedEnvPath));
         const parsedEnv = parseEnv(fs.readFileSync(expectedEnvPath, 'utf8'));
-        assert.equal(parsedEnv.AZURE_DEVOPS_ORG_URL, collectionUrl);
-        assert.equal(parsedEnv.AZURE_DEVOPS_AUTH_METHOD, 'pat');
-        assert.equal(parsedEnv.AZURE_DEVOPS_PAT, 'good-pat-2020');
-        assert.equal(parsedEnv.AZURE_DEVOPS_API_VERSION, '6.0');
-        assert.equal(parsedEnv.AZURE_DEVOPS_DEFAULT_PROJECT, 'Platform');
-        assert.equal(parsedEnv.AZURE_DEVOPS_TOOLSETS, 'pr-review');
-        assert.equal(parsedEnv.AZURE_DEVOPS_READ_ONLY, 'true');
+        assert.equal(parsedEnv['AZURE_DEVOPS_ORG_URL'], collectionUrl);
+        assert.equal(parsedEnv['AZURE_DEVOPS_AUTH_METHOD'], 'pat');
+        assert.equal(parsedEnv['AZURE_DEVOPS_PAT'], 'good-pat-2020');
+        assert.equal(parsedEnv['AZURE_DEVOPS_API_VERSION'], '6.0');
+        assert.equal(parsedEnv['AZURE_DEVOPS_DEFAULT_PROJECT'], 'Platform');
+        assert.equal(parsedEnv['AZURE_DEVOPS_TOOLSETS'], 'pr-review');
+        assert.equal(parsedEnv['AZURE_DEVOPS_READ_ONLY'], 'true');
 
         // Client JSON must preserve sibling and contain NO PAT
         const clientRaw = fs.readFileSync(claudeCfg, 'utf8');
@@ -222,8 +222,10 @@ void describe('init and doctor CLI', () => {
         const clientJson = JSON.parse(clientRaw) as {
           mcpServers: Record<string, { args: string[] }>;
         };
-        assert.ok(clientJson.mcpServers.otherTool);
-        assert.deepEqual(clientJson.mcpServers.azureDevOps.args, [
+        assert.ok(clientJson.mcpServers['otherTool']);
+        const adoServerEntry = clientJson.mcpServers['azureDevOps'];
+        assert.ok(adoServerEntry);
+        assert.deepEqual(adoServerEntry.args, [
           '-y',
           '@tiberriver256/mcp-server-azure-devops',
           '--config',

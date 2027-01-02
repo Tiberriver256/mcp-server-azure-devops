@@ -98,8 +98,8 @@ void describe('listWorkItems unit', () => {
     assert.strictEqual(getWorkItems.mock.calls[1]?.arguments[0].length, 200);
     assert.strictEqual(getWorkItems.mock.calls[2]?.arguments[0].length, 50);
     assert.strictEqual(result.length, 450);
-    assert.strictEqual(result[0].id, 1);
-    assert.strictEqual(result[449].id, 450);
+    assert.strictEqual(result[0]?.id, 1);
+    assert.strictEqual(result[449]?.id, 450);
   });
 
   void test('returns the work items of a link query from workItemRelations', async () => {
@@ -225,14 +225,16 @@ void describe('listWorkItems unit', () => {
     let maxInFlight = 0;
     const progressCalls: Array<{
       progress: number;
-      total?: number;
-      message?: string;
+      total?: number | undefined;
+      message?: string | undefined;
     }> = [];
 
     const getWorkItems = mock.fn(async (ids: number[]) => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      const batchIndex = Math.floor((ids[0] - 1) / 200);
+      const firstId = ids[0];
+      assert.ok(firstId !== undefined);
+      const batchIndex = Math.floor((firstId - 1) / 200);
       await new Promise<void>((resolve) => {
         setTimeout(resolve, (7 - batchIndex) * 5);
       });

@@ -143,6 +143,7 @@ void describe('createCommit Hegel property invariants', () => {
 
       for (const rep of c.replacements) {
         const oldLine = currentLines[rep.index];
+        assert.ok(oldLine !== undefined);
         const newLine = `TOKEN_${rep.index} = ${rep.value};`;
         changeSpecs.push({
           path: '/src/config.ts',
@@ -192,15 +193,13 @@ void describe('createCommit Hegel property invariants', () => {
           }>;
         }>;
       };
-      assert.strictEqual(pushArg.commits[0].changes.length, 1);
-      assert.strictEqual(
-        pushArg.commits[0].changes[0].changeType,
-        VersionControlChangeType.Edit,
-      );
-      assert.strictEqual(
-        pushArg.commits[0].changes[0].newContent?.content,
-        expected,
-      );
+      const firstCommit = pushArg.commits[0];
+      assert.ok(firstCommit);
+      assert.strictEqual(firstCommit.changes.length, 1);
+      const firstChange = firstCommit.changes[0];
+      assert.ok(firstChange);
+      assert.strictEqual(firstChange.changeType, VersionControlChangeType.Edit);
+      assert.strictEqual(firstChange.newContent?.content, expected);
     }
   });
 });

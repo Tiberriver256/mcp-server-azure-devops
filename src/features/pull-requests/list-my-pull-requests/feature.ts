@@ -21,13 +21,13 @@ import type {
 } from './my-pull-requests.ts';
 
 export interface ListMyPullRequestsOptions {
-  readonly projectId?: string;
-  readonly organizationId?: string;
-  readonly repositoryId?: string;
-  readonly role?: MyPullRequestRole;
-  readonly status?: MyPullRequestStatus;
-  readonly top?: number;
-  readonly skip?: number;
+  readonly projectId?: string | undefined;
+  readonly organizationId?: string | undefined;
+  readonly repositoryId?: string | undefined;
+  readonly role?: MyPullRequestRole | undefined;
+  readonly status?: MyPullRequestStatus | undefined;
+  readonly top?: number | undefined;
+  readonly skip?: number | undefined;
 }
 
 const MAX_COMBINED_FETCH_TOP = MAX_COMBINED_MY_PR_FETCH_TOP;

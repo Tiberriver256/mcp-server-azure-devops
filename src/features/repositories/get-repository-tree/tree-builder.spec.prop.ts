@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import * as fc from 'fast-check';
+import type { GitItem } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { buildRepositoryTree, normalizeScopePath } from './tree-builder.ts';
 
 const segmentArb = fc.stringMatching(/^[a-zA-Z0-9._-]{1,10}$/);
@@ -89,11 +90,19 @@ void describe('get-repository-tree tree-builder property tests', () => {
         rootPath: fc.constant(rootPath),
         depth: fc.oneof(fc.constant(undefined), fc.integer({ min: 0, max: 5 })),
         items: fc.array(
-          fc.record({
-            path: itemPathArb(rootPath),
-            isFolder: fc.boolean(),
-            gitObjectType: fc.constantFrom(undefined, 0, 2, 3),
-          }),
+          fc
+            .record({
+              path: itemPathArb(rootPath),
+              isFolder: fc.boolean(),
+              gitObjectType: fc.constantFrom(undefined, 0, 2, 3),
+            })
+            .map((item): GitItem => ({
+              ...(item.path !== undefined ? { path: item.path } : {}),
+              isFolder: item.isFolder,
+              ...(item.gitObjectType !== undefined
+                ? { gitObjectType: item.gitObjectType }
+                : {}),
+            })),
           { maxLength: 30 },
         ),
       }),

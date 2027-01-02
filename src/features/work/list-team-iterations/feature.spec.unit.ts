@@ -111,7 +111,7 @@ void describe('listTeamIterations unit', () => {
     });
 
     assert.deepStrictEqual(mockGetTeamIterations.mock.calls[0]?.arguments, [
-      { project: 'DemoProject', team: undefined },
+      { project: 'DemoProject' },
       'current',
     ]);
     assert.strictEqual(result.length, 1);
@@ -181,7 +181,7 @@ void describe('listTeamIterations unit', () => {
     });
 
     assert.deepStrictEqual(mockGetTeamIterations.mock.calls[0]?.arguments, [
-      { project: 'DemoProject', team: undefined },
+      { project: 'DemoProject' },
       undefined,
     ]);
     assert.strictEqual(result.length, 1);

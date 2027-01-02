@@ -91,7 +91,7 @@ void describe('client-config', () => {
     const vsEntry = buildClientServerEntry('vscode', {
       envFilePath: '/home/alice/.config/ado-mcp/ado-mcp.env',
     });
-    assert.equal(vsEntry.type, 'stdio');
+    assert.equal(vsEntry['type'], 'stdio');
   });
 
   void it('merges without clobbering siblings, strips UTF-8 BOM, and refuses malformed JSON', () => {
@@ -112,11 +112,11 @@ void describe('client-config', () => {
       mcpServers: Record<string, unknown>;
     };
     assert.equal(parsed.theme, 'dark');
-    assert.deepEqual(parsed.mcpServers.github, {
+    assert.deepEqual(parsed.mcpServers['github'], {
       command: 'npx',
       args: ['-y', '@mcp/github'],
     });
-    assert.ok(parsed.mcpServers.azureDevOps);
+    assert.ok(parsed.mcpServers['azureDevOps']);
 
     // VS Code uses "servers"
     const vsMerged = mergeClientMcpConfig(undefined, 'vscode', {
@@ -125,7 +125,9 @@ void describe('client-config', () => {
     const vsParsed = JSON.parse(vsMerged) as {
       servers: Record<string, { type: string }>;
     };
-    assert.equal(vsParsed.servers.azureDevOps.type, 'stdio');
+    const vsAdo = vsParsed.servers['azureDevOps'];
+    assert.ok(vsAdo);
+    assert.equal(vsAdo.type, 'stdio');
 
     // Malformed JSON must fail closed
     assert.throws(

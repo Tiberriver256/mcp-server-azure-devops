@@ -26,17 +26,17 @@ export async function triggerPipeline(
 
     // Add variables
     if (variables) {
-      runParameters.variables = variables;
+      runParameters['variables'] = variables;
     }
 
     // Add template parameters
     if (templateParameters) {
-      runParameters.templateParameters = templateParameters;
+      runParameters['templateParameters'] = templateParameters;
     }
 
     // Add stages to skip
     if (stagesToSkip && stagesToSkip.length > 0) {
-      runParameters.stagesToSkip = stagesToSkip;
+      runParameters['stagesToSkip'] = stagesToSkip;
     }
 
     // Prepare resources (including normalized branch ref)
@@ -47,7 +47,7 @@ export async function triggerPipeline(
 
     // Add resources to run parameters if not empty
     if (Object.keys(resources).length > 0) {
-      runParameters.resources = resources;
+      runParameters['resources'] = resources;
     }
     // Call pipeline API to run pipeline
     const result = await pipelinesApi.runPipeline(

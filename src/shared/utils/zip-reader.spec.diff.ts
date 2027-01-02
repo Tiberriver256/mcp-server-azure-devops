@@ -111,7 +111,9 @@ void describe(
         specsToBuild: [entries],
         zipsToReadBase64: [],
       });
-      const parsed = readZipArchive(Buffer.from(builtZipsBase64[0], 'base64'));
+      const builtZipBase64 = builtZipsBase64[0];
+      assert.ok(builtZipBase64 !== undefined);
+      const parsed = readZipArchive(Buffer.from(builtZipBase64, 'base64'));
 
       assert.deepStrictEqual(
         parsed.entries.map((e) => e.name),
@@ -173,9 +175,9 @@ void describe(
 
       sampledArchives.forEach((files, idx) => {
         // Direction A: Python generates ZIP -> our readZipArchive parses it
-        const tsParsed = readZipArchive(
-          Buffer.from(builtZipsBase64[idx], 'base64'),
-        );
+        const builtZipBase64 = builtZipsBase64[idx];
+        assert.ok(builtZipBase64 !== undefined);
+        const tsParsed = readZipArchive(Buffer.from(builtZipBase64, 'base64'));
         assert.strictEqual(tsParsed.entries.length, files.length);
         for (const file of files) {
           const entry = tsParsed.findEntry(file.name);
@@ -188,13 +190,15 @@ void describe(
 
         // Direction B: our buildTestZip generates ZIP -> Python zipfile & our reader agree
         const pyRead = parsedZips[idx];
-        const tsRead = readZipArchive(nodeZips[idx]);
+        const nodeZip = nodeZips[idx];
+        assert.ok(pyRead !== undefined && nodeZip !== undefined);
+        const tsRead = readZipArchive(nodeZip);
         for (const file of files) {
           const entry = tsRead.findEntry(file.name);
           assert.ok(entry !== undefined);
           assert.strictEqual(
             tsRead.readEntryBuffer(entry).toString('base64'),
-            pyRead[file.name].contentBase64,
+            pyRead[file.name]?.contentBase64,
           );
         }
       });

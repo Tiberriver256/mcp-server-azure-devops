@@ -8,9 +8,9 @@ import { AuthenticationMethod } from '../../../shared/auth/index.ts';
 
 // Skip tests if no PAT or default project is available
 const hasPat = Boolean(
-  process.env.AZURE_DEVOPS_PAT && process.env.AZURE_DEVOPS_ORG_URL,
+  process.env['AZURE_DEVOPS_PAT'] && process.env['AZURE_DEVOPS_ORG_URL'],
 );
-const projectId = process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '';
+const projectId = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '';
 const hasProjectId = Boolean(projectId);
 const skipReason =
   hasPat && hasProjectId
@@ -25,9 +25,9 @@ void describe('searchWorkItems (Integration)', { skip: skipReason }, () => {
     async () => {
       // Set up the connection
       config = {
-        organizationUrl: process.env.AZURE_DEVOPS_ORG_URL || '',
+        organizationUrl: process.env['AZURE_DEVOPS_ORG_URL'] || '',
         authMethod: AuthenticationMethod.PersonalAccessToken,
-        personalAccessToken: process.env.AZURE_DEVOPS_PAT || '',
+        personalAccessToken: process.env['AZURE_DEVOPS_PAT'] || '',
         defaultProject: projectId,
       };
 
@@ -53,6 +53,7 @@ void describe('searchWorkItems (Integration)', { skip: skipReason }, () => {
     // If there are results, verify their structure
     if (result.results.length > 0) {
       const firstResult = result.results[0];
+      assert.ok(firstResult);
       assert.notStrictEqual(firstResult.project, undefined);
       assert.notStrictEqual(firstResult.fields, undefined);
       assert.notStrictEqual(firstResult.fields['system.id'], undefined);
@@ -156,17 +157,19 @@ void describe('searchWorkItems (Integration)', { skip: skipReason }, () => {
 
       // Check that dates are in descending order
       for (let i = 0; i < dates.length - 1; i++) {
-        assert.ok(dates[i] >= dates[i + 1]);
+        const curr = dates[i];
+        const next = dates[i + 1];
+        assert.ok(curr !== undefined && next !== undefined && curr >= next);
       }
     }
   });
 
   // Add a test to verify Azure Identity authentication if configured
   if (
-    process.env.AZURE_DEVOPS_AUTH_METHOD?.toLowerCase() === 'azure-identity'
+    process.env['AZURE_DEVOPS_AUTH_METHOD']?.toLowerCase() === 'azure-identity'
   ) {
-    const azureIdentityOrgUrl = process.env.AZURE_DEVOPS_ORG_URL || '';
-    const azureIdentityProjectId = process.env.TEST_PROJECT_ID || '';
+    const azureIdentityOrgUrl = process.env['AZURE_DEVOPS_ORG_URL'] || '';
+    const azureIdentityProjectId = process.env['TEST_PROJECT_ID'] || '';
 
     void it(
       'should search work items using Azure Identity authentication',

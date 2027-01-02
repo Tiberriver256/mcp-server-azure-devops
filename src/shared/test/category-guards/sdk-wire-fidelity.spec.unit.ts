@@ -668,9 +668,11 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
         REAL_WIRE_CHANGES,
       );
       assert.equal(single.length, 1);
-      assert.equal(single[0].path, '/src/nested/app.ts');
-      assert.match(single[0].patch, /-const x = 1;/);
-      assert.match(single[0].patch, /\+const x = 2;/);
+      const singleFirst = single[0];
+      assert.ok(singleFirst !== undefined);
+      assert.equal(singleFirst.path, '/src/nested/app.ts');
+      assert.match(singleFirst.patch, /-const x = 1;/);
+      assert.match(singleFirst.patch, /\+const x = 2;/);
 
       const batch = await buildBatchGitChangesDiffs(
         gitApi,
@@ -679,8 +681,8 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
         [REAL_WIRE_CHANGES],
       );
       assert.equal(batch.length, 1);
-      assert.equal(batch[0].length, 1);
-      assert.equal(batch[0][0].path, '/src/nested/app.ts');
+      assert.equal(batch[0]?.length, 1);
+      assert.equal(batch[0]?.[0]?.path, '/src/nested/app.ts');
     });
 
     void it('listCommits and getPullRequestChanges succeed on commits/PRs with folder and submodule entries', async () => {
@@ -700,9 +702,10 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
         branchName: 'main',
       });
       assert.equal(commitsRes.commits.length, 1);
-      assert.ok(commitsRes.commits[0].files);
-      assert.equal(commitsRes.commits[0].files.length, 1);
-      assert.equal(commitsRes.commits[0].files[0].path, '/src/nested/app.ts');
+      const firstCommit = commitsRes.commits[0];
+      assert.ok(firstCommit?.files !== undefined);
+      assert.equal(firstCommit.files.length, 1);
+      assert.equal(firstCommit.files[0]?.path, '/src/nested/app.ts');
 
       const prRes = await getPullRequestChanges(connection, {
         projectId: 'DemoProject',
@@ -710,7 +713,7 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
         pullRequestId: 42,
       });
       assert.equal(prRes.files.length, 1);
-      assert.equal(prRes.files[0].path, '/src/nested/app.ts');
+      assert.equal(prRes.files[0]?.path, '/src/nested/app.ts');
     });
 
     void it('buildRepositoryTree filters string gitObjectType "bad" just like numeric GitObjectType.Bad', () => {
@@ -793,30 +796,32 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
         }
         let cur = expr as Record<string, unknown>;
         while (
-          cur.type === 'ParenthesizedExpression' ||
-          cur.type === 'TSAsExpression' ||
-          cur.type === 'TSNonNullExpression'
+          cur['type'] === 'ParenthesizedExpression' ||
+          cur['type'] === 'TSAsExpression' ||
+          cur['type'] === 'TSNonNullExpression'
         ) {
-          cur = cur.expression as Record<string, unknown>;
+          cur = cur['expression'] as Record<string, unknown>;
         }
-        if (cur.type !== 'AwaitExpression') {
+        if (cur['type'] !== 'AwaitExpression') {
           return null;
         }
-        const call = cur.argument as Record<string, unknown> | undefined;
-        const callee = call?.callee as Record<string, unknown> | undefined;
-        const obj = callee?.object as Record<string, unknown> | undefined;
-        const prop = callee?.property as Record<string, unknown> | undefined;
+        const call = cur['argument'] as Record<string, unknown> | undefined;
+        const callee = call?.['callee'] as Record<string, unknown> | undefined;
+        const obj = callee?.['object'] as Record<string, unknown> | undefined;
+        const prop = callee?.['property'] as
+          | Record<string, unknown>
+          | undefined;
         if (
-          call?.type === 'CallExpression' &&
-          callee?.type === 'MemberExpression' &&
-          obj?.type === 'Identifier' &&
-          typeof obj.name === 'string' &&
-          obj.name.endsWith('Api') &&
-          prop?.type === 'Identifier' &&
-          typeof prop.name === 'string' &&
-          /^(?:get|list)[A-Z]/.test(prop.name)
+          call?.['type'] === 'CallExpression' &&
+          callee?.['type'] === 'MemberExpression' &&
+          obj?.['type'] === 'Identifier' &&
+          typeof obj['name'] === 'string' &&
+          obj['name'].endsWith('Api') &&
+          prop?.['type'] === 'Identifier' &&
+          typeof prop['name'] === 'string' &&
+          /^(?:get|list)[A-Z]/.test(prop['name'])
         ) {
-          return { apiName: obj.name, methodName: prop.name };
+          return { apiName: obj['name'], methodName: prop['name'] };
         }
         return null;
       };
@@ -824,9 +829,9 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
       const isEmptyArrayExpr = (node: unknown): boolean => {
         const rec = node as Record<string, unknown> | undefined;
         return (
-          rec?.type === 'ArrayExpression' &&
-          Array.isArray(rec.elements) &&
-          rec.elements.length === 0
+          rec?.['type'] === 'ArrayExpression' &&
+          Array.isArray(rec['elements']) &&
+          rec['elements'].length === 0
         );
       };
 
@@ -860,58 +865,63 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
           }
           const rec = node as Record<string, unknown>;
           if (
-            rec.type === 'VariableDeclarator' &&
-            (rec.id as Record<string, unknown> | undefined)?.type ===
+            rec['type'] === 'VariableDeclarator' &&
+            (rec['id'] as Record<string, unknown> | undefined)?.['type'] ===
               'Identifier'
           ) {
-            const varName = (rec.id as { name: string }).name;
-            const call = unwrapSdkGetCall(rec.init);
+            const varName = (rec['id'] as { name: string }).name;
+            const call = unwrapSdkGetCall(rec['init']);
             if (call) {
               sdkVars.set(varName, call);
             }
           }
           // Record variables guarded by `if (!x) throw ...` or `if (x == null) throw ...`
-          if (rec.type === 'IfStatement') {
-            const test = rec.test as Record<string, unknown> | undefined;
+          if (rec['type'] === 'IfStatement') {
+            const test = rec['test'] as Record<string, unknown> | undefined;
             const consequentText = source.slice(
-              Number(rec.start ?? 0),
-              Number(rec.end ?? 0),
+              Number(rec['start'] ?? 0),
+              Number(rec['end'] ?? 0),
             );
             if (/AzureDevOpsResourceNotFoundError/.test(consequentText)) {
               const markNegatedIdent = (expr: unknown): void => {
                 const exprRec = expr as Record<string, unknown> | undefined;
                 if (
-                  exprRec?.type === 'UnaryExpression' &&
-                  exprRec.operator === '!' &&
-                  (exprRec.argument as Record<string, unknown> | undefined)
-                    ?.type === 'Identifier'
+                  exprRec?.['type'] === 'UnaryExpression' &&
+                  exprRec['operator'] === '!' &&
+                  (
+                    exprRec['argument'] as Record<string, unknown> | undefined
+                  )?.['type'] === 'Identifier'
                 ) {
                   nullGuardedVars.add(
-                    (exprRec.argument as { name: string }).name,
+                    (exprRec['argument'] as { name: string }).name,
                   );
                 }
               };
               markNegatedIdent(test);
               if (
-                test?.type === 'LogicalExpression' &&
-                test.operator === '||'
+                test?.['type'] === 'LogicalExpression' &&
+                test['operator'] === '||'
               ) {
-                markNegatedIdent(test.left);
-                markNegatedIdent(test.right);
+                markNegatedIdent(test['left']);
+                markNegatedIdent(test['right']);
               }
               if (
-                test?.type === 'BinaryExpression' &&
-                (test.operator === '==' || test.operator === '===')
+                test?.['type'] === 'BinaryExpression' &&
+                (test['operator'] === '==' || test['operator'] === '===')
               ) {
-                const left = test.left as Record<string, unknown> | undefined;
-                const right = test.right as Record<string, unknown> | undefined;
+                const left = test['left'] as
+                  | Record<string, unknown>
+                  | undefined;
+                const right = test['right'] as
+                  | Record<string, unknown>
+                  | undefined;
                 if (
-                  left?.type === 'Identifier' &&
-                  ((right?.type === 'Literal' && right.value === null) ||
-                    (right?.type === 'Identifier' &&
-                      right.name === 'undefined'))
+                  left?.['type'] === 'Identifier' &&
+                  ((right?.['type'] === 'Literal' && right['value'] === null) ||
+                    (right?.['type'] === 'Identifier' &&
+                      right['name'] === 'undefined'))
                 ) {
-                  nullGuardedVars.add(left.name as string);
+                  nullGuardedVars.add(left['name'] as string);
                 }
               }
             }
@@ -935,11 +945,11 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
           }
           const rec = node as Record<string, unknown>;
           if (
-            rec.type === 'LogicalExpression' &&
-            (rec.operator === '??' || rec.operator === '||') &&
-            isEmptyArrayExpr(rec.right)
+            rec['type'] === 'LogicalExpression' &&
+            (rec['operator'] === '??' || rec['operator'] === '||') &&
+            isEmptyArrayExpr(rec['right'])
           ) {
-            const directCall = unwrapSdkGetCall(rec.left);
+            const directCall = unwrapSdkGetCall(rec['left']);
             if (directCall) {
               const key = `${rel}:${directCall.methodName}`;
               if (
@@ -948,14 +958,14 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
               ) {
                 flagged.add(key);
                 violations.push(
-                  `${key} directly coalesces (await ${directCall.apiName}.${directCall.methodName}(...)) ${String(rec.operator)} [] without handling HTTP 404 null`,
+                  `${key} directly coalesces (await ${directCall.apiName}.${directCall.methodName}(...)) ${String(rec['operator'])} [] without handling HTTP 404 null`,
                 );
               }
             } else if (
-              (rec.left as Record<string, unknown> | undefined)?.type ===
+              (rec['left'] as Record<string, unknown> | undefined)?.['type'] ===
               'Identifier'
             ) {
-              const varName = (rec.left as { name: string }).name;
+              const varName = (rec['left'] as { name: string }).name;
               const bound = sdkVars.get(varName);
               if (bound && !nullGuardedVars.has(varName)) {
                 const key = `${rel}:${bound.methodName}`;
@@ -965,7 +975,7 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
                 ) {
                   flagged.add(key);
                   violations.push(
-                    `${key} coalesces ${varName} (from ${bound.apiName}.${bound.methodName}) with ${String(rec.operator)} [] without a prior NotFound null check`,
+                    `${key} coalesces ${varName} (from ${bound.apiName}.${bound.methodName}) with ${String(rec['operator'])} [] without a prior NotFound null check`,
                   );
                 }
               }
@@ -973,17 +983,20 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
           }
           // Also flag `if (!sdkVar || sdkVar.length === 0)` without a prior NotFound null guard
           if (
-            rec.type === 'LogicalExpression' &&
-            rec.operator === '||' &&
-            (rec.left as Record<string, unknown> | undefined)?.type ===
+            rec['type'] === 'LogicalExpression' &&
+            rec['operator'] === '||' &&
+            (rec['left'] as Record<string, unknown> | undefined)?.['type'] ===
               'UnaryExpression' &&
-            (rec.left as { operator?: string }).operator === '!'
+            (rec['left'] as { operator?: string }).operator === '!'
           ) {
-            const arg = (rec.left as { argument?: Record<string, unknown> })
+            const arg = (rec['left'] as { argument?: Record<string, unknown> })
               .argument;
-            if (arg?.type === 'Identifier' && typeof arg.name === 'string') {
-              const bound = sdkVars.get(arg.name);
-              if (bound && !nullGuardedVars.has(arg.name)) {
+            if (
+              arg?.['type'] === 'Identifier' &&
+              typeof arg['name'] === 'string'
+            ) {
+              const bound = sdkVars.get(arg['name']);
+              if (bound && !nullGuardedVars.has(arg['name'])) {
                 const key = `${rel}:${bound.methodName}`;
                 if (
                   !ALLOWED_NULL_COALESCING_CALLS.has(key) &&
@@ -991,7 +1004,7 @@ void describe('Category 5: SDK wire fidelity (HTTP 404 null handling & Git non-b
                 ) {
                   flagged.add(key);
                   violations.push(
-                    `${key} conflates null and empty array in !${arg.name} || ... without a prior NotFound null check`,
+                    `${key} conflates null and empty array in !${arg['name']} || ... without a prior NotFound null check`,
                   );
                 }
               }

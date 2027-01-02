@@ -29,7 +29,7 @@ const MAX_CONCURRENCY = 5;
 
 export interface NormalizedReviewerEntry {
   input: string;
-  isRequired?: boolean;
+  isRequired?: boolean | undefined;
 }
 
 interface ResolvedReviewerSlot {
@@ -139,8 +139,9 @@ export function finalizeReviewerMutationResults(params: {
   const failed = results.filter((r) => r.status === 'failed');
 
   if (succeeded.length === 0 && failed.length > 0) {
-    if (params.rawErrors.length === 1) {
-      throw params.rawErrors[0];
+    const singleError = params.rawErrors[0];
+    if (params.rawErrors.length === 1 && singleError !== undefined) {
+      throw singleError;
     }
     const summary = failed
       .map((item) => `${item.input}: ${item.error ?? 'unknown error'}`)

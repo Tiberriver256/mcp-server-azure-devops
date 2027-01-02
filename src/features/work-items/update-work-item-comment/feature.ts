@@ -17,7 +17,7 @@ const WIT_AREA = 'wit';
 const COMMENTS_LOCATION_ID = '608aac0a-32e1-4493-a863-b9cf4566d257';
 
 export interface UpdateWorkItemCommentOptions extends CommentUpdateInput {
-  readonly projectId?: string;
+  readonly projectId?: string | undefined;
 }
 
 /**

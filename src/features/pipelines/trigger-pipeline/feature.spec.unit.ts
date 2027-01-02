@@ -55,7 +55,7 @@ void describe('triggerPipeline unit', () => {
     const callArgs = mockRunPipeline.mock.calls[0]?.arguments;
     assert.ok(callArgs);
     assert.strictEqual(callArgs.length, 3);
-    assert.deepStrictEqual(callArgs[0].resources, {
+    assert.deepStrictEqual(callArgs[0]['resources'], {
       repositories: {
         self: {
           refName: 'refs/heads/main',
@@ -87,7 +87,7 @@ void describe('triggerPipeline unit', () => {
     const callArgs = mockRunPipeline.mock.calls[0]?.arguments;
     assert.ok(callArgs);
     assert.strictEqual(callArgs.length, 3);
-    assert.deepStrictEqual(callArgs[0].variables, {
+    assert.deepStrictEqual(callArgs[0]['variables'], {
       var1: { value: 'value1' },
       var2: { value: 'value2', isSecret: true },
     });
@@ -163,7 +163,7 @@ void describe('triggerPipeline unit', () => {
     const callArgs = mockRunPipeline.mock.calls[0]?.arguments;
     assert.ok(callArgs);
     assert.strictEqual(callArgs.length, 3);
-    assert.deepStrictEqual(callArgs[0].resources, {
+    assert.deepStrictEqual(callArgs[0]['resources'], {
       repositories: {
         self: {
           refName: 'refs/heads/release/1.0',

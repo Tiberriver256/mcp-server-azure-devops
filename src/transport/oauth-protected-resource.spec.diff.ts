@@ -39,7 +39,14 @@ function oracleParseWwwAuthenticate(header: string): ParsedChallenge {
     }
     // Parse token name
     const nameStart = i;
-    while (i < input.length && /^[A-Za-z0-9!#$%&'*+\-.^_`|~]$/.test(input[i])) {
+    while (i < input.length) {
+      const tokenChar = input[i];
+      if (
+        tokenChar === undefined ||
+        !/^[A-Za-z0-9!#$%&'*+\-.^_`|~]$/.test(tokenChar)
+      ) {
+        break;
+      }
       i += 1;
     }
     const name = input.slice(nameStart, i).toLowerCase();

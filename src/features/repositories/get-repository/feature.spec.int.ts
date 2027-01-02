@@ -28,7 +28,7 @@ void describe(
       }
       connection = testConnection;
       projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
     });
 
     void test('should retrieve a real repository from Azure DevOps', async () => {
@@ -40,6 +40,7 @@ void describe(
 
       // Use the first repo as a test subject
       const testRepo = repos[0];
+      assert.ok(testRepo);
 
       // Act - make an actual API call to Azure DevOps
       const result = await getRepository(

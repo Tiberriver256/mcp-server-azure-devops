@@ -171,8 +171,11 @@ void describe('search per-area api-version negotiation', () => {
 
   for (const profile of PROFILES) {
     void it(`negotiates ${profile.expectedApiVersion} across code/wiki/work-item search on ${profile.name} and caches OPTIONS`, async () => {
-      const fetchCalls: Array<{ url: string; method?: string; auth?: string }> =
-        [];
+      const fetchCalls: Array<{
+        url: string;
+        method?: string | undefined;
+        auth?: string | undefined;
+      }> = [];
       mock.method(
         globalThis,
         'fetch',
@@ -207,9 +210,11 @@ void describe('search per-area api-version negotiation', () => {
       });
 
       assert.strictEqual(fetchCalls.length, 1);
-      assert.strictEqual(fetchCalls[0].method, 'OPTIONS');
-      assert.strictEqual(fetchCalls[0].url, profile.expectedOptionsUrl);
-      assert.ok(fetchCalls[0].auth?.startsWith('Basic '));
+      const firstFetch = fetchCalls[0];
+      assert.ok(firstFetch);
+      assert.strictEqual(firstFetch.method, 'OPTIONS');
+      assert.strictEqual(firstFetch.url, profile.expectedOptionsUrl);
+      assert.ok(firstFetch.auth?.startsWith('Basic '));
 
       assert.strictEqual(captured.length, 3);
       for (const req of captured) {
@@ -237,13 +242,15 @@ void describe('search per-area api-version negotiation', () => {
         ctx,
       );
       assert.strictEqual(
-        captured[0].query?.['api-version'],
+        captured[0]?.query?.['api-version'],
         profile.expectedApiVersion,
       );
     });
   }
 
   void it('falls back to configured apiVersion on HTTP 203 HTML or network errors without poisoning cache', async () => {
+    const server2020Profile = PROFILES[1];
+    assert.ok(server2020Profile);
     let callCount = 0;
     mock.method(globalThis, 'fetch', async () => {
       callCount += 1;
@@ -253,17 +260,17 @@ void describe('search per-area api-version negotiation', () => {
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
       }
-      return makeSearchOptionsResponse(PROFILES[1]);
+      return makeSearchOptionsResponse(server2020Profile);
     });
 
     const captured: HttpRequestOptions[] = [];
-    const ctx = makeMockSession(PROFILES[1].orgUrl, captured, '7.1');
+    const ctx = makeMockSession(server2020Profile.orgUrl, captured, '7.1');
 
     await searchWiki(ctx, { projectId: 'DemoProject', searchText: 'first' });
-    assert.strictEqual(captured[0].query?.['api-version'], '7.1');
+    assert.strictEqual(captured[0]?.query?.['api-version'], '7.1');
 
     await searchWiki(ctx, { projectId: 'DemoProject', searchText: 'second' });
-    assert.strictEqual(captured[1].query?.['api-version'], '6.0-preview.1');
+    assert.strictEqual(captured[1]?.query?.['api-version'], '6.0-preview.1');
     assert.strictEqual(callCount, 2);
   });
 });

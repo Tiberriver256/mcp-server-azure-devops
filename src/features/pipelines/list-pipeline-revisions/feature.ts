@@ -15,8 +15,8 @@ import type {
 export interface ListPipelineRevisionsOptions {
   readonly projectId: string;
   readonly pipelineId: number;
-  readonly top?: number;
-  readonly order?: PipelineRevisionOrder;
+  readonly top?: number | undefined;
+  readonly order?: PipelineRevisionOrder | undefined;
 }
 
 /**

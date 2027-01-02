@@ -199,8 +199,8 @@ export function readBoundedBody(
       }
       settled = true;
       cleanup();
-      const rawBody =
-        chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalBytes);
+      const singleChunk = chunks.length === 1 ? chunks[0] : undefined;
+      const rawBody = singleChunk ?? Buffer.concat(chunks, totalBytes);
       resolve({
         ok: true,
         rawBody,
@@ -329,7 +329,7 @@ export class SlidingWindowRateLimiter {
       return {
         allowed: false,
         remaining: 0,
-        retryAfterSeconds: this.computeRetryAfterSeconds(active[0], now),
+        retryAfterSeconds: this.computeRetryAfterSeconds(active[0] ?? now, now),
       };
     }
 
@@ -357,7 +357,7 @@ export class SlidingWindowRateLimiter {
       return {
         allowed: false,
         remaining: 0,
-        retryAfterSeconds: this.computeRetryAfterSeconds(active[0], now),
+        retryAfterSeconds: this.computeRetryAfterSeconds(active[0] ?? now, now),
       };
     }
 
@@ -411,7 +411,10 @@ export class SlidingWindowRateLimiter {
       return {
         allowed: false,
         remaining: 0,
-        retryAfterSeconds: this.computeRetryAfterSeconds(bounded[0], now),
+        retryAfterSeconds: this.computeRetryAfterSeconds(
+          bounded[0] ?? now,
+          now,
+        ),
       };
     }
 
@@ -424,7 +427,11 @@ export class SlidingWindowRateLimiter {
 
   private pruneTimestamps(timestamps: number[], cutoff: number): number[] {
     let firstValid = 0;
-    while (firstValid < timestamps.length && timestamps[firstValid] <= cutoff) {
+    while (firstValid < timestamps.length) {
+      const ts = timestamps[firstValid];
+      if (ts === undefined || ts > cutoff) {
+        break;
+      }
       firstValid += 1;
     }
     return firstValid === 0 ? timestamps : timestamps.slice(firstValid);

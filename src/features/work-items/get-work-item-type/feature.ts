@@ -50,10 +50,10 @@ interface CachedWorkItemTypeMetadataEntry {
 export interface GetWorkItemTypeOptions {
   readonly projectId: string;
   readonly workItemType: string;
-  readonly sessionCache?: SharedMetadataCacheHandle;
-  readonly organizationKey?: string;
-  readonly cacheTtlMs?: number;
-  readonly now?: () => number;
+  readonly sessionCache?: SharedMetadataCacheHandle | undefined;
+  readonly organizationKey?: string | undefined;
+  readonly cacheTtlMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 function isStringArray(value: unknown): value is readonly string[] {

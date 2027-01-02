@@ -108,7 +108,7 @@ export async function listTeamIterations(
   const { projectId, teamId, timeframe } = options;
   const teamContext: TeamContext = {
     project: projectId,
-    team: teamId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
   };
 
   // Only 'current' is valid for Azure DevOps REST $timeframe query parameter

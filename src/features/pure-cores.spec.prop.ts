@@ -152,20 +152,33 @@ const dirSegArb = fc.stringMatching(/^[a-zA-Z0-9_-]{1,10}$/);
 const positiveIntArb = fc.integer({ min: 1, max: 1_000_000 });
 
 const pipelineRefArb: fc.Arbitrary<PipelineReference | undefined> = fc.option(
-  fc.record(
-    {
-      pipelineId: fc.option(positiveIntArb, { nil: undefined }),
-      definitionId: fc.option(positiveIntArb, { nil: undefined }),
-      runId: fc.option(positiveIntArb, { nil: undefined }),
-      buildId: fc.option(positiveIntArb, { nil: undefined }),
-      displayName: fc.option(segArb, { nil: undefined }),
-      targetUrl: fc.option(
-        segArb.map((s) => `https://dev.azure.com/org/${s}`),
-        { nil: undefined },
-      ),
-    },
-    { requiredKeys: [] },
-  ),
+  fc
+    .record(
+      {
+        pipelineId: fc.option(positiveIntArb, { nil: undefined }),
+        definitionId: fc.option(positiveIntArb, { nil: undefined }),
+        runId: fc.option(positiveIntArb, { nil: undefined }),
+        buildId: fc.option(positiveIntArb, { nil: undefined }),
+        displayName: fc.option(segArb, { nil: undefined }),
+        targetUrl: fc.option(
+          segArb.map((s) => `https://dev.azure.com/org/${s}`),
+          { nil: undefined },
+        ),
+      },
+      { requiredKeys: [] },
+    )
+    .map((rec): PipelineReference => ({
+      ...(rec.pipelineId !== undefined ? { pipelineId: rec.pipelineId } : {}),
+      ...(rec.definitionId !== undefined
+        ? { definitionId: rec.definitionId }
+        : {}),
+      ...(rec.runId !== undefined ? { runId: rec.runId } : {}),
+      ...(rec.buildId !== undefined ? { buildId: rec.buildId } : {}),
+      ...(rec.displayName !== undefined
+        ? { displayName: rec.displayName }
+        : {}),
+      ...(rec.targetUrl !== undefined ? { targetUrl: rec.targetUrl } : {}),
+    })),
   { nil: undefined },
 );
 
@@ -385,7 +398,7 @@ void describe('pure core 1: pull-requests check-mapper properties', () => {
               genre: 'ci',
               buildId: ctxBuildId,
               definitionId: ctxBuildId + 1,
-            } as unknown as GitPullRequestStatus['context'],
+            } as unknown as NonNullable<GitPullRequestStatus['context']>,
             properties: {
               buildId: propBuildId,
               definitionId: propBuildId + 1,
@@ -763,6 +776,7 @@ void describe('pure core 2: pipelines test-results-aggregator properties', () =>
 
           const perRunResults = validRuns.map((run, idx) => {
             const spec = runSpecs[idx];
+            assert.ok(spec);
             const results: TestCaseResult[] = Array.from(
               { length: spec.resultCount },
               (_, i) => ({
@@ -976,9 +990,9 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
           );
 
           for (let i = 1; i < result.items.length; i += 1) {
-            assert.ok(
-              result.items[i - 1].path.localeCompare(result.items[i].path) < 0,
-            );
+            const prev = result.items[i - 1];
+            const curr = result.items[i];
+            assert.ok(prev && curr && prev.path.localeCompare(curr.path) < 0);
           }
         },
       ),
@@ -1016,9 +1030,9 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
           assert.ok(result.items.length <= maxItems);
 
           for (let i = 1; i < result.items.length; i += 1) {
-            assert.ok(
-              result.items[i - 1].path.localeCompare(result.items[i].path) < 0,
-            );
+            const prev = result.items[i - 1];
+            const curr = result.items[i];
+            assert.ok(prev && curr && prev.path.localeCompare(curr.path) < 0);
           }
 
           if (!result.truncated) {
@@ -1103,13 +1117,22 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
         fc.array(
           fc.record({
             items: fc.array(
-              fc.record({
-                path: segArb,
-                itemType: fc.constantFrom<'file' | 'folder'>('file', 'folder'),
-                size: fc.option(fc.integer({ min: 0, max: 1000 }), {
-                  nil: undefined,
-                }),
-              }),
+              fc
+                .record({
+                  path: segArb,
+                  itemType: fc.constantFrom<'file' | 'folder'>(
+                    'file',
+                    'folder',
+                  ),
+                  size: fc.option(fc.integer({ min: 0, max: 1000 }), {
+                    nil: undefined,
+                  }),
+                })
+                .map((item) => ({
+                  path: item.path,
+                  itemType: item.itemType,
+                  ...(item.size !== undefined ? { size: item.size } : {}),
+                })),
               { maxLength: 8 },
             ),
             truncated: fc.boolean(),
@@ -1138,10 +1161,14 @@ void describe('pure core 3: pipelines artifact-mapping properties', () => {
             anyBatchTruncated || uniquePaths.size > maxItems || undefined;
           assert.strictEqual(merged.itemsTruncated, expectedTruncated);
 
-          for (let i = 1; i < merged.items.length; i += 1) {
-            assert.ok(
-              merged.items[i - 1].path.localeCompare(merged.items[i].path) < 0,
-            );
+          const mergedItems = merged.items;
+          for (let i = 1; i < mergedItems.length; i += 1) {
+            const prev = mergedItems[i - 1];
+            const curr = mergedItems[i];
+            if (!prev || !curr) {
+              assert.fail('Expected merged artifact item at index');
+            }
+            assert.ok(prev.path.localeCompare(curr.path) < 0);
           }
         },
       ),
@@ -1367,7 +1394,7 @@ void describe('pure core 4: repositories list-branches branch-query properties',
                 plan.wireFilter,
                 normalizeBranchFilter(filter),
               );
-              assert.strictEqual(plan.queryParams.filter, plan.wireFilter);
+              assert.strictEqual(plan.queryParams['filter'], plan.wireFilter);
             }
           }
         },
@@ -1463,20 +1490,20 @@ void describe('pure core 4: repositories list-branches branch-query properties',
           assert.strictEqual(enriched.length, branchNames.length);
 
           for (let i = 0; i < branchNames.length; i += 1) {
-            assert.strictEqual(enriched[i].name, branchNames[i]);
-            assert.strictEqual(
-              enriched[i].refName,
-              `refs/heads/${branchNames[i]}`,
-            );
+            const branch = enriched[i];
+            const branchName = branchNames[i];
+            assert.ok(branch && branchName !== undefined);
+            assert.strictEqual(branch.name, branchName);
+            assert.strictEqual(branch.refName, `refs/heads/${branchName}`);
             if (i % 2 === 0) {
               const statIdx = i / 2;
-              assert.strictEqual(enriched[i].aheadCount, statIdx + 1);
-              assert.strictEqual(enriched[i].behindCount, statIdx * 2);
-              assert.strictEqual(enriched[i].isBaseVersion, statIdx === 0);
+              assert.strictEqual(branch.aheadCount, statIdx + 1);
+              assert.strictEqual(branch.behindCount, statIdx * 2);
+              assert.strictEqual(branch.isBaseVersion, statIdx === 0);
             } else {
-              assert.strictEqual(enriched[i].aheadCount, undefined);
-              assert.strictEqual(enriched[i].behindCount, undefined);
-              assert.strictEqual(enriched[i].isBaseVersion, undefined);
+              assert.strictEqual(branch.aheadCount, undefined);
+              assert.strictEqual(branch.behindCount, undefined);
+              assert.strictEqual(branch.isBaseVersion, undefined);
             }
           }
         },
@@ -1629,12 +1656,16 @@ void describe('pure core 5: repositories tree-builder properties', () => {
       tree.children.map((c) => c.path),
       ['/src', '/README.md'],
     );
+    const srcNode = tree.children[0];
+    assert.ok(srcNode);
     assert.deepStrictEqual(
-      tree.children[0].children.map((c) => c.path),
+      srcNode.children.map((c) => c.path),
       ['/src/utils', '/src/app.ts'],
     );
+    const utilsNode = srcNode.children[0];
+    assert.ok(utilsNode);
     assert.deepStrictEqual(
-      tree.children[0].children[0].children.map((c) => c.path),
+      utilsNode.children.map((c) => c.path),
       ['/src/utils/id.ts'],
     );
     assert.strictEqual(
@@ -1861,13 +1892,13 @@ void describe('in-place export 6: manage-pull-request-reviewers properties', () 
             assert.ok(entry.input.length > 0);
           }
           // String entry does not inherit top-level isRequired
-          assert.strictEqual(collected[0].isRequired, undefined);
+          assert.strictEqual(collected[0]?.isRequired, undefined);
           // Explicit entry-level isRequired overrides top-level isRequired
-          assert.strictEqual(collected[1].isRequired, entryRequired);
+          assert.strictEqual(collected[1]?.isRequired, entryRequired);
           // Object entry without isRequired stays undefined (does not inherit top-level)
-          assert.strictEqual(collected[2].isRequired, undefined);
+          assert.strictEqual(collected[2]?.isRequired, undefined);
           // Legacy reviewerId inherits top-level isRequired
-          assert.strictEqual(collected[3].isRequired, topRequired);
+          assert.strictEqual(collected[3]?.isRequired, topRequired);
         },
       ),
       { numRuns: 120 },
@@ -2521,13 +2552,14 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
           const headFiles = new Map<string, HeadFileSnapshot>();
           const headLineByKey = new Map<string, string>();
           for (let i = 0; i < relPaths.length; i += 1) {
-            if (headPresence[i]) {
+            const relPath = relPaths[i];
+            if (relPath !== undefined && headPresence[i]) {
               const line = `HEAD_${i}_${initTokens[i]}`;
-              headFiles.set(relPaths[i], {
+              headFiles.set(relPath, {
                 content: `${line}\n`,
                 exists: true,
               });
-              headLineByKey.set(relPaths[i], line);
+              headLineByKey.set(relPath, line);
             }
           }
 
@@ -2540,7 +2572,9 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
 
           for (let step = 0; step < commands.length; step += 1) {
             const cmd = commands[step];
+            assert.ok(cmd);
             const relPath = relPaths[cmd.fileIdx];
+            assert.ok(relPath !== undefined);
             const wirePath = cmd.leadingSlash ? `/${relPath}` : relPath;
             const newLine = `S${step}_${cmd.token}`;
             const curModel = model.get(relPath) ?? { status: 'unstaged' };
@@ -2897,6 +2931,7 @@ void describe('Wave A pure core 9: create-commit commit-staging properties', () 
 
           const changes: FileChange[] = commands.map((cmd, idx) => {
             const relPath = relPaths[cmd.fileIdx];
+            assert.ok(relPath !== undefined);
             const wirePath = cmd.leadingSlash ? `/${relPath}` : relPath;
             const line = `L_${idx}_${cmd.token}`;
             if (cmd.op === 'add') {
@@ -3634,8 +3669,10 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
           assert.doesNotThrow(() =>
             validateHttpServerSecurityConfig({
               host,
-              authToken,
-              allowUnauthenticated,
+              ...(authToken !== undefined ? { authToken } : {}),
+              ...(allowUnauthenticated !== undefined
+                ? { allowUnauthenticated }
+                : {}),
             }),
           );
         },
@@ -3653,8 +3690,10 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
             () =>
               validateHttpServerSecurityConfig({
                 host,
-                authToken,
-                allowUnauthenticated,
+                ...(authToken !== undefined ? { authToken } : {}),
+                ...(allowUnauthenticated !== undefined
+                  ? { allowUnauthenticated }
+                  : {}),
               }),
             AzureDevOpsValidationError,
           );
@@ -3707,7 +3746,10 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
             ? `${originParts[0]}://${originParts[1]}${originParts[2] !== undefined ? `:${originParts[2]}` : ''}`
             : undefined;
           assert.deepStrictEqual(
-            validateHostAndOriginHeaders({ host, origin }),
+            validateHostAndOriginHeaders({
+              host,
+              ...(origin !== undefined ? { origin } : {}),
+            }),
             { ok: true },
           );
         },
@@ -3793,7 +3835,9 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
       'localhost?x=1',
       'localhost#frag',
     ]) {
-      const res = validateHostAndOriginHeaders({ host: badHost });
+      const res = validateHostAndOriginHeaders(
+        badHost !== undefined ? { host: badHost } : {},
+      );
       assert.strictEqual(res.ok, false);
       if (!res.ok) {
         assert.strictEqual(res.status, 403);
@@ -3869,11 +3913,15 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
 
     await fc.assert(
       fc.property(
-        fc.option(fc.oneof(hostCandidateArb, fc.constant(['localhost'])), {
-          nil: undefined,
-        }),
         fc.option(
-          fc.oneof(originCandidateArb, fc.constant(['http://localhost'])),
+          fc.oneof(hostCandidateArb, fc.constant(['localhost'] as string[])),
+          { nil: undefined },
+        ),
+        fc.option(
+          fc.oneof(
+            originCandidateArb,
+            fc.constant(['http://localhost'] as string[]),
+          ),
           { nil: undefined },
         ),
         fc.option(fc.array(hostCandidateArb, { maxLength: 8 }), {
@@ -3883,11 +3931,18 @@ void describe('Wave A pure core 11: transport http-security-policy properties', 
           nil: undefined,
         }),
         (host, origin, allowedHosts, allowedOrigins) => {
-          const rawOptions = { allowedHosts, allowedOrigins };
+          const rawOptions = {
+            ...(allowedHosts !== undefined ? { allowedHosts } : {}),
+            ...(allowedOrigins !== undefined ? { allowedOrigins } : {}),
+          };
           const compiled = compileHostOriginPolicy(rawOptions);
+          const headers = {
+            ...(host !== undefined ? { host } : {}),
+            ...(origin !== undefined ? { origin } : {}),
+          };
           assert.deepStrictEqual(
-            validateHostAndOriginHeaders({ host, origin }, compiled),
-            validateHostAndOriginHeaders({ host, origin }, rawOptions),
+            validateHostAndOriginHeaders(headers, compiled),
+            validateHostAndOriginHeaders(headers, rawOptions),
           );
         },
       ),

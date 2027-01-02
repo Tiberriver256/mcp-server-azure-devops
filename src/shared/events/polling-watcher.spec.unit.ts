@@ -46,9 +46,11 @@ function createFakeScheduler(): FakeTimerScheduler {
 }
 
 interface MockRequestInfo {
-  readonly method?: string;
+  readonly method?: string | undefined;
   readonly url: string;
-  readonly query?: Record<string, string | number | boolean | undefined>;
+  readonly query?:
+    | Record<string, string | number | boolean | undefined>
+    | undefined;
 }
 
 function createRealUrlMockToolContext(
@@ -211,17 +213,17 @@ void describe('ResourcePollingWatcher — separate sub-endpoints & multi-org sco
       (e) => e.name === 'ado.pull_request.updated',
     );
     assert.ok(commentedEvent);
-    assert.equal(commentedEvent.data.action, 'commented');
-    assert.equal(commentedEvent.data.commentCount, 1);
-    assert.equal(commentedEvent.data.organization, 'default-org');
+    assert.equal(commentedEvent.data['action'], 'commented');
+    assert.equal(commentedEvent.data['commentCount'], 1);
+    assert.equal(commentedEvent.data['organization'], 'default-org');
 
     const checksEvent = emitted.find(
       (e) => e.name === 'ado.pull_request.checks_changed',
     );
     assert.ok(checksEvent);
-    assert.equal(checksEvent.data.overallState, 'failed');
-    assert.deepEqual(checksEvent.data.failedChecks, ['ci/build']);
-    assert.equal(checksEvent.data.organization, 'default-org');
+    assert.equal(checksEvent.data['overallState'], 'failed');
+    assert.deepEqual(checksEvent.data['failedChecks'], ['ci/build']);
+    assert.equal(checksEvent.data['organization'], 'default-org');
 
     assert.ok(
       requestedUrls.some((u) =>
@@ -281,8 +283,10 @@ void describe('ResourcePollingWatcher — separate sub-endpoints & multi-org sco
     });
 
     assert.equal(emitted.length, 1);
-    assert.equal(emitted[0].name, 'ado.pull_request.updated');
-    assert.equal(emitted[0].data.title, 'Updated PR title');
+    const firstEmitted = emitted[0];
+    assert.ok(firstEmitted !== undefined);
+    assert.equal(firstEmitted.name, 'ado.pull_request.updated');
+    assert.equal(firstEmitted.data['title'], 'Updated PR title');
     assert.equal(
       requestedUrls.some((u) => u.endsWith('/threads')),
       false,
@@ -424,11 +428,13 @@ void describe('ResourcePollingWatcher — separate sub-endpoints & multi-org sco
     });
 
     assert.equal(emitted.length, 1);
-    assert.equal(emitted[0].name, 'ado.pipeline.run_state_changed');
-    assert.equal(emitted[0].data.runId, 500);
-    assert.equal(emitted[0].data.stageName, 'Deploy');
-    assert.equal(emitted[0].data.result, 'failed');
-    assert.equal(emitted[0].data.organization, 'default-org');
+    const firstEmitted = emitted[0];
+    assert.ok(firstEmitted !== undefined);
+    assert.equal(firstEmitted.name, 'ado.pipeline.run_state_changed');
+    assert.equal(firstEmitted.data['runId'], 500);
+    assert.equal(firstEmitted.data['stageName'], 'Deploy');
+    assert.equal(firstEmitted.data['result'], 'failed');
+    assert.equal(firstEmitted.data['organization'], 'default-org');
     assert.ok(
       requestedUrls.some((u) =>
         u.endsWith('/DemoProject/_apis/build/builds/500/timeline'),
@@ -543,8 +549,10 @@ void describe('ResourcePollingWatcher — separate sub-endpoints & multi-org sco
     const otherFeed = engine.readEventResource(otherOrgUri);
     const defaultFeed = engine.readEventResource(defaultOrgUri);
     assert.equal(otherFeed.events.length, 1);
-    assert.equal(otherFeed.events[0].data.organization, 'other-org');
-    assert.equal(otherFeed.events[0].data.rev, 2);
+    const firstOtherEvent = otherFeed.events[0];
+    assert.ok(firstOtherEvent !== undefined);
+    assert.equal(firstOtherEvent.data['organization'], 'other-org');
+    assert.equal(firstOtherEvent.data['rev'], 2);
     assert.equal(defaultFeed.events.length, 0);
 
     engine.close();

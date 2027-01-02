@@ -44,7 +44,7 @@ void describe(
       }
       connection = testConnection;
       projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
     });
 
     void test('should search code in a project', async () => {
@@ -66,6 +66,7 @@ void describe(
         // Check structure of returned items (if any)
         if (result.results.length > 0) {
           const firstResult = result.results[0];
+          assert.ok(firstResult);
           assert.notStrictEqual(firstResult.fileName, undefined);
           assert.notStrictEqual(firstResult.path, undefined);
           assert.notStrictEqual(firstResult.project, undefined);
@@ -121,9 +122,11 @@ void describe(
         const initialResult = await searchCode(connection, initialOptions);
 
         assert.ok(initialResult.results.length > 0);
+        const firstInitialResult = initialResult.results[0];
+        assert.ok(firstInitialResult);
 
         // Use the repository from the first result for filtering
-        const repoName = initialResult.results[0].repository.name;
+        const repoName = firstInitialResult.repository.name;
 
         const filteredOptions: SearchCodeOptions = {
           searchText: 'function',
@@ -206,11 +209,11 @@ void describe(
 
     void test('should use default project when no projectId is provided', async () => {
       // Store original environment variable
-      const originalEnv = process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
+      const originalEnv = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'];
 
       try {
         // Set the default project to the current project name for testing
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT = projectName;
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] = projectName;
 
         // Search without specifying a project ID
         const options: SearchCodeOptions = {
@@ -229,6 +232,7 @@ void describe(
         // Check structure of returned items (if any)
         if (result.results.length > 0) {
           const firstResult = result.results[0];
+          assert.ok(firstResult);
           assert.notStrictEqual(firstResult.fileName, undefined);
           assert.notStrictEqual(firstResult.path, undefined);
           assert.notStrictEqual(firstResult.project, undefined);
@@ -243,9 +247,9 @@ void describe(
       } finally {
         // Restore original environment variable
         if (originalEnv === undefined) {
-          delete process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
+          delete process.env['AZURE_DEVOPS_DEFAULT_PROJECT'];
         } else {
-          process.env.AZURE_DEVOPS_DEFAULT_PROJECT = originalEnv;
+          process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] = originalEnv;
         }
       }
     });

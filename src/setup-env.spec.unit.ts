@@ -125,7 +125,7 @@ esac
         env: {
           ...process.env,
           SETUP_ENV_NONINTERACTIVE: '',
-          PATH: `${binDir}:${process.env.PATH}`,
+          PATH: `${binDir}:${process.env['PATH']}`,
         },
         input: '1\nn\nn\n',
         encoding: 'utf8',
@@ -185,7 +185,7 @@ exit 0
         env: {
           ...process.env,
           SETUP_ENV_NONINTERACTIVE: '',
-          PATH: `${binDir}:${process.env.PATH}`,
+          PATH: `${binDir}:${process.env['PATH']}`,
         },
         input:
           'https://dev.azure.com/azure-devops-mcp-testing/\n' + 'n\n' + 'n\n',

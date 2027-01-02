@@ -55,7 +55,7 @@ void describe('parseEdmxMetadata', () => {
       parsed.entitySets.map((es) => es.name),
       ['WorkItems', 'WorkItemSnapshot'],
     );
-    assert.equal(parsed.entitySets[0].shortEntityType, 'WorkItem');
+    assert.equal(parsed.entitySets[0]?.shortEntityType, 'WorkItem');
 
     const wi = parsed.entityTypes.get('WorkItem');
     assert.ok(wi);

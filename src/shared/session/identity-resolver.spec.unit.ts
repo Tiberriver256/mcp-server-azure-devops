@@ -171,7 +171,10 @@ void describe('identity-resolver', () => {
     const result = await resolveIdentityId(ctx, 'bob@corp.local');
     assert.strictEqual(result.id, '22222222-2222-4222-8222-222222222222');
     assert.strictEqual(requestMock.mock.callCount(), 2);
-    const optionsCall = requestMock.mock.calls[0].arguments[0] as {
+    const firstCall = requestMock.mock.calls[0];
+    const secondCall = requestMock.mock.calls[1];
+    assert.ok(firstCall !== undefined && secondCall !== undefined);
+    const optionsCall = firstCall.arguments[0] as {
       method: string;
       url: string;
     };
@@ -180,7 +183,7 @@ void describe('identity-resolver', () => {
       optionsCall.url,
       'https://ado.corp:8080/tfs/DefaultCollection/_apis/ims',
     );
-    const getCall = requestMock.mock.calls[1].arguments[0] as {
+    const getCall = secondCall.arguments[0] as {
       url: string;
       query: Record<string, string>;
     };

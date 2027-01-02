@@ -433,6 +433,7 @@ void describe('dynamic-output-schema unit tests', () => {
     for (let i = 0; i < staticTools.length; i += 1) {
       const orig = staticTools[i];
       const next = enriched[i];
+      assert.ok(orig && next);
       if (!DYNAMIC_WORK_ITEM_SCHEMA_TOOL_NAMES.has(orig.name)) {
         assert.strictEqual(next, orig);
       } else {
@@ -457,12 +458,12 @@ void describe('dynamic-output-schema unit tests', () => {
         properties: { fields: Record<string, unknown> };
       }
     ).properties.fields;
-    assert.deepStrictEqual(getFields.type, ['object', 'null']);
-    assert.strictEqual(getFields.additionalProperties, true);
-    assert.match(String(getFields.description), /1 active work item type/);
+    assert.deepStrictEqual(getFields['type'], ['object', 'null']);
+    assert.strictEqual(getFields['additionalProperties'], true);
+    assert.match(String(getFields['description']), /1 active work item type/);
     assert.ok(
       Object.hasOwn(
-        getFields.properties as Record<string, unknown>,
+        getFields['properties'] as Record<string, unknown>,
         'Microsoft.VSTS.Scheduling.RemainingWork',
       ),
     );
@@ -484,10 +485,10 @@ void describe('dynamic-output-schema unit tests', () => {
         };
       }
     ).properties.results.items.properties.workItem.properties.fields;
-    assert.strictEqual(batchUpdateFields.additionalProperties, true);
+    assert.strictEqual(batchUpdateFields['additionalProperties'], true);
     assert.ok(
       Object.hasOwn(
-        batchUpdateFields.properties as Record<string, unknown>,
+        batchUpdateFields['properties'] as Record<string, unknown>,
         'Microsoft.VSTS.Scheduling.RemainingWork',
       ),
     );
@@ -520,19 +521,23 @@ void describe('dynamic-output-schema unit tests', () => {
         },
       ],
     });
+    const firstStaticTool = staticTools[0];
+    assert.ok(firstStaticTool);
     const enrichedNameless = applyDynamicWorkItemOutputSchemas(
-      [staticTools[0]],
+      [firstStaticTool],
       namelessProjectCatalog,
     );
+    const firstEnriched = enrichedNameless[0];
+    assert.ok(firstEnriched);
     const listFields = (
-      enrichedNameless[0].outputSchema as {
+      firstEnriched.outputSchema as {
         properties: {
           items: { items: { properties: { fields: Record<string, unknown> } } };
         };
       }
     ).properties.items.items.properties.fields;
     assert.match(
-      String(listFields.description),
+      String(listFields['description']),
       /the active project \(2 active work item types\)/,
     );
   });

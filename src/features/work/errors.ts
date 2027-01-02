@@ -13,8 +13,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function extractDetailMessage(error: unknown): string {
   const baseMessage = error instanceof Error ? error.message : String(error);
-  if (isRecord(error) && isRecord(error.result)) {
-    const resultMsg = error.result.message;
+  if (isRecord(error) && isRecord(error['result'])) {
+    const resultMsg = error['result']['message'];
     if (
       typeof resultMsg === 'string' &&
       resultMsg.trim().length > 0 &&

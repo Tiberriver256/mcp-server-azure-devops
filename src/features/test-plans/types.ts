@@ -13,11 +13,11 @@ export type TestSuiteTypeOption =
   | 'dynamicTestSuite';
 
 export interface ListTestPlansOptions {
-  projectId?: string;
-  owner?: string;
-  filterActivePlans?: boolean;
-  includePlanDetails?: boolean;
-  continuationToken?: string;
+  projectId?: string | undefined;
+  owner?: string | undefined;
+  filterActivePlans?: boolean | undefined;
+  includePlanDetails?: boolean | undefined;
+  continuationToken?: string | undefined;
 }
 
 export interface ListTestPlansResponse {
@@ -26,29 +26,29 @@ export interface ListTestPlansResponse {
 }
 
 export interface GetTestPlanOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   planId: number;
 }
 
 export interface CreateTestPlanOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   name: string;
-  iteration?: string;
-  areaPath?: string;
-  description?: string;
-  startDate?: string;
-  endDate?: string;
-  state?: string;
-  ownerId?: string;
-  buildId?: number;
+  iteration?: string | undefined;
+  areaPath?: string | undefined;
+  description?: string | undefined;
+  startDate?: string | undefined;
+  endDate?: string | undefined;
+  state?: string | undefined;
+  ownerId?: string | undefined;
+  buildId?: number | undefined;
 }
 
 export interface ListTestSuitesOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   planId: number;
-  expand?: SuiteExpandOption;
-  asTreeView?: boolean;
-  continuationToken?: string;
+  expand?: SuiteExpandOption | undefined;
+  asTreeView?: boolean | undefined;
+  continuationToken?: string | undefined;
 }
 
 export interface ListTestSuitesResponse {
@@ -57,33 +57,33 @@ export interface ListTestSuitesResponse {
 }
 
 export interface GetTestSuiteOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   planId: number;
   suiteId: number;
-  expand?: SuiteExpandOption;
+  expand?: SuiteExpandOption | undefined;
 }
 
 export interface CreateTestSuiteOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   planId: number;
   name: string;
-  suiteType?: TestSuiteTypeOption;
-  parentSuiteId?: number;
-  requirementId?: number;
-  queryString?: string;
-  inheritDefaultConfigurations?: boolean;
+  suiteType?: TestSuiteTypeOption | undefined;
+  parentSuiteId?: number | undefined;
+  requirementId?: number | undefined;
+  queryString?: string | undefined;
+  inheritDefaultConfigurations?: boolean | undefined;
 }
 
 export interface ListSuiteTestCasesOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   planId: number;
   suiteId: number;
-  testIds?: number[];
-  configurationIds?: number[];
-  witFields?: string[];
-  expand?: boolean;
-  isRecursive?: boolean;
-  continuationToken?: string;
+  testIds?: number[] | undefined;
+  configurationIds?: number[] | undefined;
+  witFields?: string[] | undefined;
+  expand?: boolean | undefined;
+  isRecursive?: boolean | undefined;
+  continuationToken?: string | undefined;
 }
 
 export interface ListSuiteTestCasesResponse {
@@ -92,15 +92,15 @@ export interface ListSuiteTestCasesResponse {
 }
 
 export interface AddTestCasesToSuiteOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   planId: number;
   suiteId: number;
   testCaseIds: number[];
-  configurationIds?: number[];
+  configurationIds?: number[] | undefined;
 }
 
 export interface RemoveTestCasesFromSuiteOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   planId: number;
   suiteId: number;
   testCaseIds: number[];
@@ -114,23 +114,23 @@ export interface RemoveTestCasesFromSuiteResponse {
 
 export interface TestCaseStepInput {
   action: string;
-  expectedResult?: string;
+  expectedResult?: string | undefined;
 }
 
 export interface CreateTestCaseOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   title: string;
-  description?: string;
-  steps?: TestCaseStepInput[];
-  priority?: number;
-  areaPath?: string;
-  iterationPath?: string;
-  assignedTo?: string;
-  tags?: string[];
-  requirementId?: number;
-  planId?: number;
-  suiteId?: number;
-  configurationIds?: number[];
+  description?: string | undefined;
+  steps?: TestCaseStepInput[] | undefined;
+  priority?: number | undefined;
+  areaPath?: string | undefined;
+  iterationPath?: string | undefined;
+  assignedTo?: string | undefined;
+  tags?: string[] | undefined;
+  requirementId?: number | undefined;
+  planId?: number | undefined;
+  suiteId?: number | undefined;
+  configurationIds?: number[] | undefined;
 }
 
 export interface CreateTestCaseResponse {
@@ -139,14 +139,14 @@ export interface CreateTestCaseResponse {
 }
 
 export interface UpdateTestCaseStepsOptions {
-  projectId?: string;
+  projectId?: string | undefined;
   testCaseId: number;
-  steps?: TestCaseStepInput[];
-  stepsText?: string;
-  mode?: 'replace' | 'append';
-  title?: string;
-  priority?: number;
-  state?: string;
+  steps?: TestCaseStepInput[] | undefined;
+  stepsText?: string | undefined;
+  mode?: 'replace' | 'append' | undefined;
+  title?: string | undefined;
+  priority?: number | undefined;
+  state?: string | undefined;
 }
 
 export type { TestCase, TestPlan, TestSuite };

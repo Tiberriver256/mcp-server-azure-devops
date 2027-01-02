@@ -2002,7 +2002,7 @@ function isAstNode(value: unknown): value is AstNode {
 function unwrapExpression(node: unknown): AstNode | null {
   let current = node;
   while (isAstNode(current) && WRAPPER_NODE_TYPES.has(current.type)) {
-    current = current.expression;
+    current = current['expression'];
   }
   return isAstNode(current) ? current : null;
 }
@@ -2014,21 +2014,21 @@ function collectMutatedIdentifiers(program: AstNode): ReadonlySet<string> {
     if (!isAstNode(node)) {
       return;
     }
-    if (node.type === 'CallExpression' && isAstNode(node.callee)) {
-      const callee = unwrapExpression(node.callee);
+    if (node.type === 'CallExpression' && isAstNode(node['callee'])) {
+      const callee = unwrapExpression(node['callee']);
       if (
         callee &&
         callee.type === 'MemberExpression' &&
-        callee.computed !== true &&
-        isAstNode(callee.object) &&
-        callee.object.type === 'Identifier' &&
-        typeof callee.object.name === 'string' &&
-        isAstNode(callee.property) &&
-        callee.property.type === 'Identifier' &&
-        typeof callee.property.name === 'string' &&
-        MUTATING_COLLECTION_METHODS.has(callee.property.name)
+        callee['computed'] !== true &&
+        isAstNode(callee['object']) &&
+        callee['object'].type === 'Identifier' &&
+        typeof callee['object']['name'] === 'string' &&
+        isAstNode(callee['property']) &&
+        callee['property'].type === 'Identifier' &&
+        typeof callee['property']['name'] === 'string' &&
+        MUTATING_COLLECTION_METHODS.has(callee['property']['name'])
       ) {
-        mutated.add(callee.object.name);
+        mutated.add(callee['object']['name']);
       }
     }
     const keys = visitorKeys[node.type];
@@ -2060,7 +2060,7 @@ function findUnboundedTopLevelCaches(
     (err) => `${relPath}: parse error: ${err.message}`,
   );
   const program = parsed.program as AstNode;
-  const body = Array.isArray(program.body) ? program.body : [];
+  const body = Array.isArray(program['body']) ? program['body'] : [];
   const mutatedIdentifiers = collectMutatedIdentifiers(program);
 
   for (const stmt of body) {
@@ -2068,40 +2068,40 @@ function findUnboundedTopLevelCaches(
       continue;
     }
     const decl =
-      stmt.type === 'ExportNamedDeclaration' && isAstNode(stmt.declaration)
-        ? stmt.declaration
+      stmt.type === 'ExportNamedDeclaration' && isAstNode(stmt['declaration'])
+        ? stmt['declaration']
         : stmt;
     if (
       decl.type !== 'VariableDeclaration' ||
-      !Array.isArray(decl.declarations)
+      !Array.isArray(decl['declarations'])
     ) {
       continue;
     }
-    for (const entry of decl.declarations) {
+    for (const entry of decl['declarations']) {
       if (!isAstNode(entry)) {
         continue;
       }
-      const init = unwrapExpression(entry.init);
+      const init = unwrapExpression(entry['init']);
       if (
         !init ||
         init.type !== 'NewExpression' ||
-        !isAstNode(init.callee) ||
-        init.callee.type !== 'Identifier'
+        !isAstNode(init['callee']) ||
+        init['callee'].type !== 'Identifier'
       ) {
         continue;
       }
-      const ctorName = init.callee.name;
+      const ctorName = init['callee']['name'];
       if (ctorName !== 'Map' && ctorName !== 'Set') {
         continue;
       }
       const varName =
-        isAstNode(entry.id) &&
-        entry.id.type === 'Identifier' &&
-        typeof entry.id.name === 'string'
-          ? entry.id.name
+        isAstNode(entry['id']) &&
+        entry['id'].type === 'Identifier' &&
+        typeof entry['id']['name'] === 'string'
+          ? entry['id']['name']
           : '<destructured>';
-      const argCount = Array.isArray(init.arguments)
-        ? init.arguments.length
+      const argCount = Array.isArray(init['arguments'])
+        ? init['arguments'].length
         : 0;
       const key = `${relPath}::${varName}`;
 
@@ -2154,8 +2154,10 @@ void describe('Category 2 Guard 5: Static AST guardrail for unbounded module-lev
       badSource,
     );
     assert.strictEqual(badViolations.length, 2);
-    assert.match(badViolations[0], /requestCache/);
-    assert.match(badViolations[1], /seenKeys/);
+    const [v0, v1] = badViolations;
+    assert.ok(v0 !== undefined && v1 !== undefined);
+    assert.match(v0, /requestCache/);
+    assert.match(v1, /seenKeys/);
 
     const goodSource = `
       const LOOKUP_SET = new Set(['a', 'b']);

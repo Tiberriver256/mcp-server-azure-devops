@@ -54,7 +54,7 @@ export async function listWorkItems(
     const isKnownLinkQuery = queryType === 'tree' || queryType === 'oneHop';
     const teamContext: TeamContext = {
       project: projectId,
-      team: teamId,
+      ...(teamId !== undefined ? { team: teamId } : {}),
     };
 
     let workItemRefs: WorkItemReference[] = [];
@@ -106,15 +106,19 @@ export async function listWorkItems(
       (batch) => witApi.getWorkItems(batch, fields, undefined, undefined),
       {
         batchSize: MAX_WORK_ITEM_BATCH_SIZE,
-        signal: execution?.signal,
-        onBatchComplete: reportProgress
-          ? (completed, total) =>
-              reportProgress(
-                completed,
-                total,
-                `Fetched work item batch ${completed} of ${total}`,
-              )
-          : undefined,
+        ...(execution?.signal !== undefined
+          ? { signal: execution.signal }
+          : {}),
+        ...(reportProgress
+          ? {
+              onBatchComplete: (completed: number, total: number) =>
+                reportProgress(
+                  completed,
+                  total,
+                  `Fetched work item batch ${completed} of ${total}`,
+                ),
+            }
+          : {}),
       },
     );
   } catch (error) {

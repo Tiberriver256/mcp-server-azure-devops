@@ -73,8 +73,8 @@ export interface CreateTaskInput {
   readonly taskId: string;
   readonly toolName: string;
   readonly nowMs: number;
-  readonly requestedTtl?: number | null;
-  readonly statusMessage?: string;
+  readonly requestedTtl?: number | null | undefined;
+  readonly statusMessage?: string | undefined;
 }
 
 export interface CompleteTaskInput<TResult> {
@@ -82,19 +82,19 @@ export interface CompleteTaskInput<TResult> {
   readonly status: 'completed' | 'failed';
   readonly result: TResult;
   readonly nowMs: number;
-  readonly statusMessage?: string;
+  readonly statusMessage?: string | undefined;
 }
 
 export interface CancelTaskInput {
   readonly taskId: string;
   readonly nowMs: number;
-  readonly statusMessage?: string;
+  readonly statusMessage?: string | undefined;
 }
 
 export interface ListTasksPageInput {
   readonly nowMs: number;
-  readonly cursor?: string;
-  readonly pageSize?: number;
+  readonly cursor?: string | undefined;
+  readonly pageSize?: number | undefined;
 }
 
 const DEFAULT_TASK_STORE_CONFIG: TaskStoreConfig = {

@@ -160,9 +160,14 @@ void describe('Category 3 unit guards: concurrency bounds, abort propagation, an
       assert.strictEqual(fetchCounts.get('shared-oid-across-commits'), 1);
 
       for (let c = 0; c < 4; c += 1) {
-        assert.strictEqual(diffs[c].length, 5);
+        const commitDiffs = diffs[c];
+        assert.ok(commitDiffs !== undefined);
+        assert.strictEqual(commitDiffs.length, 5);
         for (let e = 0; e < 5; e += 1) {
-          assert.strictEqual(diffs[c][e].path, `/src/commit-${c}/file-${e}.ts`);
+          assert.strictEqual(
+            commitDiffs[e]?.path,
+            `/src/commit-${c}/file-${e}.ts`,
+          );
         }
       }
     });
@@ -562,7 +567,7 @@ void describe('Category 3 unit guards: concurrency bounds, abort propagation, an
         await created.cleanup?.();
 
         assert.strictEqual(cleanupSessionSpy.mock.callCount(), 1);
-        assert.deepStrictEqual(cleanupSessionSpy.mock.calls[0].arguments, [
+        assert.deepStrictEqual(cleanupSessionSpy.mock.calls[0]?.arguments, [
           'shared-session-1',
         ]);
         assert.strictEqual(closeSpy.mock.callCount(), 0);
@@ -878,7 +883,7 @@ void describe('Category 3 unit guards: concurrency bounds, abort propagation, an
           );
           try {
             await delay(5);
-            const email = String(opts.query?.filterValue ?? '');
+            const email = String(opts.query?.['filterValue'] ?? '');
             const idx = Number.parseInt(email.replace(/\D/g, ''), 10) || 1;
             const hex = idx.toString(16).padStart(12, '0');
             return {
@@ -1054,7 +1059,7 @@ void describe('Category 3 unit guards: concurrency bounds, abort propagation, an
         requestAzureDevOps: <T = unknown>(opts: {
           query?: Record<string, unknown>;
         }) => {
-          const filterValue = String(opts.query?.filterValue ?? '');
+          const filterValue = String(opts.query?.['filterValue'] ?? '');
           return Promise.resolve({
             status: 200,
             headers: {},
@@ -1266,7 +1271,7 @@ void describe('Category 3 unit guards: concurrency bounds, abort propagation, an
 
       const plan = planCommitHeadFetches(changes);
       assert.strictEqual(plan.requiredHeadFetches.length, 1);
-      assert.strictEqual(plan.requiredHeadFetches[0].key, 'src/a.ts');
+      assert.strictEqual(plan.requiredHeadFetches[0]?.key, 'src/a.ts');
 
       const staged = stageCommitChanges(changes, headFiles);
       assert.strictEqual(staged.length, 1);

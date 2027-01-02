@@ -83,25 +83,25 @@ export function buildListBranchesQuery(
 
   const queryParams: Record<string, unknown> = {};
   if (wireFilter !== undefined) {
-    queryParams.filter = wireFilter;
+    queryParams['filter'] = wireFilter;
   }
   if (options.filterContains !== undefined) {
-    queryParams.filterContains = options.filterContains;
+    queryParams['filterContains'] = options.filterContains;
   }
   if (options.includeMyBranches !== undefined) {
-    queryParams.includeMyBranches = options.includeMyBranches;
+    queryParams['includeMyBranches'] = options.includeMyBranches;
   }
   if (options.includeStatuses !== undefined) {
-    queryParams.includeStatuses = options.includeStatuses;
+    queryParams['includeStatuses'] = options.includeStatuses;
   }
   if (options.latestStatusesOnly !== undefined) {
-    queryParams.latestStatusesOnly = options.latestStatusesOnly;
+    queryParams['latestStatusesOnly'] = options.latestStatusesOnly;
   }
   if (options.top !== undefined) {
-    queryParams.$top = options.top;
+    queryParams['$top'] = options.top;
   }
   if (options.continuationToken !== undefined) {
-    queryParams.continuationToken = options.continuationToken;
+    queryParams['continuationToken'] = options.continuationToken;
   }
 
   return {

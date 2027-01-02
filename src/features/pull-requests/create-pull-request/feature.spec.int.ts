@@ -24,7 +24,7 @@ void describe(
     let createdBranchName: string | undefined;
 
     before(async () => {
-      projectName = process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '';
+      projectName = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '';
       if (!projectName) {
         throw new Error(
           'AZURE_DEVOPS_DEFAULT_PROJECT must be set for this test',
@@ -41,15 +41,16 @@ void describe(
 
       const gitApi = await connection.getGitApi();
 
-      repositoryId = process.env.AZURE_DEVOPS_DEFAULT_REPOSITORY || '';
+      repositoryId = process.env['AZURE_DEVOPS_DEFAULT_REPOSITORY'] || '';
       if (!repositoryId) {
         const repos = await gitApi.getRepositories(projectName);
-        if (!repos || repos.length === 0 || !repos[0].id) {
+        const firstRepo = repos?.[0];
+        if (!firstRepo?.id) {
           throw new Error(
             'No repositories found. Set AZURE_DEVOPS_DEFAULT_REPOSITORY to run pull request integration tests.',
           );
         }
-        repositoryId = repos[0].id;
+        repositoryId = firstRepo.id;
       }
 
       const repository = await gitApi.getRepository(repositoryId, projectName);
@@ -124,11 +125,12 @@ void describe(
         `heads/${defaultBranchName}`,
       );
 
-      if (!refs || refs.length === 0 || !refs[0].objectId) {
+      const firstRef = refs?.[0];
+      if (!firstRef?.objectId) {
         throw new Error(`Could not find default branch ${defaultBranchRef}`);
       }
 
-      const defaultBranchObjectId = refs[0].objectId;
+      const defaultBranchObjectId = firstRef.objectId;
 
       // Create a new branch from default
       const refUpdate: GitRefUpdate = {
@@ -143,11 +145,7 @@ void describe(
         projectName,
       );
 
-      if (
-        !updateResult ||
-        updateResult.length === 0 ||
-        !updateResult[0].success
-      ) {
+      if (!updateResult?.[0]?.success) {
         throw new Error('Failed to create new branch');
       }
 

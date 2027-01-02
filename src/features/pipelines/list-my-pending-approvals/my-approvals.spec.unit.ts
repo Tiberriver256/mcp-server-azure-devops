@@ -166,11 +166,11 @@ void describe('my-approvals pure core unit tests', () => {
       pending.approvals.map((a) => a.id),
       ['appr-oldest', 'appr-a', 'appr-b', 'appr-nodate-a'],
     );
-    assert.strictEqual(pending.approvals[2].myStepStatus, 'pending');
-    assert.strictEqual(pending.approvals[2].pipeline?.name, 'Prod Deploy');
-    assert.strictEqual(pending.approvals[1].pipeline, undefined);
+    assert.strictEqual(pending.approvals[2]?.myStepStatus, 'pending');
+    assert.strictEqual(pending.approvals[2]?.pipeline?.name, 'Prod Deploy');
+    assert.strictEqual(pending.approvals[1]?.pipeline, undefined);
     assert.strictEqual(
-      pending.approvals[1].url,
+      pending.approvals[1]?.url,
       'https://dev.azure.com/org/Demo/_apis/pipelines/approvals/appr-a',
     );
 
@@ -189,7 +189,7 @@ void describe('my-approvals pure core unit tests', () => {
     );
     assert.strictEqual(allArray.count, 3);
     assert.strictEqual(allArray.hasMore, false);
-    assert.strictEqual(allArray.approvals[2].status, 'unknown');
+    assert.strictEqual(allArray.approvals[2]?.status, 'unknown');
 
     const emptyNull = normalizeMyApprovals(null, {
       currentUserId: userId,

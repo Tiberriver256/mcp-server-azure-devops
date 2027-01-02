@@ -172,11 +172,11 @@ function getPropertyKeyName(keyNode: unknown): string | undefined {
   if (!isAstNode(keyNode)) {
     return undefined;
   }
-  if (keyNode.type === 'Identifier' && typeof keyNode.name === 'string') {
-    return keyNode.name;
+  if (keyNode.type === 'Identifier' && typeof keyNode['name'] === 'string') {
+    return keyNode['name'];
   }
-  if (keyNode.type === 'Literal' && typeof keyNode.value === 'string') {
-    return keyNode.value;
+  if (keyNode.type === 'Literal' && typeof keyNode['value'] === 'string') {
+    return keyNode['value'];
   }
   return undefined;
 }
@@ -185,13 +185,13 @@ function isStaticStringExpression(node: unknown): boolean {
   if (!isAstNode(node)) {
     return false;
   }
-  if (node.type === 'Literal' && typeof node.value === 'string') {
+  if (node.type === 'Literal' && typeof node['value'] === 'string') {
     return true;
   }
   if (
     node.type === 'TemplateLiteral' &&
-    Array.isArray(node.expressions) &&
-    node.expressions.length === 0
+    Array.isArray(node['expressions']) &&
+    node['expressions'].length === 0
   ) {
     return true;
   }
@@ -262,17 +262,20 @@ void describe('Category 4 Guard 1: HTTP header injection & boundary audit (oxc-p
   ]);
 
   function hasDynamicObjectHeaderValues(objNode: AstNode): boolean {
-    if (!Array.isArray(objNode.properties)) {
+    if (!Array.isArray(objNode['properties'])) {
       return false;
     }
-    for (const prop of objNode.properties) {
+    for (const prop of objNode['properties']) {
       if (!isAstNode(prop)) {
         continue;
       }
       if (prop.type === 'SpreadElement') {
         return true;
       }
-      if (prop.type === 'Property' && !isStaticStringExpression(prop.value)) {
+      if (
+        prop.type === 'Property' &&
+        !isStaticStringExpression(prop['value'])
+      ) {
         return true;
       }
     }
@@ -296,14 +299,14 @@ void describe('Category 4 Guard 1: HTTP header injection & boundary audit (oxc-p
       walkAst(parsed.program, (node) => {
         if (
           node.type === 'Property' &&
-          getPropertyKeyName(node.key) === 'headers' &&
-          isAstNode(node.value)
+          getPropertyKeyName(node['key']) === 'headers' &&
+          isAstNode(node['value'])
         ) {
           if (
-            node.value.type === 'ObjectExpression' &&
-            Array.isArray(node.value.properties)
+            node['value'].type === 'ObjectExpression' &&
+            Array.isArray(node['value']['properties'])
           ) {
-            for (const prop of node.value.properties) {
+            for (const prop of node['value']['properties']) {
               if (!isAstNode(prop)) {
                 continue;
               }
@@ -315,9 +318,9 @@ void describe('Category 4 Guard 1: HTTP header injection & boundary audit (oxc-p
               }
               if (prop.type === 'Property') {
                 const headerName =
-                  getPropertyKeyName(prop.key) ?? '<computed-header>';
+                  getPropertyKeyName(prop['key']) ?? '<computed-header>';
                 if (
-                  !isStaticStringExpression(prop.value) &&
+                  !isStaticStringExpression(prop['value']) &&
                   !AUDITED_DYNAMIC_HEADER_FILES.has(rel)
                 ) {
                   unauditedSites.push(`${rel} (headers.${headerName})`);
@@ -325,44 +328,44 @@ void describe('Category 4 Guard 1: HTTP header injection & boundary audit (oxc-p
               }
             }
           } else if (
-            node.value.type === 'Identifier' &&
+            node['value'].type === 'Identifier' &&
             !AUDITED_DYNAMIC_HEADER_FILES.has(rel)
           ) {
             unauditedSites.push(
-              `${rel} (headers: ${String(node.value.name ?? '<identifier>')})`,
+              `${rel} (headers: ${String(node['value']['name'] ?? '<identifier>')})`,
             );
           }
         }
 
         if (
           node.type === 'AssignmentExpression' &&
-          isAstNode(node.left) &&
-          node.left.type === 'MemberExpression' &&
-          isAstNode(node.left.object) &&
-          node.left.object.type === 'Identifier' &&
-          node.left.object.name === 'headers' &&
-          !isStaticStringExpression(node.right) &&
+          isAstNode(node['left']) &&
+          node['left'].type === 'MemberExpression' &&
+          isAstNode(node['left']['object']) &&
+          node['left']['object'].type === 'Identifier' &&
+          node['left']['object']['name'] === 'headers' &&
+          !isStaticStringExpression(node['right']) &&
           !AUDITED_DYNAMIC_HEADER_FILES.has(rel)
         ) {
           const propName =
-            getPropertyKeyName(node.left.property) ?? '<computed>';
+            getPropertyKeyName(node['left']['property']) ?? '<computed>';
           unauditedSites.push(`${rel} (headers[${propName}] = <dynamic>)`);
         }
 
         if (
           node.type === 'CallExpression' &&
-          isAstNode(node.callee) &&
-          node.callee.type === 'MemberExpression' &&
-          Array.isArray(node.arguments)
+          isAstNode(node['callee']) &&
+          node['callee'].type === 'MemberExpression' &&
+          Array.isArray(node['arguments'])
         ) {
-          const methodName = getPropertyKeyName(node.callee.property);
+          const methodName = getPropertyKeyName(node['callee']['property']);
           if (
             methodName !== undefined &&
             HEADER_MUTATING_METHODS.has(methodName)
           ) {
             const hasDynamicArg =
               methodName === 'writeHead'
-                ? node.arguments.slice(1).some((arg) => {
+                ? node['arguments'].slice(1).some((arg) => {
                     if (!isAstNode(arg)) {
                       return false;
                     }
@@ -371,22 +374,22 @@ void describe('Category 4 Guard 1: HTTP header injection & boundary audit (oxc-p
                     }
                     return !isStaticStringExpression(arg);
                   })
-                : node.arguments.length >= 2 &&
-                  !isStaticStringExpression(node.arguments[1]);
+                : node['arguments'].length >= 2 &&
+                  !isStaticStringExpression(node['arguments'][1]);
             if (hasDynamicArg && !AUDITED_DYNAMIC_HEADER_FILES.has(rel)) {
               unauditedSites.push(`${rel} (.${methodName}(...))`);
             }
           } else if (
             (methodName === 'set' || methodName === 'append') &&
-            isAstNode(node.callee.object) &&
-            node.callee.object.type === 'Identifier' &&
-            /headers/i.test(String(node.callee.object.name ?? '')) &&
-            node.arguments.length >= 2 &&
-            !isStaticStringExpression(node.arguments[1]) &&
+            isAstNode(node['callee']['object']) &&
+            node['callee']['object'].type === 'Identifier' &&
+            /headers/i.test(String(node['callee']['object']['name'] ?? '')) &&
+            node['arguments'].length >= 2 &&
+            !isStaticStringExpression(node['arguments'][1]) &&
             !AUDITED_DYNAMIC_HEADER_FILES.has(rel)
           ) {
             unauditedSites.push(
-              `${rel} (${String(node.callee.object.name)}.${methodName}(...))`,
+              `${rel} (${String(node['callee']['object']['name'])}.${methodName}(...))`,
             );
           }
         }
@@ -1885,15 +1888,15 @@ void describe('Category 4 Guard 3: Content-Type, directory vs file, and error-st
       walkAst(parsed.program, (node) => {
         if (
           node.type === 'ImportDeclaration' &&
-          Array.isArray(node.specifiers)
+          Array.isArray(node['specifiers'])
         ) {
-          for (const spec of node.specifiers) {
+          for (const spec of node['specifiers']) {
             if (
               isAstNode(spec) &&
               spec.type === 'ImportSpecifier' &&
-              isAstNode(spec.imported) &&
-              typeof spec.imported.name === 'string' &&
-              HTTP_STREAM_GUARD_IMPORTS.has(spec.imported.name)
+              isAstNode(spec['imported']) &&
+              typeof spec['imported']['name'] === 'string' &&
+              HTTP_STREAM_GUARD_IMPORTS.has(spec['imported']['name'])
             ) {
               importsHttpStreamGuard = true;
             }
@@ -1902,10 +1905,10 @@ void describe('Category 4 Guard 3: Content-Type, directory vs file, and error-st
 
         if (
           node.type === 'CallExpression' &&
-          isAstNode(node.callee) &&
-          node.callee.type === 'MemberExpression'
+          isAstNode(node['callee']) &&
+          node['callee'].type === 'MemberExpression'
         ) {
-          const methodName = getPropertyKeyName(node.callee.property);
+          const methodName = getPropertyKeyName(node['callee']['property']);
           if (
             methodName !== undefined &&
             SDK_RAW_STREAM_METHODS.has(methodName)
@@ -1916,7 +1919,7 @@ void describe('Category 4 Guard 3: Content-Type, directory vs file, and error-st
 
         if (
           node.type === 'MemberExpression' &&
-          getPropertyKeyName(node.property) === 'statusCode'
+          getPropertyKeyName(node['property']) === 'statusCode'
         ) {
           inspectsStatusCode = true;
         }
@@ -1970,14 +1973,14 @@ void describe('Category 4 Guard 4: On-premises Server 2019-2022 wire contract & 
 
       walkAst(parsed.program, (node) => {
         let text: string | undefined;
-        if (node.type === 'Literal' && typeof node.value === 'string') {
-          text = node.value;
+        if (node.type === 'Literal' && typeof node['value'] === 'string') {
+          text = node['value'];
         } else if (
           node.type === 'TemplateElement' &&
-          isAstNode(node.value) &&
-          typeof node.value.raw === 'string'
+          isAstNode(node['value']) &&
+          typeof node['value']['raw'] === 'string'
         ) {
-          text = node.value.raw;
+          text = node['value']['raw'];
         }
         if (
           text !== undefined &&

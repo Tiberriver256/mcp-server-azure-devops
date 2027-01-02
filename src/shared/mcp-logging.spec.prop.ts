@@ -117,12 +117,12 @@ void describe('mcp-logging properties and unit coverage', () => {
 
     // Covers non-object primitive fallback (bigint/symbol), cycles, maxDepth truncation, invalid maxDepth, and blank logger
     const cyclic: Record<string, unknown> = { ok: true };
-    cyclic.self = cyclic;
+    cyclic['self'] = cyclic;
     const sanitizedCycle = sanitizeMcpLogData(cyclic) as Record<
       string,
       unknown
     >;
-    assert.strictEqual(sanitizedCycle.self, '[Circular]');
+    assert.strictEqual(sanitizedCycle['self'], '[Circular]');
 
     const deep = { a: { b: { c: 'leaf' } } };
     assert.deepStrictEqual(sanitizeMcpLogData(deep, 1), { a: '[Truncated]' });

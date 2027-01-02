@@ -23,10 +23,10 @@ import type {
 } from './my-approvals.ts';
 
 export interface ListMyPendingApprovalsOptions {
-  readonly projectId?: string;
-  readonly organizationId?: string;
-  readonly state?: MyApprovalState;
-  readonly top?: number;
+  readonly projectId?: string | undefined;
+  readonly organizationId?: string | undefined;
+  readonly state?: MyApprovalState | undefined;
+  readonly top?: number | undefined;
 }
 
 /**

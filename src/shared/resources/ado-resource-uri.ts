@@ -140,18 +140,23 @@ export function parseAdoResourceUri(uriString: string): ParsedAdoResourceUri {
 
   const rawAllSegments = extractRawAdoSegments(uriString);
 
-  if (rawAllSegments.length < 3) {
+  const [rawOrg, rawProject, rawRepo, ...rawRest] = rawAllSegments;
+  if (
+    rawOrg === undefined ||
+    rawProject === undefined ||
+    rawRepo === undefined
+  ) {
     throw new AzureDevOpsResourceNotFoundError(
       `Resource URI must include organization, project, and repository: ${uriString}`,
     );
   }
 
-  const organization = safeDecode(rawAllSegments[0]);
-  const project = safeDecode(rawAllSegments[1]);
-  const repository = safeDecode(rawAllSegments[2]);
-  const rawRest = rawAllSegments.slice(3);
+  const organization = safeDecode(rawOrg);
+  const project = safeDecode(rawProject);
+  const repository = safeDecode(rawRepo);
 
-  if (rawRest.length === 0) {
+  const [rawSelector] = rawRest;
+  if (rawSelector === undefined) {
     return {
       organization,
       project,
@@ -161,7 +166,7 @@ export function parseAdoResourceUri(uriString: string): ParsedAdoResourceUri {
     };
   }
 
-  const selector = safeDecode(rawRest[0]);
+  const selector = safeDecode(rawSelector);
   if (selector === 'contents') {
     const fileSegments = rawRest.slice(1).map((s) => safeDecode(s));
     const filePath =
@@ -430,6 +435,15 @@ export function parseAdoEventResourceUri(
   }
 
   const [organization, project, , kind, rawId, ...extra] = allSegments;
+  if (
+    organization === undefined ||
+    project === undefined ||
+    kind === undefined
+  ) {
+    throw new AzureDevOpsResourceNotFoundError(
+      `Invalid event resource URI '${uriString}'. Expected ado://{org}/{project}/events/(pull-requests/{prId}|pipelines/{runId}|work-items/{workItemId}|feed)`,
+    );
+  }
   if (extra.length > 0) {
     throw new AzureDevOpsResourceNotFoundError(
       `Unexpected trailing path segments in event resource URI: ${uriString}`,
@@ -543,6 +557,9 @@ export function parseAdoWorkItemTypeResourceUri(
 
   const [organization, project, , workItemType] = allSegments;
   if (
+    organization === undefined ||
+    project === undefined ||
+    workItemType === undefined ||
     organization.trim().length === 0 ||
     project.trim().length === 0 ||
     workItemType.trim().length === 0

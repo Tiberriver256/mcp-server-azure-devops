@@ -58,11 +58,11 @@ export function normalizeQueryType(
 export type SavedQueryExpand = keyof typeof SAVED_QUERY_EXPAND_VALUES;
 
 export interface SavedQueryInput {
-  readonly query?: string;
-  readonly expand?: SavedQueryExpand;
-  readonly depth?: number;
-  readonly execute?: boolean;
-  readonly top?: number;
+  readonly query?: string | undefined;
+  readonly expand?: SavedQueryExpand | undefined;
+  readonly depth?: number | undefined;
+  readonly execute?: boolean | undefined;
+  readonly top?: number | undefined;
 }
 
 export interface SavedQueryPlan {
@@ -112,29 +112,37 @@ export function planSavedQuery(input: SavedQueryInput): SavedQueryPlan {
 }
 
 export interface QueryItemLike {
-  readonly id?: string | null;
-  readonly name?: string | null;
-  readonly path?: string | null;
-  readonly isFolder?: boolean | null;
-  readonly isPublic?: boolean | null;
-  readonly isInvalidSyntax?: boolean | null;
-  readonly hasChildren?: boolean | null;
-  readonly queryType?: number | string | null;
-  readonly wiql?: string | null;
-  readonly columns?: ReadonlyArray<{
-    readonly referenceName?: string | null;
-  } | null> | null;
-  readonly sortColumns?: ReadonlyArray<{
-    readonly descending?: boolean | null;
-    readonly field?: { readonly referenceName?: string | null } | null;
-  } | null> | null;
+  readonly id?: string | null | undefined;
+  readonly name?: string | null | undefined;
+  readonly path?: string | null | undefined;
+  readonly isFolder?: boolean | null | undefined;
+  readonly isPublic?: boolean | null | undefined;
+  readonly isInvalidSyntax?: boolean | null | undefined;
+  readonly hasChildren?: boolean | null | undefined;
+  readonly queryType?: number | string | null | undefined;
+  readonly wiql?: string | null | undefined;
+  readonly columns?:
+    | ReadonlyArray<{
+        readonly referenceName?: string | null | undefined;
+      } | null>
+    | null
+    | undefined;
+  readonly sortColumns?:
+    | ReadonlyArray<{
+        readonly descending?: boolean | null | undefined;
+        readonly field?: {
+          readonly referenceName?: string | null | undefined;
+        } | null;
+      } | null>
+    | null
+    | undefined;
   readonly clauses?: unknown;
   readonly sourceClauses?: unknown;
   readonly targetClauses?: unknown;
   readonly linkClauses?: unknown;
-  readonly createdDate?: Date | string | null;
-  readonly lastModifiedDate?: Date | string | null;
-  readonly children?: ReadonlyArray<QueryItemLike | null> | null;
+  readonly createdDate?: Date | string | null | undefined;
+  readonly lastModifiedDate?: Date | string | null | undefined;
+  readonly children?: ReadonlyArray<QueryItemLike | null> | null | undefined;
 }
 
 export interface SavedQueryItem {

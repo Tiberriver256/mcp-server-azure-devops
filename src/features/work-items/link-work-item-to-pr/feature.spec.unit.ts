@@ -300,8 +300,8 @@ void describe('linkWorkItemToPullRequest unit', () => {
       repositoryId: 'MyRepo',
     });
     assert.ok(result.structuredContent);
-    assert.strictEqual(result.structuredContent.changed, true);
-    assert.strictEqual(result.structuredContent.outcome, 'linked');
-    assert.strictEqual(result.structuredContent.artifactUri, PR_URI);
+    assert.strictEqual(result.structuredContent['changed'], true);
+    assert.strictEqual(result.structuredContent['outcome'], 'linked');
+    assert.strictEqual(result.structuredContent['artifactUri'], PR_URI);
   });
 });

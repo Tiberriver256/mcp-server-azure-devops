@@ -22,7 +22,13 @@ void describe('backlog-core properties', () => {
         fc.array(linkArb, { maxLength: 80 }),
         fc.integer({ min: 1, max: MAX_BACKLOG_TOP }),
         (links, top) => {
-          const raw = { workItems: links };
+          const raw = {
+            workItems: links.map((link) =>
+              link.source !== undefined
+                ? { target: link.target, source: link.source }
+                : { target: link.target },
+            ),
+          };
           const unique = [...new Set(links.map((link) => link.target.id))];
           const collected: number[] = [];
           let skip = 0;
@@ -84,11 +90,20 @@ void describe('backlog-core properties', () => {
           { selector: (level) => level.id, maxLength: 12 },
         ),
         (levels) => {
-          const out = normalizeBacklogLevels(levels);
+          const out = normalizeBacklogLevels(
+            levels.map((level) => ({
+              id: level.id,
+              name: level.name,
+              ...(level.rank !== undefined ? { rank: level.rank } : {}),
+            })),
+          );
           assert.strictEqual(out.length, levels.length);
           for (let i = 1; i < out.length; i += 1) {
-            const prev = out[i - 1].rank ?? Number.NEGATIVE_INFINITY;
-            const next = out[i].rank ?? Number.NEGATIVE_INFINITY;
+            const prevItem = out[i - 1];
+            const nextItem = out[i];
+            assert.ok(prevItem && nextItem);
+            const prev = prevItem.rank ?? Number.NEGATIVE_INFINITY;
+            const next = nextItem.rank ?? Number.NEGATIVE_INFINITY;
             assert.ok(prev >= next);
           }
         },

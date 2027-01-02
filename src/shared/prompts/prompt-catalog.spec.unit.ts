@@ -44,9 +44,11 @@ void describe('prompt-catalog unit tests', () => {
       'Review pull request #42 in Core/web-app.',
     );
     assert.strictEqual(prRes.messages.length, 1);
-    assert.strictEqual(prRes.messages[0].role, 'user');
-    assert.match(prRes.messages[0].content.text, /get_pull_request_changes/);
-    assert.match(prRes.messages[0].content.text, /Core/);
+    const prMsg = prRes.messages[0];
+    assert.ok(prMsg !== undefined);
+    assert.strictEqual(prMsg.role, 'user');
+    assert.match(prMsg.content.text, /get_pull_request_changes/);
+    assert.match(prMsg.content.text, /Core/);
 
     const prFallback = renderPrompt(
       'pr-review',
@@ -66,17 +68,21 @@ void describe('prompt-catalog unit tests', () => {
       pipelineId: '12',
       runId: '501',
     });
+    const ciWithPipelineMsg = ciWithPipeline.messages[0];
+    assert.ok(ciWithPipelineMsg !== undefined);
     assert.match(
-      ciWithPipeline.messages[0].content.text,
+      ciWithPipelineMsg.content.text,
       /get_pipeline_run \(projectId: "Core", pipelineId: 12, runId: 501\)/,
     );
-    assert.match(ciWithPipeline.messages[0].content.text, /get_pipeline_log/);
+    assert.match(ciWithPipelineMsg.content.text, /get_pipeline_log/);
 
     const ciWithoutPipeline = renderPrompt('triage-ci-failure', {
       runId: '502',
     });
+    const ciWithoutPipelineMsg = ciWithoutPipeline.messages[0];
+    assert.ok(ciWithoutPipelineMsg !== undefined);
     assert.match(
-      ciWithoutPipeline.messages[0].content.text,
+      ciWithoutPipelineMsg.content.text,
       /get_pipeline_timeline \(projectId: "<default project>", runId: 502\)/,
     );
 
@@ -87,8 +93,10 @@ void describe('prompt-catalog unit tests', () => {
       standupDefault.description,
       'Summarize current sprint standup for Boards (the default team).',
     );
+    const standupDefaultMsg = standupDefault.messages[0];
+    assert.ok(standupDefaultMsg !== undefined);
     assert.match(
-      standupDefault.messages[0].content.text,
+      standupDefaultMsg.content.text,
       /list_team_iterations \(projectId: "Boards", timeframe: "current"\)/,
     );
 
@@ -96,17 +104,18 @@ void describe('prompt-catalog unit tests', () => {
       projectId: 'Boards',
       teamId: 'Platform Team',
     });
-    assert.match(
-      standupTeam.messages[0].content.text,
-      /teamId: "Platform Team"/,
-    );
+    const standupTeamMsg = standupTeam.messages[0];
+    assert.ok(standupTeamMsg !== undefined);
+    assert.match(standupTeamMsg.content.text, /teamId: "Platform Team"/);
 
     const bugBasic = renderPrompt('draft-bug-report', {
       title: 'OAuth refresh loop',
     });
-    assert.match(bugBasic.messages[0].content.text, /get_work_item_type/);
+    const bugBasicMsg = bugBasic.messages[0];
+    assert.ok(bugBasicMsg !== undefined);
+    assert.match(bugBasicMsg.content.text, /get_work_item_type/);
     assert.strictEqual(
-      bugBasic.messages[0].content.text.includes('Observed symptom:'),
+      bugBasicMsg.content.text.includes('Observed symptom:'),
       false,
     );
 
@@ -115,8 +124,10 @@ void describe('prompt-catalog unit tests', () => {
       title: 'OAuth refresh loop',
       symptom: 'HTTP 401 after 55 minutes',
     });
+    const bugWithSymptomMsg = bugWithSymptom.messages[0];
+    assert.ok(bugWithSymptomMsg !== undefined);
     assert.match(
-      bugWithSymptom.messages[0].content.text,
+      bugWithSymptomMsg.content.text,
       /Observed symptom: HTTP 401 after 55 minutes/,
     );
 
@@ -125,8 +136,10 @@ void describe('prompt-catalog unit tests', () => {
       releaseMinimal.description,
       'Assess release readiness for <default project> (branch "main").',
     );
+    const releaseMinimalMsg = releaseMinimal.messages[0];
+    assert.ok(releaseMinimalMsg !== undefined);
     assert.match(
-      releaseMinimal.messages[0].content.text,
+      releaseMinimalMsg.content.text,
       /list_repositories \(projectId: "<default project>"\)/,
     );
 
@@ -139,10 +152,9 @@ void describe('prompt-catalog unit tests', () => {
       releaseWithHints.description,
       'Assess release readiness for Core (repository "api", branch "release/2.0").',
     );
-    assert.match(
-      releaseWithHints.messages[0].content.text,
-      /repositoryId: "api"/,
-    );
+    const releaseWithHintsMsg = releaseWithHints.messages[0];
+    assert.ok(releaseWithHintsMsg !== undefined);
+    assert.match(releaseWithHintsMsg.content.text, /repositoryId: "api"/);
 
     const releaseWithBlankHints = renderPrompt(
       'release-readiness',

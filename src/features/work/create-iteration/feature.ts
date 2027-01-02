@@ -11,9 +11,9 @@ import type { CreatedIteration } from '../iteration-core.ts';
 export interface CreateIterationOptions {
   readonly projectId: string;
   readonly name: string;
-  readonly parentPath?: string;
-  readonly startDate?: string;
-  readonly finishDate?: string;
+  readonly parentPath?: string | undefined;
+  readonly startDate?: string | undefined;
+  readonly finishDate?: string | undefined;
 }
 
 export interface CreateIterationResult {

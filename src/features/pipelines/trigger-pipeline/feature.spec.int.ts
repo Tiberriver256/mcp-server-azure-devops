@@ -9,7 +9,7 @@ import {
 } from '../../../shared/test/test-helpers.ts';
 
 const shouldSkip = shouldSkipIntegrationTest();
-const projectId = process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '';
+const projectId = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '';
 const skipReason = shouldSkip
   ? 'No real Azure DevOps connection available'
   : !projectId
@@ -81,7 +81,7 @@ void describe('triggerPipeline integration', { skip: skipReason }, () => {
     assert.notStrictEqual(run.id, undefined);
     // Resources should include the specified branch
     assert.strictEqual(
-      run.resources?.repositories?.self?.refName,
+      run.resources?.repositories?.['self']?.refName,
       'refs/heads/main',
     );
   });

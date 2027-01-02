@@ -28,8 +28,8 @@ const DEFAULT_ALLOWED_ORIGINS = new Set([
 const IPV4_MAPPED_PREFIX = 0xffffn << 32n;
 
 export interface HostAndOriginValidationOptions {
-  allowedHosts?: readonly string[];
-  allowedOrigins?: readonly string[];
+  allowedHosts?: readonly string[] | undefined;
+  allowedOrigins?: readonly string[] | undefined;
 }
 
 export interface CompiledHostOriginPolicy {
@@ -48,16 +48,16 @@ export type HostAndOriginValidationResult =
 
 export interface HttpServerSecurityConfig {
   host: string;
-  authToken?: string;
-  allowUnauthenticated?: boolean;
+  authToken?: string | undefined;
+  allowUnauthenticated?: boolean | undefined;
 }
 
 export interface HttpHeaderBag {
-  readonly host?: string | readonly string[];
-  readonly origin?: string | readonly string[];
-  readonly authorization?: string | readonly string[];
-  readonly 'x-api-key'?: string | readonly string[];
-  readonly 'x-forwarded-for'?: string | readonly string[];
+  readonly host?: string | readonly string[] | undefined;
+  readonly origin?: string | readonly string[] | undefined;
+  readonly authorization?: string | readonly string[] | undefined;
+  readonly 'x-api-key'?: string | readonly string[] | undefined;
+  readonly 'x-forwarded-for'?: string | readonly string[] | undefined;
 }
 
 export interface ParsedIpAddress {
@@ -431,7 +431,7 @@ function parseHextetSequence(
   const groups: number[] = [];
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
-    if (token.length === 0) {
+    if (token === undefined || token.length === 0) {
       return undefined;
     }
     if (token.includes('.')) {
@@ -474,15 +474,22 @@ function parseIpv6(input: string): bigint | undefined {
   }
 
   let groups: number[];
+  const [firstHalf, secondHalf] = halves;
+  if (firstHalf === undefined) {
+    return undefined;
+  }
   if (halves.length === 1) {
-    const parsed = parseHextetSequence(halves[0], true);
+    const parsed = parseHextetSequence(firstHalf, true);
     if (!parsed || parsed.length !== 8) {
       return undefined;
     }
     groups = parsed;
   } else {
-    const left = parseHextetSequence(halves[0], false);
-    const right = parseHextetSequence(halves[1], true);
+    if (secondHalf === undefined) {
+      return undefined;
+    }
+    const left = parseHextetSequence(firstHalf, false);
+    const right = parseHextetSequence(secondHalf, true);
     if (!left || !right || left.length + right.length > 7) {
       return undefined;
     }
@@ -555,8 +562,9 @@ export function normalizeClientIp(raw: string): string {
     // Strip optional `:port` on IPv4 addresses (for example `10.0.0.1:43210`
     // forwarded by Azure Application Gateway and similar reverse proxies).
     const ipv4PortMatch = IPV4_PORT_RE.exec(value);
-    if (ipv4PortMatch && parseIpv4Uint32(ipv4PortMatch[1]) !== undefined) {
-      value = ipv4PortMatch[1];
+    const ipv4Host = ipv4PortMatch?.[1];
+    if (ipv4Host !== undefined && parseIpv4Uint32(ipv4Host) !== undefined) {
+      value = ipv4Host;
     }
   }
   if (value.startsWith('::ffff:')) {
@@ -667,8 +675,7 @@ export function normalizeTrustedProxies(
         if (anyV6CoversAllV4) {
           return true;
         }
-        for (let i = 0; i < v4Ranges.length; i += 1) {
-          const range = v4Ranges[i];
+        for (const range of v4Ranges) {
           if ((v4 & range.mask) >>> 0 === range.network) {
             return true;
           }
@@ -679,8 +686,7 @@ export function normalizeTrustedProxies(
       if (v6 === undefined) {
         return false;
       }
-      for (let i = 0; i < ranges.length; i += 1) {
-        const range = ranges[i];
+      for (const range of ranges) {
         if (v6 >> range.shift === range.prefixValue) {
           return true;
         }

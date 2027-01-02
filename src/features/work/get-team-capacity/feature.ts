@@ -8,13 +8,13 @@ import { assertValidIterationId } from '../get-iteration-work-items/feature.ts';
 
 export interface GetTeamCapacityOptions {
   readonly projectId: string;
-  readonly teamId?: string;
+  readonly teamId?: string | undefined;
   readonly iterationId: string;
 }
 
 export interface GetTeamCapacityResult extends TeamCapacitySummary {
   projectId: string;
-  teamId?: string;
+  teamId?: string | undefined;
 }
 
 /**
@@ -27,7 +27,10 @@ export async function getTeamCapacity(
 ): Promise<GetTeamCapacityResult> {
   const { projectId, teamId } = options;
   const iterationId = assertValidIterationId(options.iterationId);
-  const teamContext: TeamContext = { project: projectId, team: teamId };
+  const teamContext: TeamContext = {
+    project: projectId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
+  };
 
   try {
     const workApi = await connection.getWorkApi();

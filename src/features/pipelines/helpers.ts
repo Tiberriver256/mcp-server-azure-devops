@@ -48,7 +48,9 @@ export function isSameOrigin(targetUrl: string, serverUrl?: string): boolean {
  * Falls back to `process.env.AZURE_DEVOPS_API_VERSION` only for standalone callers.
  */
 export function resolvePipelineApiVersion(explicit?: string): string {
-  const candidate = (explicit ?? process.env.AZURE_DEVOPS_API_VERSION)?.trim();
+  const candidate = (
+    explicit ?? process.env['AZURE_DEVOPS_API_VERSION']
+  )?.trim();
   return candidate && candidate.length > 0 ? candidate : DEFAULT_API_VERSION;
 }
 
@@ -58,7 +60,7 @@ export function resolvePipelineApiVersion(explicit?: string): string {
  */
 export function resolvePipelineProjectId(explicit?: string): string {
   const candidate = (
-    explicit ?? process.env.AZURE_DEVOPS_DEFAULT_PROJECT
+    explicit ?? process.env['AZURE_DEVOPS_DEFAULT_PROJECT']
   )?.trim();
   if (candidate && candidate.length > 0 && candidate !== NO_DEFAULT_PROJECT) {
     return candidate;

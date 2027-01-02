@@ -19,17 +19,17 @@ import { assertValidIterationId } from '../get-iteration-work-items/feature.ts';
 
 export interface UpdateTeamCapacityOptions {
   readonly projectId: string;
-  readonly teamId?: string;
-  readonly organizationId?: string;
+  readonly teamId?: string | undefined;
+  readonly organizationId?: string | undefined;
   readonly iterationId: string;
-  readonly teamMemberId?: string;
-  readonly activities?: readonly CapacityActivityInput[];
-  readonly daysOff?: readonly CapacityDayOffInput[];
+  readonly teamMemberId?: string | undefined;
+  readonly activities?: readonly CapacityActivityInput[] | undefined;
+  readonly daysOff?: readonly CapacityDayOffInput[] | undefined;
 }
 
 export interface UpdateTeamCapacityResult {
   projectId: string;
-  teamId?: string;
+  teamId?: string | undefined;
   iterationId: string;
   teamMemberId: string;
   capacity: TeamMemberCapacity;
@@ -46,7 +46,10 @@ export async function updateTeamCapacity(
   const { projectId, teamId, organizationId } = options;
   const iterationId = assertValidIterationId(options.iterationId);
   const patch = validateCapacityPatch(options);
-  const teamContext: TeamContext = { project: projectId, team: teamId };
+  const teamContext: TeamContext = {
+    project: projectId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
+  };
 
   try {
     const member =

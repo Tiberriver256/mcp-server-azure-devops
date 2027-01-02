@@ -32,8 +32,8 @@ void describe('test-plans helpers', () => {
     });
 
     void it('throws AzureDevOpsValidationError when projectId is omitted and no default project is set', () => {
-      const orig = process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
-      delete process.env.AZURE_DEVOPS_DEFAULT_PROJECT;
+      const orig = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'];
+      delete process.env['AZURE_DEVOPS_DEFAULT_PROJECT'];
       try {
         assert.throws(
           () => resolveProjectId(undefined),
@@ -41,7 +41,7 @@ void describe('test-plans helpers', () => {
         );
       } finally {
         if (orig !== undefined) {
-          process.env.AZURE_DEVOPS_DEFAULT_PROJECT = orig;
+          process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] = orig;
         }
       }
     });

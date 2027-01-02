@@ -13,7 +13,7 @@ import type { BatchGetInput } from '../batch-work-items-core.ts';
 import type { WorkItem } from '../types.ts';
 
 export interface GetWorkItemsBatchOptions extends BatchGetInput {
-  readonly projectId?: string;
+  readonly projectId?: string | undefined;
 }
 
 export interface GetWorkItemsBatchResult {

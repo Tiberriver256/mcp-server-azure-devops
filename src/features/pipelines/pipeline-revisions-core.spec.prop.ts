@@ -28,14 +28,13 @@ void describe('pipeline-revisions-core property tests', () => {
           assert.strictEqual(res.revisions.length, res.count);
 
           for (let i = 1; i < res.revisions.length; i++) {
+            const prev = res.revisions[i - 1];
+            const curr = res.revisions[i];
+            assert.ok(prev && curr);
             if (order === 'asc') {
-              assert.ok(
-                res.revisions[i - 1].revision <= res.revisions[i].revision,
-              );
+              assert.ok(prev.revision <= curr.revision);
             } else {
-              assert.ok(
-                res.revisions[i - 1].revision >= res.revisions[i].revision,
-              );
+              assert.ok(prev.revision >= curr.revision);
             }
           }
         },

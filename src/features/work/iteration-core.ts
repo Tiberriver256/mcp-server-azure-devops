@@ -28,9 +28,9 @@ const TIME_FRAME_LABELS: Readonly<Record<number, string>> = {
 
 export interface CreateIterationInput {
   readonly name: string;
-  readonly parentPath?: string;
-  readonly startDate?: string;
-  readonly finishDate?: string;
+  readonly parentPath?: string | undefined;
+  readonly startDate?: string | undefined;
+  readonly finishDate?: string | undefined;
 }
 
 export interface CreateIterationRequest {
@@ -38,27 +38,27 @@ export interface CreateIterationRequest {
     name: string;
     attributes?: { startDate?: Date; finishDate?: Date };
   };
-  parentPath?: string;
+  parentPath?: string | undefined;
 }
 
 export interface CreatedIteration {
-  id?: number;
-  identifier?: string;
+  id?: number | undefined;
+  identifier?: string | undefined;
   name: string;
-  path?: string;
-  parentPath?: string;
-  startDate?: string;
-  finishDate?: string;
-  url?: string;
+  path?: string | undefined;
+  parentPath?: string | undefined;
+  startDate?: string | undefined;
+  finishDate?: string | undefined;
+  url?: string | undefined;
 }
 
 export interface TeamIterationRef {
   id: string;
-  name?: string;
-  path?: string;
-  startDate?: string;
-  finishDate?: string;
-  timeFrame?: string;
+  name?: string | undefined;
+  path?: string | undefined;
+  startDate?: string | undefined;
+  finishDate?: string | undefined;
+  timeFrame?: string | undefined;
 }
 
 /**
@@ -157,8 +157,8 @@ export function normalizeCreatedIteration(
     name: trimmedOrUndefined(node.name) ?? request.postedNode.name,
     path: trimmedOrUndefined(node.path),
     parentPath: request.parentPath,
-    startDate: toIsoString(node.attributes?.startDate),
-    finishDate: toIsoString(node.attributes?.finishDate),
+    startDate: toIsoString(node.attributes?.['startDate']),
+    finishDate: toIsoString(node.attributes?.['finishDate']),
     url: trimmedOrUndefined(node.url),
   };
 }

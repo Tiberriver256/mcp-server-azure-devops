@@ -60,7 +60,7 @@ void describe('getMyCapacity', () => {
     const result = await getMyCapacity(ctx, { projectId: 'Demo' });
 
     assert.deepStrictEqual(getTeamIterations.mock.calls[0]?.arguments, [
-      { project: 'Demo', team: undefined },
+      { project: 'Demo' },
       'current',
     ]);
     assert.strictEqual(

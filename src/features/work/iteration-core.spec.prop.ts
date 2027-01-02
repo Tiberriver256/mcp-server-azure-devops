@@ -116,9 +116,16 @@ void describe('iteration-core properties', () => {
     });
     await fc.assert(
       fc.property(fc.array(iterationArb, { maxLength: 8 }), (iterations) => {
+        const sdkIterations = iterations.map((iter) => ({
+          id: iter.id,
+          attributes:
+            iter.attributes.startDate !== undefined
+              ? { startDate: iter.attributes.startDate }
+              : {},
+        }));
         assert.deepStrictEqual(
-          resolveCurrentIteration(iterations),
-          resolveCurrentIteration([...iterations].reverse()),
+          resolveCurrentIteration(sdkIterations),
+          resolveCurrentIteration([...sdkIterations].reverse()),
         );
       }),
     );

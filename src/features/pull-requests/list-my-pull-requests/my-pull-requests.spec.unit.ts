@@ -107,9 +107,11 @@ void describe('my-pull-requests pure core unit tests', () => {
         mergeStatus: 'succeeded' as unknown as number,
       },
     ];
+    const authoredSecond = authored[1];
+    assert.ok(authoredSecond);
     const reviewing: GitPullRequest[] = [
       { pullRequestId: 1.5 },
-      authored[1],
+      authoredSecond,
       {
         pullRequestId: 12,
         title: 'Reviewer only',
@@ -162,17 +164,17 @@ void describe('my-pull-requests pure core unit tests', () => {
         [11, 'author', undefined],
       ],
     );
-    assert.strictEqual(merged.pullRequests[0].myVoteLabel, 'waitingForAuthor');
-    assert.strictEqual(merged.pullRequests[1].myVoteLabel, 'approved');
-    assert.strictEqual(merged.pullRequests[1].mergeStatus, 'succeeded');
-    assert.strictEqual(merged.pullRequests[4].createdBy, undefined);
+    assert.strictEqual(merged.pullRequests[0]?.myVoteLabel, 'waitingForAuthor');
+    assert.strictEqual(merged.pullRequests[1]?.myVoteLabel, 'approved');
+    assert.strictEqual(merged.pullRequests[1]?.mergeStatus, 'succeeded');
+    assert.strictEqual(merged.pullRequests[4]?.createdBy, undefined);
 
     const authorOnly = mergeMyPullRequests({
       currentUserId: userId,
       projectId: 'Demo',
       role: 'author',
       status: 'active',
-      authored: [authored[1]],
+      authored: [authoredSecond],
       top: 1,
       skip: 0,
       fetchedLimitPerQuery: 1,
@@ -180,12 +182,14 @@ void describe('my-pull-requests pure core unit tests', () => {
     assert.strictEqual(authorOnly.hasMore, true);
     assert.strictEqual(authorOnly.count, 1);
 
+    const reviewingThird = reviewing[2];
+    assert.ok(reviewingThird);
     const reviewerOnly = mergeMyPullRequests({
       currentUserId: userId,
       projectId: 'Demo',
       role: 'reviewer',
       status: 'active',
-      reviewing: [reviewing[2]],
+      reviewing: [reviewingThird],
       top: 5,
       skip: 0,
     });

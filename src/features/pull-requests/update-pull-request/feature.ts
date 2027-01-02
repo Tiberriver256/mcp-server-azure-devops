@@ -205,11 +205,11 @@ interface WorkItemHandlingOptions {
   connection: WebApi;
   pullRequestId: number;
   repositoryId: string;
-  projectId?: string;
+  projectId?: string | undefined;
   workItemIdsToAdd: number[];
   workItemIdsToRemove: number[];
-  artifactId?: string;
-  signal?: AbortSignal;
+  artifactId?: string | undefined;
+  signal?: AbortSignal | undefined;
 }
 
 async function handleWorkItems(
@@ -333,7 +333,7 @@ async function handleWorkItems(
                 (rel: WorkItemRelation) =>
                   rel.rel === 'ArtifactLink' &&
                   rel.attributes &&
-                  rel.attributes.name === 'Pull Request' &&
+                  rel.attributes['name'] === 'Pull Request' &&
                   rel.url === artifactId,
               );
 
@@ -377,11 +377,11 @@ async function handleWorkItems(
  */
 interface ReviewerHandlingOptions {
   gitApi: IGitApi;
-  ctx?: ToolContext;
-  organizationId?: string;
+  ctx?: ToolContext | undefined;
+  organizationId?: string | undefined;
   pullRequestId: number;
   repositoryId: string;
-  projectId?: string;
+  projectId?: string | undefined;
   reviewersToAdd: string[];
   reviewersToRemove: string[];
 }
@@ -532,10 +532,10 @@ interface TagHandlingOptions {
   gitApi: IGitApi;
   pullRequestId: number;
   repositoryId: string;
-  projectId?: string;
+  projectId?: string | undefined;
   tagsToAdd: string[];
   tagsToRemove: string[];
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 async function handleTags(

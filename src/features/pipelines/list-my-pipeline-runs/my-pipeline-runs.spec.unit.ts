@@ -151,11 +151,11 @@ void describe('my-pipeline-runs pure core unit tests', () => {
       [101, 100, 103, 102],
     );
     assert.strictEqual(
-      result.runs[0].url,
+      result.runs[0]?.url,
       'https://dev.azure.com/org/Demo/_apis/build/Builds/101',
     );
     assert.strictEqual(
-      result.runs[1].url,
+      result.runs[1]?.url,
       'https://dev.azure.com/org/Demo/_build/100',
     );
 

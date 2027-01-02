@@ -35,20 +35,20 @@ export interface ParsedRuntimeCliOptions extends ToolFilterOptions {
 }
 
 export interface ResolvedServerRuntimeOptions {
-  readonly envFile?: string;
+  readonly envFile?: string | undefined;
   readonly transport: TransportKind;
   readonly host: string;
   readonly port: number;
   readonly httpPath: string;
   readonly httpMode: HttpMode;
   readonly enableJsonResponse: boolean;
-  readonly allowedHosts?: readonly string[];
-  readonly allowedOrigins?: readonly string[];
-  readonly trustedProxies?: readonly string[];
-  readonly httpAuthToken?: string;
+  readonly allowedHosts?: readonly string[] | undefined;
+  readonly allowedOrigins?: readonly string[] | undefined;
+  readonly trustedProxies?: readonly string[] | undefined;
+  readonly httpAuthToken?: string | undefined;
   readonly allowPerRequestPat: boolean;
   readonly allowUnauthenticated: boolean;
-  readonly webhookSecret?: string;
+  readonly webhookSecret?: string | undefined;
   readonly eventPollIntervalMs: number;
   readonly eventBufferSize: number;
 }
@@ -208,6 +208,9 @@ export function parseCliRuntimeArgs(argv: string[]): ParsedRuntimeCliOptions {
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
+    if (arg === undefined) {
+      continue;
+    }
     if (!arg.startsWith('-')) {
       throw new AzureDevOpsValidationError(
         `Unexpected argument '${arg}'. All options must start with '--'.`,
@@ -447,59 +450,69 @@ export function resolveServerRuntimeOptions(
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedServerRuntimeOptions {
   const envFile =
-    cli.envFile ?? (env.AZURE_DEVOPS_ENV_FILE?.trim() || undefined);
+    cli.envFile ?? (env['AZURE_DEVOPS_ENV_FILE']?.trim() || undefined);
 
   const transport =
     cli.transport ??
-    (env.AZURE_DEVOPS_TRANSPORT?.trim()
-      ? validateTransport(env.AZURE_DEVOPS_TRANSPORT, 'AZURE_DEVOPS_TRANSPORT')
+    (env['AZURE_DEVOPS_TRANSPORT']?.trim()
+      ? validateTransport(
+          env['AZURE_DEVOPS_TRANSPORT'],
+          'AZURE_DEVOPS_TRANSPORT',
+        )
       : 'stdio');
 
-  const host = cli.host ?? (env.AZURE_DEVOPS_HTTP_HOST?.trim() || '127.0.0.1');
+  const host =
+    cli.host ?? (env['AZURE_DEVOPS_HTTP_HOST']?.trim() || '127.0.0.1');
 
   const port =
     cli.port ??
-    (env.AZURE_DEVOPS_HTTP_PORT?.trim()
-      ? validatePort(env.AZURE_DEVOPS_HTTP_PORT, 'AZURE_DEVOPS_HTTP_PORT')
+    (env['AZURE_DEVOPS_HTTP_PORT']?.trim()
+      ? validatePort(env['AZURE_DEVOPS_HTTP_PORT'], 'AZURE_DEVOPS_HTTP_PORT')
       : 3000);
 
   const httpPath =
     cli.httpPath ??
-    (env.AZURE_DEVOPS_HTTP_PATH?.trim()
-      ? validateHttpPath(env.AZURE_DEVOPS_HTTP_PATH, 'AZURE_DEVOPS_HTTP_PATH')
+    (env['AZURE_DEVOPS_HTTP_PATH']?.trim()
+      ? validateHttpPath(
+          env['AZURE_DEVOPS_HTTP_PATH'],
+          'AZURE_DEVOPS_HTTP_PATH',
+        )
       : '/mcp');
 
   const httpMode =
     cli.httpMode ??
-    (env.AZURE_DEVOPS_HTTP_MODE?.trim()
-      ? validateHttpMode(env.AZURE_DEVOPS_HTTP_MODE, 'AZURE_DEVOPS_HTTP_MODE')
+    (env['AZURE_DEVOPS_HTTP_MODE']?.trim()
+      ? validateHttpMode(
+          env['AZURE_DEVOPS_HTTP_MODE'],
+          'AZURE_DEVOPS_HTTP_MODE',
+        )
       : 'stateful');
 
   const enableJsonResponse =
     cli.enableJsonResponse ??
     parseBooleanOption(
-      env.AZURE_DEVOPS_HTTP_JSON_RESPONSE,
+      env['AZURE_DEVOPS_HTTP_JSON_RESPONSE'],
       'AZURE_DEVOPS_HTTP_JSON_RESPONSE',
     ) ??
     false;
 
   const allowedHosts =
-    cli.allowedHosts ?? parseCsvList(env.AZURE_DEVOPS_ALLOWED_HOSTS);
+    cli.allowedHosts ?? parseCsvList(env['AZURE_DEVOPS_ALLOWED_HOSTS']);
 
   const allowedOrigins =
-    cli.allowedOrigins ?? parseCsvList(env.AZURE_DEVOPS_ALLOWED_ORIGINS);
+    cli.allowedOrigins ?? parseCsvList(env['AZURE_DEVOPS_ALLOWED_ORIGINS']);
 
   const trustedProxies =
-    cli.trustedProxies ?? parseCsvList(env.AZURE_DEVOPS_TRUSTED_PROXIES);
+    cli.trustedProxies ?? parseCsvList(env['AZURE_DEVOPS_TRUSTED_PROXIES']);
 
   const httpAuthToken =
     cli.httpAuthToken ??
-    (env.AZURE_DEVOPS_HTTP_AUTH_TOKEN?.trim() || undefined);
+    (env['AZURE_DEVOPS_HTTP_AUTH_TOKEN']?.trim() || undefined);
 
   const allowPerRequestPat =
     cli.allowPerRequestPat ??
     parseBooleanOption(
-      env.AZURE_DEVOPS_ALLOW_PER_REQUEST_PAT,
+      env['AZURE_DEVOPS_ALLOW_PER_REQUEST_PAT'],
       'AZURE_DEVOPS_ALLOW_PER_REQUEST_PAT',
     ) ??
     false;
@@ -507,28 +520,29 @@ export function resolveServerRuntimeOptions(
   const allowUnauthenticated =
     cli.allowUnauthenticated ??
     parseBooleanOption(
-      env.AZURE_DEVOPS_ALLOW_UNAUTHENTICATED,
+      env['AZURE_DEVOPS_ALLOW_UNAUTHENTICATED'],
       'AZURE_DEVOPS_ALLOW_UNAUTHENTICATED',
     ) ??
     false;
 
   const webhookSecret =
-    cli.webhookSecret ?? (env.AZURE_DEVOPS_WEBHOOK_SECRET?.trim() || undefined);
+    cli.webhookSecret ??
+    (env['AZURE_DEVOPS_WEBHOOK_SECRET']?.trim() || undefined);
 
   const eventPollIntervalMs =
     cli.eventPollIntervalMs ??
-    (env.AZURE_DEVOPS_EVENT_POLL_INTERVAL_MS?.trim()
+    (env['AZURE_DEVOPS_EVENT_POLL_INTERVAL_MS']?.trim()
       ? validateEventPollInterval(
-          env.AZURE_DEVOPS_EVENT_POLL_INTERVAL_MS,
+          env['AZURE_DEVOPS_EVENT_POLL_INTERVAL_MS'],
           'AZURE_DEVOPS_EVENT_POLL_INTERVAL_MS',
         )
       : DEFAULT_EVENT_POLL_INTERVAL_MS);
 
   const eventBufferSize =
     cli.eventBufferSize ??
-    (env.AZURE_DEVOPS_EVENT_BUFFER_SIZE?.trim()
+    (env['AZURE_DEVOPS_EVENT_BUFFER_SIZE']?.trim()
       ? validateEventBufferSize(
-          env.AZURE_DEVOPS_EVENT_BUFFER_SIZE,
+          env['AZURE_DEVOPS_EVENT_BUFFER_SIZE'],
           'AZURE_DEVOPS_EVENT_BUFFER_SIZE',
         )
       : DEFAULT_EVENT_BUFFER_SIZE);

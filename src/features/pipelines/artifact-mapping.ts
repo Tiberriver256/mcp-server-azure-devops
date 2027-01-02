@@ -7,8 +7,8 @@ import { AzureDevOpsResourceNotFoundError } from '../../shared/errors/azure-devo
 import type { PipelineArtifactItem, PipelineRunArtifact } from './types.ts';
 
 export interface ArtifactContainerInfo {
-  containerId?: number;
-  rootPath?: string;
+  containerId?: number | undefined;
+  rootPath?: string | undefined;
 }
 
 export interface ArtifactZipEntry {

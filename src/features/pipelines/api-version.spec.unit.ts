@@ -375,7 +375,9 @@ void describe('pipelines per-area api-version negotiation', () => {
       if (attempt === 1) {
         throw new Error('ECONNRESET');
       }
-      return makeOptionsCatalog(PROFILES[1], '/_apis/build');
+      const profile = PROFILES[1];
+      assert.ok(profile);
+      return makeOptionsCatalog(profile, '/_apis/build');
     });
     const restGet = mock.fn(async (_url: string) => ({
       statusCode: 200,
@@ -396,10 +398,10 @@ void describe('pipelines per-area api-version negotiation', () => {
       projectId: 'DemoProject',
       runId: 500,
     });
+    const firstCall = restGet.mock.calls[0];
+    assert.ok(firstCall);
     assert.strictEqual(
-      new URL(restGet.mock.calls[0].arguments[0]).searchParams.get(
-        'api-version',
-      ),
+      new URL(firstCall.arguments[0]).searchParams.get('api-version'),
       '7.1',
     );
 
@@ -407,10 +409,10 @@ void describe('pipelines per-area api-version negotiation', () => {
       projectId: 'DemoProject',
       runId: 500,
     });
+    const secondCall = restGet.mock.calls[1];
+    assert.ok(secondCall);
     assert.strictEqual(
-      new URL(restGet.mock.calls[1].arguments[0]).searchParams.get(
-        'api-version',
-      ),
+      new URL(secondCall.arguments[0]).searchParams.get('api-version'),
       '6.0',
     );
     assert.strictEqual(optionsMock.mock.callCount(), 2);

@@ -9,8 +9,8 @@ import { AuthenticationMethod } from '../auth/index.ts';
  */
 export async function getTestConnection(): Promise<WebApi | null> {
   // If we have real credentials, use them
-  const orgUrl = process.env.AZURE_DEVOPS_ORG_URL;
-  const token = process.env.AZURE_DEVOPS_PAT;
+  const orgUrl = process.env['AZURE_DEVOPS_ORG_URL'];
+  const token = process.env['AZURE_DEVOPS_PAT'];
 
   if (orgUrl && token) {
     const authHandler = getPersonalAccessTokenHandler(token);
@@ -28,15 +28,15 @@ export async function getTestConnection(): Promise<WebApi | null> {
  */
 export function getTestConfig(): AzureDevOpsConfig | null {
   // If we have real credentials, use them
-  const orgUrl = process.env.AZURE_DEVOPS_ORG_URL;
-  const pat = process.env.AZURE_DEVOPS_PAT;
+  const orgUrl = process.env['AZURE_DEVOPS_ORG_URL'];
+  const pat = process.env['AZURE_DEVOPS_PAT'];
 
   if (orgUrl && pat) {
     return {
       organizationUrl: orgUrl,
       authMethod: AuthenticationMethod.PersonalAccessToken,
       personalAccessToken: pat,
-      defaultProject: process.env.AZURE_DEVOPS_DEFAULT_PROJECT,
+      defaultProject: process.env['AZURE_DEVOPS_DEFAULT_PROJECT'],
     };
   }
 
@@ -50,7 +50,10 @@ export function getTestConfig(): AzureDevOpsConfig | null {
  * @returns true if integration tests should be skipped
  */
 export function shouldSkipIntegrationTest(): boolean {
-  if (!process.env.AZURE_DEVOPS_ORG_URL || !process.env.AZURE_DEVOPS_PAT) {
+  if (
+    !process.env['AZURE_DEVOPS_ORG_URL'] ||
+    !process.env['AZURE_DEVOPS_PAT']
+  ) {
     console.log(
       'Skipping integration test: No real Azure DevOps connection available',
     );

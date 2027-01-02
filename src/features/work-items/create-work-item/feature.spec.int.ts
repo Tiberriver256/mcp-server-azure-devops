@@ -35,7 +35,7 @@ void describe(
 
       // For a true integration test, use a real project
       const projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
       const workItemType = 'Task'; // Assumes 'Task' type exists in the project
 
       const options: CreateWorkItemOptions = {
@@ -70,7 +70,7 @@ void describe(
 
       // For a true integration test, use a real project
       const projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
       const workItemType = 'Task';
 
       const options: CreateWorkItemOptions = {
@@ -114,7 +114,7 @@ void describe(
     void test('should create a child work item with parent-child relationship', async () => {
       // For a true integration test, use a real project
       const projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
 
       // First, create a parent work item (User Story)
       const parentTitle = `Parent Story ${new Date().toISOString()}`;
@@ -171,7 +171,7 @@ void describe(
     void test('should create a work item with markdown description format', async () => {
       const uniqueTitle = `Markdown Work Item ${new Date().toISOString()}`;
       const projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
       const markdownDescription = '## Heading\n\n- item 1\n- item 2';
 
       const result = await createWorkItem(connection, projectName, 'Task', {

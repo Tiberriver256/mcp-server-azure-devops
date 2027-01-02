@@ -105,10 +105,10 @@ export async function updateWorkItemsBatch(
           workItemId,
           status: 'succeeded',
           workItem: {
-            id: updated.id,
-            rev: updated.rev,
-            url: updated.url,
-            fields: updated.fields,
+            ...(updated.id !== undefined ? { id: updated.id } : {}),
+            ...(updated.rev !== undefined ? { rev: updated.rev } : {}),
+            ...(updated.url !== undefined ? { url: updated.url } : {}),
+            ...(updated.fields !== undefined ? { fields: updated.fields } : {}),
           },
         };
       } catch (error) {

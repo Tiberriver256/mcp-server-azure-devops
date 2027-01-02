@@ -57,9 +57,11 @@ function createFakeScheduler(): FakeTimerScheduler {
 }
 
 interface MockRequestInfo {
-  readonly method?: string;
+  readonly method?: string | undefined;
   readonly url: string;
-  readonly query?: Record<string, string | number | boolean | undefined>;
+  readonly query?:
+    | Record<string, string | number | boolean | undefined>
+    | undefined;
 }
 
 function createMockToolContext(
@@ -206,8 +208,10 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
       cursor: boot.cursor,
     });
     assert.equal(poll.events.length, 1);
-    assert.equal(poll.events[0].eventId, 'e2');
-    assert.ok(String(poll.events[0].data.title).length <= 200);
+    const firstEvent = poll.events[0];
+    assert.ok(firstEvent !== undefined);
+    assert.equal(firstEvent.eventId, 'e2');
+    assert.ok(String(firstEvent.data['title']).length <= 200);
     engine.close();
   });
 
@@ -240,13 +244,13 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
     await Promise.resolve();
 
     assert.equal(received.length, 1);
-    assert.equal(received[0].method, 'notifications/events/active');
-    assert.equal(received[0].params.heartbeatMs, MIN_HEARTBEAT_MS);
-    assert.equal(received[0].params.truncated, false);
+    const r0 = received[0];
+    assert.ok(r0 !== undefined);
+    assert.equal(r0.method, 'notifications/events/active');
+    assert.equal(r0.params['heartbeatMs'], MIN_HEARTBEAT_MS);
+    assert.equal(r0.params['truncated'], false);
     assert.equal(
-      (received[0].params._meta as Record<string, unknown>)[
-        SUBSCRIPTION_ID_META_KEY
-      ],
+      (r0.params['_meta'] as Record<string, unknown>)[SUBSCRIPTION_ID_META_KEY],
       'req-42',
     );
     assert.equal(scheduler.lastDelayMs(), MIN_HEARTBEAT_MS);
@@ -259,16 +263,20 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
     });
 
     assert.equal(received.length, 2);
-    assert.equal(received[1].method, 'notifications/events/event');
-    assert.equal(received[1].params.name, 'ado.work_item.updated');
-    assert.equal(received[1].params.eventId, 'live-1');
-    assert.match(String(received[1].params.cursor), CURSOR_PATTERN);
+    const r1 = received[1];
+    assert.ok(r1 !== undefined);
+    assert.equal(r1.method, 'notifications/events/event');
+    assert.equal(r1.params['name'], 'ado.work_item.updated');
+    assert.equal(r1.params['eventId'], 'live-1');
+    assert.match(String(r1.params['cursor']), CURSOR_PATTERN);
 
     // Fire heartbeat timer
     scheduler.fireAll();
     assert.equal(received.length, 3);
-    assert.equal(received[2].method, 'notifications/events/heartbeat');
-    assert.match(String(received[2].params.cursor), CURSOR_PATTERN);
+    const r2 = received[2];
+    assert.ok(r2 !== undefined);
+    assert.equal(r2.method, 'notifications/events/heartbeat');
+    assert.match(String(r2.params['cursor']), CURSOR_PATTERN);
 
     controller.abort();
     await streamPromise;
@@ -287,7 +295,7 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
     );
     await Promise.resolve();
     await Promise.resolve();
-    assert.equal(received2[0].params.heartbeatMs, MAX_HEARTBEAT_MS);
+    assert.equal(received2[0]?.params['heartbeatMs'], MAX_HEARTBEAT_MS);
     ctrl2.abort();
     await p2;
     engine.close();
@@ -499,9 +507,11 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
 
     const wiFeed = engine.readEventResource(wiUri);
     assert.equal(wiFeed.events.length, 1);
-    assert.equal(wiFeed.events[0].data.rev, 2);
-    assert.equal(wiFeed.events[0].data.state, 'Resolved');
-    assert.equal(wiFeed.events[0].data.previousState, 'Active');
+    const wiEvent = wiFeed.events[0];
+    assert.ok(wiEvent !== undefined);
+    assert.equal(wiEvent.data['rev'], 2);
+    assert.equal(wiEvent.data['state'], 'Resolved');
+    assert.equal(wiEvent.data['previousState'], 'Active');
 
     const prFeed = engine.readEventResource(prUri);
     assert.equal(prFeed.events.length, 2);
@@ -512,8 +522,10 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
 
     const runFeed = engine.readEventResource(runUri);
     assert.equal(runFeed.events.length, 1);
-    assert.equal(runFeed.events[0].data.state, 'completed');
-    assert.equal(runFeed.events[0].data.result, 'succeeded');
+    const runEvent = runFeed.events[0];
+    assert.ok(runEvent !== undefined);
+    assert.equal(runEvent.data['state'], 'completed');
+    assert.equal(runEvent.data['result'], 'succeeded');
 
     const projectFeed = engine.readEventResource(feedUri);
     assert.equal(projectFeed.events.length, 4);
@@ -822,34 +834,37 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
 
     // Gate 0: `notifications/events/active` is currently awaiting
     assert.equal(received.length, 1);
-    assert.equal(received[0].method, 'notifications/events/active');
+    assert.equal(received[0]?.method, 'notifications/events/active');
 
     // Publish e3 while `active` is in-flight
     engine.publish(makeOccurrence('e3', 3));
 
     // Release `active` -> replay e2 starts and pauses on Gate 1
+    assert.ok(gates[0] !== undefined);
     gates[0]();
     await new Promise<void>((r) => {
       setImmediate(r);
     });
     assert.equal(received.length, 2);
-    assert.equal(received[1].params.eventId, 'e2');
+    assert.equal(received[1]?.params['eventId'], 'e2');
 
     // Publish e4 while replay e2 is in-flight
     engine.publish(makeOccurrence('e4', 4));
 
     // Release e2 -> queued e3 starts flushing and pauses on Gate 2
+    assert.ok(gates[1] !== undefined);
     gates[1]();
     await new Promise<void>((r) => {
       setImmediate(r);
     });
     assert.equal(received.length, 3);
-    assert.equal(received[2].params.eventId, 'e3');
+    assert.equal(received[2]?.params['eventId'], 'e3');
 
     // Publish e5 while queued e3 is flushing
     engine.publish(makeOccurrence('e5', 5));
 
     // Release e3 -> e4 and e5 flush synchronously to live mode
+    assert.ok(gates[2] !== undefined);
     gates[2]();
     await new Promise<void>((r) => {
       setImmediate(r);
@@ -865,13 +880,13 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
       (n) => n.method === 'notifications/events/event',
     );
     assert.deepEqual(
-      eventNotifs.map((n) => n.params.eventId),
+      eventNotifs.map((n) => n.params['eventId']),
       ['e2', 'e3', 'e4', 'e5', 'e6'],
     );
 
     // Verify strictly ascending sequence numbers (zero duplicates, zero drops, exact order)
     const seqs = eventNotifs.map((n) => {
-      const parsed = parseCursor(String(n.params.cursor));
+      const parsed = parseCursor(String(n.params['cursor']));
       assert.ok(parsed);
       return parsed.seq;
     });
@@ -1081,23 +1096,26 @@ void describe('EventEngine — SEP-3415, Resource Subscriptions & Polling Watche
       setImmediate(r);
     });
 
-    assert.equal(received[0].method, 'notifications/events/active');
-    assert.equal(received[0].params.truncated, false);
-    assert.equal(received[0].params.cursor, initialCursor);
+    const activeNotif = received[0];
+    assert.ok(activeNotif !== undefined);
+    assert.equal(activeNotif.method, 'notifications/events/active');
+    assert.equal(activeNotif.params['truncated'], false);
+    assert.equal(activeNotif.params['cursor'], initialCursor);
 
     const eventNotifs = received.filter(
       (n) => n.method === 'notifications/events/event',
     );
     assert.equal(eventNotifs.length, 250);
     assert.equal(
-      eventNotifs[eventNotifs.length - 1]?.params.cursor,
+      eventNotifs[eventNotifs.length - 1]?.params['cursor'],
       engine.headCursor,
     );
 
     for (let i = 0; i < 250; i += 1) {
       const notif = eventNotifs[i];
-      assert.equal(notif.params.eventId, `evt-${i + 1}`);
-      const parsed = parseCursor(String(notif.params.cursor));
+      assert.ok(notif !== undefined);
+      assert.equal(notif.params['eventId'], `evt-${i + 1}`);
+      const parsed = parseCursor(String(notif.params['cursor']));
       assert.ok(parsed);
       assert.equal(parsed.seq, i + 1);
     }

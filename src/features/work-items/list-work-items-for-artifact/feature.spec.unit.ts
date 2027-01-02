@@ -300,7 +300,10 @@ void describe('listWorkItemsForArtifact unit', () => {
     m.getBatch.mock.mockImplementation(async (request: { ids: number[] }) => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      const batchIndex = Math.floor((requestedIds[0] - request.ids[0]) / 200);
+      const firstRequested = requestedIds[0];
+      const firstBatchId = request.ids[0];
+      assert.ok(firstRequested !== undefined && firstBatchId !== undefined);
+      const batchIndex = Math.floor((firstRequested - firstBatchId) / 200);
       await new Promise<void>((resolve) => {
         setTimeout(resolve, (totalBatches - batchIndex) * 5);
       });

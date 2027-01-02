@@ -12,9 +12,9 @@ import type { GetBuildChangesResult } from '../build-changes-core.ts';
 export interface GetBuildChangesOptions {
   readonly projectId: string;
   readonly buildId: number;
-  readonly top?: number;
-  readonly continuationToken?: string;
-  readonly includeSourceChange?: boolean;
+  readonly top?: number | undefined;
+  readonly continuationToken?: string | undefined;
+  readonly includeSourceChange?: boolean | undefined;
 }
 
 /**

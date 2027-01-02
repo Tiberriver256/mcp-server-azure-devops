@@ -67,29 +67,29 @@ export function getRuntimeConfig(
   config: AzureDevOpsConfig;
   runtime: ResolvedServerRuntimeOptions;
 } {
-  const organizationUrl = env.AZURE_DEVOPS_ORG_URL || '';
+  const organizationUrl = env['AZURE_DEVOPS_ORG_URL'] || '';
   const orgDisplay = formatOrgUrlForLog(organizationUrl);
-  const authMethod = normalizeAuthMethod(env.AZURE_DEVOPS_AUTH_METHOD);
-  const apiVersionEnv = env.AZURE_DEVOPS_API_VERSION;
-  const patPresent = Boolean(env.AZURE_DEVOPS_PAT);
+  const authMethod = normalizeAuthMethod(env['AZURE_DEVOPS_AUTH_METHOD']);
+  const apiVersionEnv = env['AZURE_DEVOPS_API_VERSION'];
+  const patPresent = Boolean(env['AZURE_DEVOPS_PAT']);
 
   const cli = parseCliRuntimeArgs(argv);
   const runtime = resolveServerRuntimeOptions(cli, env);
-  const toolsets = cli.toolsets ?? parseCsvList(env.AZURE_DEVOPS_TOOLSETS);
+  const toolsets = cli.toolsets ?? parseCsvList(env['AZURE_DEVOPS_TOOLSETS']);
   const enabledTools =
-    cli.enabledTools ?? parseCsvList(env.AZURE_DEVOPS_ENABLED_TOOLS);
+    cli.enabledTools ?? parseCsvList(env['AZURE_DEVOPS_ENABLED_TOOLS']);
   const disabledTools =
-    cli.disabledTools ?? parseCsvList(env.AZURE_DEVOPS_DISABLED_TOOLS);
+    cli.disabledTools ?? parseCsvList(env['AZURE_DEVOPS_DISABLED_TOOLS']);
   const readOnly =
     cli.readOnly ??
-    parseBooleanOption(env.AZURE_DEVOPS_READ_ONLY, 'AZURE_DEVOPS_READ_ONLY');
+    parseBooleanOption(env['AZURE_DEVOPS_READ_ONLY'], 'AZURE_DEVOPS_READ_ONLY');
   const spotlightingEnv = parseBooleanOption(
-    env.AZURE_DEVOPS_SPOTLIGHTING,
+    env['AZURE_DEVOPS_SPOTLIGHTING'],
     'AZURE_DEVOPS_SPOTLIGHTING',
   );
   const spotlighting = cli.spotlighting ?? spotlightingEnv ?? true;
   const dynamicWorkItemSchemasEnv = parseBooleanOption(
-    env.AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS,
+    env['AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS'],
     'AZURE_DEVOPS_DYNAMIC_WORK_ITEM_SCHEMAS',
   );
   const dynamicWorkItemSchemas = dynamicWorkItemSchemasEnv ?? true;
@@ -101,7 +101,7 @@ export function getRuntimeConfig(
   org: ${orgDisplay}
   authMethod: ${authMethod}
   pat: ${patPresent ? 'set' : 'not set'}
-  defaultProject: ${describeDefaultProject(env.AZURE_DEVOPS_DEFAULT_PROJECT)}
+  defaultProject: ${describeDefaultProject(env['AZURE_DEVOPS_DEFAULT_PROJECT'])}
   apiVersion: ${apiVersionEnv || '7.1 (default)'}
   transport: ${runtime.transport}
   toolsets: ${toolsets ? toolsets.join(',') : 'all'}
@@ -119,8 +119,8 @@ export function getRuntimeConfig(
     config: {
       organizationUrl,
       authMethod,
-      personalAccessToken: env.AZURE_DEVOPS_PAT,
-      defaultProject: env.AZURE_DEVOPS_DEFAULT_PROJECT,
+      personalAccessToken: env['AZURE_DEVOPS_PAT'],
+      defaultProject: env['AZURE_DEVOPS_DEFAULT_PROJECT'],
       apiVersion: apiVersionEnv,
       toolsets,
       enabledTools,
@@ -172,12 +172,10 @@ async function main() {
     if (subcommand === '--help' || subcommand === '-h') {
       process.stdout.write(formatRootHelp());
       process.exit(0);
-      return;
     }
     if (subcommand === '--version' || subcommand === '-v') {
       process.stdout.write(`${VERSION}\n`);
       process.exit(0);
-      return;
     }
     if (subcommand === 'init' || subcommand === 'doctor') {
       const { PromptCancelledError, PromptEofError, runDoctorCli, runInitCli } =
@@ -203,7 +201,6 @@ async function main() {
         process.stderr.write(`Error: ${safeMsg}\n`);
         process.exit(1);
       }
-      return;
     }
 
     // Load explicit --config / AZURE_DEVOPS_ENV_FILE (required) or default .env (optional)
@@ -211,7 +208,7 @@ async function main() {
     const preParsedCli = parseCliRuntimeArgs(rawArgv);
     const explicitEnvFile =
       preParsedCli.envFile ??
-      (process.env.AZURE_DEVOPS_ENV_FILE?.trim() || undefined);
+      (process.env['AZURE_DEVOPS_ENV_FILE']?.trim() || undefined);
     if (explicitEnvFile) {
       loadEnvFile(explicitEnvFile, { required: true });
     } else {

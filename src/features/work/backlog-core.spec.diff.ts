@@ -29,7 +29,11 @@ void describe('backlog-core differential tests', () => {
         fc.integer({ min: 1, max: 200 }),
         (targets, skip, top) => {
           const page = normalizeBacklogWorkItems(
-            { workItems: targets.map((id) => ({ target: { id } })) },
+            {
+              workItems: targets.map((id) => ({
+                target: id !== undefined ? { id } : {},
+              })),
+            },
             'b',
             { top, skip },
           );

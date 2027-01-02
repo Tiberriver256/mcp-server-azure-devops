@@ -196,8 +196,8 @@ function createTestMcpServer(overrides: HttpServerFactoryOverrides): Server {
 }
 
 interface ParsedSseEvent {
-  id?: string;
-  event?: string;
+  id?: string | undefined;
+  event?: string | undefined;
   data: string;
   json: unknown;
 }
@@ -257,9 +257,10 @@ function openSse(
       const parsed: ParsedSseEvent = { id, event, data, json };
       events.push(parsed);
       for (let i = waiters.length - 1; i >= 0; i -= 1) {
-        if (waiters[i].predicate(parsed)) {
-          const waiter = waiters.splice(i, 1)[0];
-          waiter.resolve(parsed);
+        const currentWaiter = waiters[i];
+        if (currentWaiter?.predicate(parsed)) {
+          waiters.splice(i, 1);
+          currentWaiter.resolve(parsed);
         }
       }
     };
@@ -505,6 +506,7 @@ void describe('startStreamableHttpServer', () => {
 
     // Verify filesystem tools are locked out and PAT was ignored when allowPerRequestPat is false
     const lastOverride = receivedOverrides[receivedOverrides.length - 1];
+    assert.ok(lastOverride);
     assert.deepEqual(lastOverride.disabledTools, [...HTTP_LOCKED_OUT_TOOLS]);
     assert.equal(lastOverride.personalAccessToken, undefined);
 
@@ -593,7 +595,7 @@ void describe('startStreamableHttpServer', () => {
       (ev) =>
         typeof ev.json === 'object' &&
         ev.json !== null &&
-        (ev.json as Record<string, unknown>).method ===
+        (ev.json as Record<string, unknown>)['method'] ===
           'notifications/resources/updated',
     );
     assert.ok(ev1.id && ev1.id.length > 0);
@@ -630,7 +632,7 @@ void describe('startStreamableHttpServer', () => {
       (ev) =>
         typeof ev.json === 'object' &&
         ev.json !== null &&
-        (ev.json as Record<string, unknown>).method ===
+        (ev.json as Record<string, unknown>)['method'] ===
           'notifications/resources/updated',
     );
     assert.notEqual(ev2.id, ev1.id);
@@ -721,10 +723,11 @@ void describe('startStreamableHttpServer', () => {
     assert.equal(call1.status, 200);
     assert.equal(call1.headers['mcp-session-id'], undefined);
     assert.match(String(call1.headers['content-type']), /application\/json/i);
-    const parsed1 = JSON.parse(
-      (call1.json as { result: { content: Array<{ text: string }> } }).result
-        .content[0].text,
-    );
+    const call1First = (
+      call1.json as { result: { content: Array<{ text: string }> } }
+    ).result.content[0];
+    assert.ok(call1First);
+    const parsed1 = JSON.parse(call1First.text);
     assert.equal(parsed1.pat, 'caller-pat-A');
     assert.deepEqual(parsed1.disabledTools, [...HTTP_LOCKED_OUT_TOOLS]);
 
@@ -742,10 +745,11 @@ void describe('startStreamableHttpServer', () => {
       },
     });
     assert.equal(call2.status, 200);
-    const parsed2 = JSON.parse(
-      (call2.json as { result: { content: Array<{ text: string }> } }).result
-        .content[0].text,
-    );
+    const call2First = (
+      call2.json as { result: { content: Array<{ text: string }> } }
+    ).result.content[0];
+    assert.ok(call2First);
+    const parsed2 = JSON.parse(call2First.text);
     assert.equal(parsed2.pat, 'caller-pat-B');
 
     await delay(20);
@@ -1137,11 +1141,9 @@ void describe('startStreamableHttpServer', () => {
     });
     // Auth passed over exact raw Buffer bytes; JSON.parse then fails with 400!
     assert.equal(nonUtf8Res.status, 400);
-    assert.ok(Buffer.isBuffer(observedBuffers[observedBuffers.length - 1]));
-    assert.equal(
-      observedBuffers[observedBuffers.length - 1].equals(nonUtf8Bytes),
-      true,
-    );
+    const lastObservedBuffer = observedBuffers[observedBuffers.length - 1];
+    assert.ok(Buffer.isBuffer(lastObservedBuffer));
+    assert.equal(lastObservedBuffer.equals(nonUtf8Bytes), true);
 
     // 4. Valid UTF-8 JSON with raw-Buffer HMAC-SHA256 succeeds with 200
     const validPayload = Buffer.from(
@@ -1380,9 +1382,11 @@ void describe('startStreamableHttpServer', () => {
       },
     });
     assert.equal(tenantFeed.status, 200);
-    const tenantFeedText = (
+    const tenantFeedFirst = (
       tenantFeed.json as { result: { contents: Array<{ text: string }> } }
-    ).result.contents[0].text;
+    ).result.contents[0];
+    assert.ok(tenantFeedFirst);
+    const tenantFeedText = tenantFeedFirst.text;
     const tenantEvents = (JSON.parse(tenantFeedText) as { events: unknown[] })
       .events;
     assert.equal(
@@ -1414,9 +1418,11 @@ void describe('startStreamableHttpServer', () => {
       },
     });
     assert.equal(defaultFeed.status, 200);
-    const defaultFeedText = (
+    const defaultFeedFirst = (
       defaultFeed.json as { result: { contents: Array<{ text: string }> } }
-    ).result.contents[0].text;
+    ).result.contents[0];
+    assert.ok(defaultFeedFirst);
+    const defaultFeedText = defaultFeedFirst.text;
     const defaultEvents = (JSON.parse(defaultFeedText) as { events: unknown[] })
       .events;
     assert.equal(

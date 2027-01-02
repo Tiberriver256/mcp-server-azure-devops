@@ -3,18 +3,20 @@
  */
 export interface SearchCodeOptions {
   searchText: string;
-  organizationId?: string;
-  projectId?: string;
-  filters?: {
-    Repository?: string[];
-    Path?: string[];
-    Branch?: string[];
-    CodeElement?: string[];
-  };
-  top?: number;
-  skip?: number;
-  includeSnippet?: boolean;
-  includeContent?: boolean;
+  organizationId?: string | undefined;
+  projectId?: string | undefined;
+  filters?:
+    | {
+        Repository?: string[] | undefined;
+        Path?: string[] | undefined;
+        Branch?: string[] | undefined;
+        CodeElement?: string[] | undefined;
+      }
+    | undefined;
+  top?: number | undefined;
+  skip?: number | undefined;
+  includeSnippet?: boolean | undefined;
+  includeContent?: boolean | undefined;
 }
 
 /**
@@ -130,23 +132,25 @@ export interface SearchWikiOptions {
   /**
    * The ID or name of the organization
    */
-  organizationId?: string;
+  organizationId?: string | undefined;
 
   /**
    * The ID or name of the project to search in
    * If not provided, search will be performed across the entire organization
    */
-  projectId?: string;
+  projectId?: string | undefined;
 
   /**
    * Optional filters to narrow search results
    */
-  filters?: {
-    /**
-     * Filter by project names. Useful for cross-project searches.
-     */
-    Project?: string[];
-  };
+  filters?:
+    | {
+        /**
+         * Filter by project names. Useful for cross-project searches.
+         */
+        Project?: string[] | undefined;
+      }
+    | undefined;
 
   /**
    * Number of results to return
@@ -154,20 +158,20 @@ export interface SearchWikiOptions {
    * @minimum 1
    * @maximum 1000
    */
-  top?: number;
+  top?: number | undefined;
 
   /**
    * Number of results to skip for pagination
    * @default 0
    * @minimum 0
    */
-  skip?: number;
+  skip?: number | undefined;
 
   /**
    * Whether to include faceting in results
    * @default true
    */
-  includeFacets?: boolean;
+  includeFacets?: boolean | undefined;
 }
 
 /**
@@ -370,43 +374,45 @@ export interface SearchWorkItemsOptions {
   /**
    * The ID or name of the organization
    */
-  organizationId?: string;
+  organizationId?: string | undefined;
 
   /**
    * The ID or name of the project to search in
    * If not provided, search will be performed across the entire organization
    */
-  projectId?: string;
+  projectId?: string | undefined;
 
   /**
    * Optional filters to narrow search results
    */
-  filters?: {
-    /**
-     * Filter by project names. Useful for cross-project searches.
-     */
-    'System.TeamProject'?: string[];
+  filters?:
+    | {
+        /**
+         * Filter by project names. Useful for cross-project searches.
+         */
+        'System.TeamProject'?: string[] | undefined;
 
-    /**
-     * Filter by work item types (Bug, Task, User Story, etc.)
-     */
-    'System.WorkItemType'?: string[];
+        /**
+         * Filter by work item types (Bug, Task, User Story, etc.)
+         */
+        'System.WorkItemType'?: string[] | undefined;
 
-    /**
-     * Filter by work item states (New, Active, Closed, etc.)
-     */
-    'System.State'?: string[];
+        /**
+         * Filter by work item states (New, Active, Closed, etc.)
+         */
+        'System.State'?: string[] | undefined;
 
-    /**
-     * Filter by assigned users
-     */
-    'System.AssignedTo'?: string[];
+        /**
+         * Filter by assigned users
+         */
+        'System.AssignedTo'?: string[] | undefined;
 
-    /**
-     * Filter by area paths
-     */
-    'System.AreaPath'?: string[];
-  };
+        /**
+         * Filter by area paths
+         */
+        'System.AreaPath'?: string[] | undefined;
+      }
+    | undefined;
 
   /**
    * Number of results to return
@@ -414,26 +420,26 @@ export interface SearchWorkItemsOptions {
    * @minimum 1
    * @maximum 1000
    */
-  top?: number;
+  top?: number | undefined;
 
   /**
    * Number of results to skip for pagination
    * @default 0
    * @minimum 0
    */
-  skip?: number;
+  skip?: number | undefined;
 
   /**
    * Whether to include faceting in results
    * @default true
    */
-  includeFacets?: boolean;
+  includeFacets?: boolean | undefined;
 
   /**
    * Options for sorting search results
    * If null, results are sorted by relevance
    */
-  orderBy?: SortOption[];
+  orderBy?: SortOption[] | undefined;
 }
 
 /**
@@ -620,12 +626,12 @@ export interface WorkItemSearchResponse {
  * Filter options for searching Git commit messages
  */
 export interface CommitSearchFilters {
-  projectName?: string[];
-  repositoryName?: string[];
-  branchName?: string[];
-  authorName?: string[];
-  commitStartDate?: string;
-  commitEndDate?: string;
+  projectName?: string[] | undefined;
+  repositoryName?: string[] | undefined;
+  branchName?: string[] | undefined;
+  authorName?: string[] | undefined;
+  commitStartDate?: string | undefined;
+  commitEndDate?: string | undefined;
 }
 
 /**
@@ -633,13 +639,13 @@ export interface CommitSearchFilters {
  */
 export interface SearchCommitsOptions {
   searchText: string;
-  organizationId?: string;
-  projectId?: string;
-  filters?: CommitSearchFilters;
-  orderBy?: 'ASC' | 'DESC';
-  top?: number;
-  skip?: number;
-  includeFacets?: boolean;
+  organizationId?: string | undefined;
+  projectId?: string | undefined;
+  filters?: CommitSearchFilters | undefined;
+  orderBy?: 'ASC' | 'DESC' | undefined;
+  top?: number | undefined;
+  skip?: number | undefined;
+  includeFacets?: boolean | undefined;
 }
 
 /**

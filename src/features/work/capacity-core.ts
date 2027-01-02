@@ -19,7 +19,7 @@ export const MAX_CAPACITY_ACTIVITIES = 50;
 export const MAX_CAPACITY_DAYS_OFF = 200;
 
 export interface CapacityActivityInput {
-  readonly name?: string;
+  readonly name?: string | undefined;
   readonly capacityPerDay: number;
 }
 
@@ -29,8 +29,8 @@ export interface CapacityDayOffInput {
 }
 
 export interface CapacityPatchInput {
-  readonly activities?: readonly CapacityActivityInput[];
-  readonly daysOff?: readonly CapacityDayOffInput[];
+  readonly activities?: readonly CapacityActivityInput[] | undefined;
+  readonly daysOff?: readonly CapacityDayOffInput[] | undefined;
 }
 
 export interface ValidatedCapacityPatch {
@@ -39,19 +39,19 @@ export interface ValidatedCapacityPatch {
 }
 
 export interface CapacityActivity {
-  name?: string;
+  name?: string | undefined;
   capacityPerDay: number;
 }
 
 export interface CapacityDayOff {
-  start?: string;
-  end?: string;
+  start?: string | undefined;
+  end?: string | undefined;
 }
 
 export interface TeamMemberCapacity {
-  teamMemberId?: string;
-  displayName?: string;
-  uniqueName?: string;
+  teamMemberId?: string | undefined;
+  displayName?: string | undefined;
+  uniqueName?: string | undefined;
   activities: CapacityActivity[];
   daysOff: CapacityDayOff[];
   totalCapacityPerDay: number;
@@ -67,7 +67,7 @@ export interface TeamCapacitySummary {
 }
 
 export interface TeamCapacityTotal {
-  teamId?: string;
+  teamId?: string | undefined;
   teamCapacityPerDay: number;
   teamTotalDaysOff: number;
 }
@@ -115,8 +115,9 @@ export function validateCapacityPatch(
           `Invalid activities[${index}].capacityPerDay '${String(perDay)}': must be a finite number between 0 and ${MAX_CAPACITY_PER_DAY} hours.`,
         );
       }
+      const name = trimmedOrUndefined(activity.name);
       return {
-        name: trimmedOrUndefined(activity.name),
+        ...(name !== undefined ? { name } : {}),
         capacityPerDay: perDay,
       };
     });

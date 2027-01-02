@@ -51,7 +51,7 @@ interface AuthDepsHarness {
   webApiCalls: Array<{
     organizationUrl: string;
     authHandler: IRequestHandler;
-    options?: IRequestOptions;
+    options?: IRequestOptions | undefined;
   }>;
   mockLocationsDispose: ReturnType<typeof mock.fn<() => void>>;
 }
@@ -81,7 +81,7 @@ function createAuthDepsHarness(): AuthDepsHarness {
   const webApiCalls: Array<{
     organizationUrl: string;
     authHandler: IRequestHandler;
-    options?: IRequestOptions;
+    options?: IRequestOptions | undefined;
   }> = [];
 
   class FakeWebApi {
@@ -342,11 +342,11 @@ void describe('createAuthProvider token caching & AzureDevOpsSession recovery', 
     handlerOrgA.prepareRequest(optsA);
     handlerOrgB.prepareRequest(optsB);
     assert.strictEqual(
-      (optsA.headers as Record<string, string>).Authorization,
+      (optsA.headers as Record<string, string>)['Authorization'],
       'Bearer token-v1',
     );
     assert.strictEqual(
-      (optsB.headers as Record<string, string>).Authorization,
+      (optsB.headers as Record<string, string>)['Authorization'],
       'Bearer token-v1',
     );
 
@@ -379,7 +379,7 @@ void describe('createAuthProvider token caching & AzureDevOpsSession recovery', 
     assert.strictEqual(requestRaw.mock.calls[0]?.arguments[0], reqInfo);
     assert.strictEqual(requestRaw.mock.calls[0]?.arguments[1], null);
     assert.strictEqual(
-      (reqInfo.options.headers as Record<string, string>).Authorization,
+      (reqInfo.options.headers as Record<string, string>)['Authorization'],
       'Bearer token-v2',
     );
 
@@ -387,7 +387,7 @@ void describe('createAuthProvider token caching & AzureDevOpsSession recovery', 
     const nextOptsB: http.RequestOptions = {};
     handlerOrgB.prepareRequest(nextOptsB);
     assert.strictEqual(
-      (nextOptsB.headers as Record<string, string>).Authorization,
+      (nextOptsB.headers as Record<string, string>)['Authorization'],
       'Bearer token-v2',
     );
 
@@ -584,7 +584,6 @@ void describe('createScopedAzureIdentityCredential', () => {
     );
     assert.deepStrictEqual(miCase.created[0]?.options, {
       sendProbeRequest: false,
-      retryOptions: undefined,
     });
 
     const invalidCase = createRecordingIdentityModule();

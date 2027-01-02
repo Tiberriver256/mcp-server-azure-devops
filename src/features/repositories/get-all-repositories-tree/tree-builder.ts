@@ -204,6 +204,9 @@ export function appendFormattedTree(
 
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
+    if (child === undefined) {
+      continue;
+    }
     const isLast = i === children.length - 1;
     const connector = isLast ? '`-- ' : '|-- ';
     const childIndent = isLast ? '    ' : '|   ';

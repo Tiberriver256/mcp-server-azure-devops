@@ -45,32 +45,32 @@ export const POLLING_AREA_TARGETS: Record<
 
 export interface WorkItemSnapshot {
   readonly kind: 'work-item';
-  readonly rev?: number;
-  readonly state?: string;
-  readonly title?: string;
-  readonly workItemType?: string;
-  readonly areaPath?: string;
-  readonly assignedTo?: string;
-  readonly changedDate?: string;
-  readonly commentCount?: number;
-  readonly url?: string;
+  readonly rev?: number | undefined;
+  readonly state?: string | undefined;
+  readonly title?: string | undefined;
+  readonly workItemType?: string | undefined;
+  readonly areaPath?: string | undefined;
+  readonly assignedTo?: string | undefined;
+  readonly changedDate?: string | undefined;
+  readonly commentCount?: number | undefined;
+  readonly url?: string | undefined;
 }
 
 export interface PullRequestSnapshot {
   readonly kind: 'pull-request';
-  readonly title?: string;
-  readonly status?: string;
-  readonly mergeStatus?: string;
-  readonly isDraft?: boolean;
-  readonly lastCommitId?: string;
+  readonly title?: string | undefined;
+  readonly status?: string | undefined;
+  readonly mergeStatus?: string | undefined;
+  readonly isDraft?: boolean | undefined;
+  readonly lastCommitId?: string | undefined;
   readonly commentCount: number;
   readonly votesKey: string;
   readonly statusesKey: string;
   readonly overallCheckState: string;
   readonly failedChecks: readonly string[];
-  readonly repository?: string;
-  readonly repositoryId?: string;
-  readonly url?: string;
+  readonly repository?: string | undefined;
+  readonly repositoryId?: string | undefined;
+  readonly url?: string | undefined;
 }
 
 export interface PipelineStageSummary {
@@ -83,14 +83,14 @@ export interface PipelineStageSummary {
 export interface PipelineRunSnapshot {
   readonly kind: 'pipeline';
   readonly state: string;
-  readonly result?: string;
-  readonly pipelineId?: number;
-  readonly pipelineName?: string;
-  readonly buildNumber?: string;
-  readonly sourceBranch?: string;
+  readonly result?: string | undefined;
+  readonly pipelineId?: number | undefined;
+  readonly pipelineName?: string | undefined;
+  readonly buildNumber?: string | undefined;
+  readonly sourceBranch?: string | undefined;
   readonly stagesKey: string;
   readonly stages: readonly PipelineStageSummary[];
-  readonly url?: string;
+  readonly url?: string | undefined;
 }
 
 export type ResourceSnapshot =
@@ -258,24 +258,24 @@ export function planSubresourcePollRequests(
       return {};
     case 'pull-request': {
       const prData = asRecord(primaryData) ?? {};
-      const repoRec = asRecord(prData.repository);
-      const repoId = asString(repoRec?.id);
+      const repoRec = asRecord(prData['repository']);
+      const repoId = asString(repoRec?.['id']);
       if (!repoId) {
         return {};
       }
       const prSubresourceBase = `${coreBaseUrl}/${encodedProject}/_apis/git/repositories/${encodeURIComponent(repoId)}/pullRequests/${parsedUri.pullRequestId}`;
       return {
-        ...(!Array.isArray(prData.threads)
+        ...(!Array.isArray(prData['threads'])
           ? { threadsUrl: `${prSubresourceBase}/threads` }
           : {}),
-        ...(!Array.isArray(prData.statuses)
+        ...(!Array.isArray(prData['statuses'])
           ? { statusesUrl: `${prSubresourceBase}/statuses` }
           : {}),
       };
     }
     case 'pipeline': {
       const buildData = asRecord(primaryData) ?? {};
-      const stages = buildData.stages;
+      const stages = buildData['stages'];
       if (Array.isArray(stages) || isRecord(stages)) {
         return {};
       }
@@ -304,7 +304,7 @@ export function buildResourceSnapshot(
     case 'pull-request': {
       const prData = asRecord(primaryData) ?? {};
 
-      let threads: unknown = prData.threads;
+      let threads: unknown = prData['threads'];
       let threadsFailed = false;
       let prThreadsHydrated = previousState.hydration.prThreadsHydrated;
       if (Array.isArray(threads)) {
@@ -312,8 +312,8 @@ export function buildResourceSnapshot(
       } else if (subresources?.threads) {
         if (subresources.threads.status === 'ok') {
           const threadsRec = asRecord(subresources.threads.data);
-          if (Array.isArray(threadsRec?.value)) {
-            threads = threadsRec.value;
+          if (Array.isArray(threadsRec?.['value'])) {
+            threads = threadsRec['value'];
           } else if (Array.isArray(subresources.threads.data)) {
             threads = subresources.threads.data;
           }
@@ -323,7 +323,7 @@ export function buildResourceSnapshot(
         }
       }
 
-      let statuses: unknown = prData.statuses;
+      let statuses: unknown = prData['statuses'];
       let statusesFailed = false;
       let prStatusesHydrated = previousState.hydration.prStatusesHydrated;
       if (Array.isArray(statuses)) {
@@ -331,8 +331,8 @@ export function buildResourceSnapshot(
       } else if (subresources?.statuses) {
         if (subresources.statuses.status === 'ok') {
           const statusesRec = asRecord(subresources.statuses.data);
-          if (Array.isArray(statusesRec?.value)) {
-            statuses = statusesRec.value;
+          if (Array.isArray(statusesRec?.['value'])) {
+            statuses = statusesRec['value'];
           } else if (Array.isArray(subresources.statuses.data)) {
             statuses = subresources.statuses.data;
           }
@@ -380,7 +380,7 @@ export function buildResourceSnapshot(
     case 'pipeline': {
       const buildData = asRecord(primaryData) ?? {};
 
-      let stages: unknown = buildData.stages;
+      let stages: unknown = buildData['stages'];
       let timelineFailed = false;
       let pipelineTimelineHydrated =
         previousState.hydration.pipelineTimelineHydrated;
@@ -389,24 +389,24 @@ export function buildResourceSnapshot(
       } else if (subresources?.timeline) {
         if (subresources.timeline.status === 'ok') {
           const timelineRec = asRecord(subresources.timeline.data);
-          const records = Array.isArray(timelineRec?.records)
-            ? timelineRec.records
+          const records = Array.isArray(timelineRec?.['records'])
+            ? timelineRec['records']
             : [];
           stages = records
             .filter((r) => {
               const rec = asRecord(r);
               return (
-                typeof rec?.type === 'string' &&
-                rec.type.toLowerCase() === 'stage'
+                typeof rec?.['type'] === 'string' &&
+                rec['type'].toLowerCase() === 'stage'
               );
             })
             .map((r) => {
               const rec = asRecord(r) ?? {};
               return {
-                id: asString(rec.id),
-                name: asString(rec.name),
-                state: asString(rec.state),
-                result: asString(rec.result),
+                id: asString(rec['id']),
+                name: asString(rec['name']),
+                state: asString(rec['state']),
+                result: asString(rec['result']),
               };
             });
           pipelineTimelineHydrated = true;
@@ -496,7 +496,7 @@ function extractIdentityName(value: unknown): string | undefined {
     return value;
   }
   const rec = asRecord(value);
-  return asString(rec?.displayName) ?? asString(rec?.uniqueName);
+  return asString(rec?.['displayName']) ?? asString(rec?.['uniqueName']);
 }
 
 function deterministicEventId(
@@ -530,10 +530,10 @@ function formatEventTimestamp(nowMs: number): string {
 
 function extractWorkItemSnapshot(raw: unknown): WorkItemSnapshot {
   const rec = asRecord(raw) ?? {};
-  const fields = asRecord(rec.fields) ?? {};
+  const fields = asRecord(rec['fields']) ?? {};
   return {
     kind: 'work-item',
-    rev: asNumber(rec.rev),
+    rev: asNumber(rec['rev']),
     state: asString(fields['System.State']),
     title: asString(fields['System.Title']),
     workItemType: asString(fields['System.WorkItemType']),
@@ -541,41 +541,41 @@ function extractWorkItemSnapshot(raw: unknown): WorkItemSnapshot {
     assignedTo: extractIdentityName(fields['System.AssignedTo']),
     changedDate: asString(fields['System.ChangedDate']),
     commentCount: asNumber(fields['System.CommentCount']),
-    url: asString(rec.url),
+    url: asString(rec['url']),
   };
 }
 
 function extractPullRequestSnapshot(raw: unknown): PullRequestSnapshot {
   const pr = asRecord(raw) ?? {};
-  const repo = asRecord(pr.repository);
-  const lastMergeSourceCommit = asRecord(pr.lastMergeSourceCommit);
+  const repo = asRecord(pr['repository']);
+  const lastMergeSourceCommit = asRecord(pr['lastMergeSourceCommit']);
 
-  const threads = Array.isArray(pr.threads) ? pr.threads : [];
+  const threads = Array.isArray(pr['threads']) ? pr['threads'] : [];
   let commentCount = 0;
   for (const thread of threads) {
     const threadRec = asRecord(thread);
-    const comments = Array.isArray(threadRec?.comments)
-      ? threadRec.comments
+    const comments = Array.isArray(threadRec?.['comments'])
+      ? threadRec['comments']
       : [];
     commentCount += comments.length;
   }
 
-  const reviewers = Array.isArray(pr.reviewers) ? pr.reviewers : [];
+  const reviewers = Array.isArray(pr['reviewers']) ? pr['reviewers'] : [];
   const votesKey = reviewers
     .map((rev) => {
       const r = asRecord(rev);
       const id =
-        asString(r?.id) ??
-        asString(r?.uniqueName) ??
-        asString(r?.displayName) ??
+        asString(r?.['id']) ??
+        asString(r?.['uniqueName']) ??
+        asString(r?.['displayName']) ??
         '';
-      const vote = asNumber(r?.vote) ?? 0;
+      const vote = asNumber(r?.['vote']) ?? 0;
       return `${id}:${vote}`;
     })
     .sort()
     .join(',');
 
-  const statuses = Array.isArray(pr.statuses) ? pr.statuses : [];
+  const statuses = Array.isArray(pr['statuses']) ? pr['statuses'] : [];
   const failedChecks: string[] = [];
   let hasPending = false;
   let hasSucceeded = false;
@@ -583,10 +583,12 @@ function extractPullRequestSnapshot(raw: unknown): PullRequestSnapshot {
 
   for (const st of statuses) {
     const s = asRecord(st);
-    const state = (asString(s?.state) ?? 'unknown').toLowerCase();
-    const ctxRec = asRecord(s?.context);
+    const state = (asString(s?.['state']) ?? 'unknown').toLowerCase();
+    const ctxRec = asRecord(s?.['context']);
     const name =
-      asString(ctxRec?.name) ?? asString(s?.description) ?? String(s?.id ?? '');
+      asString(ctxRec?.['name']) ??
+      asString(s?.['description']) ??
+      String(s?.['id'] ?? '');
     statusEntries.push(`${name}:${state}`);
     if (state === 'failed' || state === 'error') {
       failedChecks.push(name);
@@ -609,54 +611,54 @@ function extractPullRequestSnapshot(raw: unknown): PullRequestSnapshot {
 
   return {
     kind: 'pull-request',
-    title: asString(pr.title),
-    status: asString(pr.status),
-    mergeStatus: asString(pr.mergeStatus),
-    isDraft: typeof pr.isDraft === 'boolean' ? pr.isDraft : undefined,
-    lastCommitId: asString(lastMergeSourceCommit?.commitId),
+    title: asString(pr['title']),
+    status: asString(pr['status']),
+    mergeStatus: asString(pr['mergeStatus']),
+    isDraft: typeof pr['isDraft'] === 'boolean' ? pr['isDraft'] : undefined,
+    lastCommitId: asString(lastMergeSourceCommit?.['commitId']),
     commentCount,
     votesKey,
     statusesKey: statusEntries.join(','),
     overallCheckState,
     failedChecks,
-    repository: asString(repo?.name),
-    repositoryId: asString(repo?.id),
-    url: asString(pr.url),
+    repository: asString(repo?.['name']),
+    repositoryId: asString(repo?.['id']),
+    url: asString(pr['url']),
   };
 }
 
 function extractPipelineRunSnapshot(raw: unknown): PipelineRunSnapshot {
   const build = asRecord(raw) ?? {};
-  const definition = asRecord(build.definition);
-  const pipeline = asRecord(build.pipeline);
+  const definition = asRecord(build['definition']);
+  const pipeline = asRecord(build['pipeline']);
 
   const stageSummaries: PipelineStageSummary[] = [];
-  if (Array.isArray(build.stages)) {
-    for (let i = 0; i < build.stages.length; i += 1) {
-      const s = asRecord(build.stages[i]);
+  if (Array.isArray(build['stages'])) {
+    for (let i = 0; i < build['stages'].length; i += 1) {
+      const s = asRecord(build['stages'][i]);
       if (!s) {
         continue;
       }
-      const id = asString(s.id);
-      const name = asString(s.name) ?? id ?? `stage-${i}`;
+      const id = asString(s['id']);
+      const name = asString(s['name']) ?? id ?? `stage-${i}`;
       const key = id ?? name;
       stageSummaries.push({
         key,
         name,
-        state: asString(s.state) ?? '',
-        result: asString(s.result) ?? '',
+        state: asString(s['state']) ?? '',
+        result: asString(s['result']) ?? '',
       });
     }
   } else {
-    const stages = asRecord(build.stages);
+    const stages = asRecord(build['stages']);
     if (stages) {
       for (const [k, v] of Object.entries(stages)) {
         const s = asRecord(v);
         stageSummaries.push({
           key: k,
-          name: asString(s?.name) ?? k,
-          state: asString(s?.state) ?? '',
-          result: asString(s?.result) ?? '',
+          name: asString(s?.['name']) ?? k,
+          state: asString(s?.['state']) ?? '',
+          result: asString(s?.['result']) ?? '',
         });
       }
     }
@@ -669,15 +671,16 @@ function extractPipelineRunSnapshot(raw: unknown): PipelineRunSnapshot {
 
   return {
     kind: 'pipeline',
-    state: asString(build.status) ?? asString(build.state) ?? 'unknown',
-    result: asString(build.result),
-    pipelineId: asNumber(definition?.id) ?? asNumber(pipeline?.id),
-    pipelineName: asString(definition?.name) ?? asString(pipeline?.name),
-    buildNumber: asString(build.buildNumber) ?? asString(build.name),
-    sourceBranch: asString(build.sourceBranch),
+    state: asString(build['status']) ?? asString(build['state']) ?? 'unknown',
+    result: asString(build['result']),
+    pipelineId: asNumber(definition?.['id']) ?? asNumber(pipeline?.['id']),
+    pipelineName:
+      asString(definition?.['name']) ?? asString(pipeline?.['name']),
+    buildNumber: asString(build['buildNumber']) ?? asString(build['name']),
+    sourceBranch: asString(build['sourceBranch']),
     stagesKey,
     stages: stageSummaries,
-    url: asString(build.url),
+    url: asString(build['url']),
   };
 }
 

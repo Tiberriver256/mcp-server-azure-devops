@@ -46,7 +46,7 @@ export async function getIterationWorkItems(
 
   const teamContext: TeamContext = {
     project: projectId,
-    team: teamId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
   };
 
   try {

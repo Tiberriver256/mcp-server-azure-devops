@@ -237,11 +237,9 @@ void describe('mergePullRequest unit', () => {
     });
 
     void it('should use explicit lastMergeSourceCommitId when PR has no lastMergeSourceCommit', async () => {
+      const { lastMergeSourceCommit: _, ...prWithoutCommit } = basePr;
       mockGitApi.getPullRequest.mock.mockImplementation(() =>
-        Promise.resolve({
-          ...basePr,
-          lastMergeSourceCommit: undefined,
-        }),
+        Promise.resolve(prWithoutCommit),
       );
 
       await mergePullRequest(mockConnection, {
@@ -364,11 +362,9 @@ void describe('mergePullRequest unit', () => {
     });
 
     void it('should cancel auto-complete by sending ONLY empty GUID autoCompleteSetBy', async () => {
+      const { autoCompleteSetBy: _, ...prWithoutAutoComplete } = basePr;
       mockGitApi.updatePullRequest.mock.mockImplementation(() =>
-        Promise.resolve({
-          ...basePr,
-          autoCompleteSetBy: undefined,
-        }),
+        Promise.resolve(prWithoutAutoComplete),
       );
 
       await mergePullRequest(mockConnection, {
@@ -508,11 +504,9 @@ void describe('mergePullRequest unit', () => {
     });
 
     void it('should throw AzureDevOpsValidationError when repositoryId cannot be resolved', async () => {
+      const { repository: _, ...prWithoutRepo } = basePr;
       mockGitApi.getPullRequestById.mock.mockImplementation(() =>
-        Promise.resolve({
-          ...basePr,
-          repository: undefined,
-        }),
+        Promise.resolve(prWithoutRepo),
       );
 
       await assert.rejects(
@@ -609,10 +603,10 @@ void describe('mergePullRequest unit', () => {
     });
 
     void it('should throw AzureDevOpsValidationError including mergeStatus and mergeFailureMessage when lastMergeSourceCommit is missing', async () => {
+      const { lastMergeSourceCommit: _, ...prWithoutCommit } = basePr;
       mockGitApi.getPullRequest.mock.mockImplementation(() =>
         Promise.resolve({
-          ...basePr,
-          lastMergeSourceCommit: undefined,
+          ...prWithoutCommit,
           mergeStatus: PullRequestAsyncStatus.Queued,
           mergeFailureMessage: 'Merge calculation pending',
         }),

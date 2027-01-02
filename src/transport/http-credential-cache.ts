@@ -35,10 +35,10 @@ export function normalizeWebApiCacheUrl(targetUrl: string): string {
 }
 
 export interface BoundedLruTtlCacheOptions<V = unknown> {
-  readonly maxEntries?: number;
+  readonly maxEntries?: number | undefined;
   readonly defaultTtlMs: number;
-  readonly now?: () => number;
-  readonly onEvict?: (value: V, key: string) => void;
+  readonly now?: (() => number) | undefined;
+  readonly onEvict?: ((value: V, key: string) => void) | undefined;
 }
 
 export interface CacheSetOptions {
@@ -62,7 +62,7 @@ export class BoundedLruTtlCache<V> {
   private readonly maxEntries: number;
   private readonly defaultTtlMs: number;
   private readonly now: () => number;
-  private readonly onEvict?: (value: V, key: string) => void;
+  private readonly onEvict?: ((value: V, key: string) => void) | undefined;
 
   constructor(options: BoundedLruTtlCacheOptions<V>) {
     const maxEntries = options.maxEntries ?? DEFAULT_HTTP_CACHE_MAX_ENTRIES;
@@ -160,17 +160,17 @@ export class BoundedLruTtlCache<V> {
 }
 
 export interface HttpCredentialCacheOptions {
-  readonly maxEntries?: number;
-  readonly webApiTtlMs?: number;
-  readonly metadataTtlMs?: number;
-  readonly now?: () => number;
+  readonly maxEntries?: number | undefined;
+  readonly webApiTtlMs?: number | undefined;
+  readonly metadataTtlMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 export interface CredentialPartitionInput {
-  readonly authProvider?: AuthProvider;
-  readonly user?: VerifiedEntraUser;
-  readonly personalAccessToken?: string;
-  readonly tokenExpiresAt?: number;
+  readonly authProvider?: AuthProvider | undefined;
+  readonly user?: VerifiedEntraUser | undefined;
+  readonly personalAccessToken?: string | undefined;
+  readonly tokenExpiresAt?: number | undefined;
 }
 
 export interface ScopedCredentialCaches {

@@ -86,16 +86,16 @@ void describe('pull-requests properties', () => {
         (autoComplete, bypassPolicy, hasBypassReason, hasIgnoreIds) => {
           const input: Record<string, unknown> = { pullRequestId: 42 };
           if (autoComplete !== undefined) {
-            input.autoComplete = autoComplete;
+            input['autoComplete'] = autoComplete;
           }
           if (bypassPolicy !== undefined) {
-            input.bypassPolicy = bypassPolicy;
+            input['bypassPolicy'] = bypassPolicy;
           }
           if (hasBypassReason) {
-            input.bypassReason = 'Hotfix approval';
+            input['bypassReason'] = 'Hotfix approval';
           }
           if (hasIgnoreIds) {
-            input.autoCompleteIgnoreConfigIds = [1, 2];
+            input['autoCompleteIgnoreConfigIds'] = [1, 2];
           }
 
           const result = MergePullRequestSchema.safeParse(input);

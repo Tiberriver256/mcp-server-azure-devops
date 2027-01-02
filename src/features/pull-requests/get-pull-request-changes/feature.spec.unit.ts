@@ -60,9 +60,11 @@ void describe('getPullRequestChanges unit', () => {
     });
     assert.strictEqual(result.evaluations.length, 1);
     assert.strictEqual(result.files.length, 1);
-    assert.strictEqual(result.files[0].path, '/file.txt');
-    assert.ok(result.files[0].patch.includes('-old content'));
-    assert.ok(result.files[0].patch.includes('+new content'));
+    const firstFile = result.files[0];
+    assert.ok(firstFile);
+    assert.strictEqual(firstFile.path, '/file.txt');
+    assert.ok(firstFile.patch.includes('-old content'));
+    assert.ok(firstFile.patch.includes('+new content'));
     assert.strictEqual(result.sourceRefName, 'refs/heads/feature');
     assert.strictEqual(result.targetRefName, 'refs/heads/main');
     assert.strictEqual(mockGitApi.getPullRequest.mock.callCount(), 1);

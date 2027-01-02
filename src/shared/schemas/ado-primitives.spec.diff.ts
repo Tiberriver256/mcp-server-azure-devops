@@ -294,7 +294,7 @@ void describe('Registry-wide path, branch, and Git ref normalization contract', 
     for (const tool of allTools) {
       const schema = toJsonSchema(tool.schema);
       assert.strictEqual(
-        schema.type,
+        schema['type'],
         'object',
         `${tool.name}: inputSchema root must be type "object"`,
       );

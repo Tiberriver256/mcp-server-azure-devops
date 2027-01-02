@@ -11,17 +11,17 @@ import { assertValidIterationId } from '../get-iteration-work-items/feature.ts';
 
 export interface GetMyCapacityOptions {
   readonly projectId: string;
-  readonly teamId?: string;
-  readonly organizationId?: string;
-  readonly iterationId?: string;
+  readonly teamId?: string | undefined;
+  readonly organizationId?: string | undefined;
+  readonly iterationId?: string | undefined;
 }
 
 export interface GetMyCapacityResult {
   projectId: string;
-  teamId?: string;
+  teamId?: string | undefined;
   iterationId: string;
   iterationSource: 'argument' | 'current';
-  iteration?: TeamIterationRef;
+  iteration?: TeamIterationRef | undefined;
   userId: string;
   capacity: TeamMemberCapacity;
 }
@@ -39,7 +39,10 @@ export async function getMyCapacity(
     options.iterationId === undefined
       ? undefined
       : assertValidIterationId(options.iterationId);
-  const teamContext: TeamContext = { project: projectId, team: teamId };
+  const teamContext: TeamContext = {
+    project: projectId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
+  };
 
   try {
     const [me, { workApi, iterationId, iteration }] = await Promise.all([

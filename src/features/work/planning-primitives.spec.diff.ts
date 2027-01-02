@@ -18,8 +18,13 @@ function oracleIsRealDate(year: number, month: number, day: number): boolean {
     30,
     31,
   ];
+  const maxDay = monthLengths[month - 1];
   return (
-    month >= 1 && month <= 12 && day >= 1 && day <= monthLengths[month - 1]
+    month >= 1 &&
+    month <= 12 &&
+    maxDay !== undefined &&
+    day >= 1 &&
+    day <= maxDay
   );
 }
 

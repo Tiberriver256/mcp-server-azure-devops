@@ -21,9 +21,9 @@ import type { ResolvedGitIds } from '../vstfs-artifact-uri.ts';
 export interface LinkWorkItemToPullRequestOptions extends PullRequestLinkGuids {
   readonly workItemId: number;
   readonly pullRequestId: number;
-  readonly repositoryId?: string;
-  readonly projectId?: string;
-  readonly action?: PullRequestLinkAction;
+  readonly repositoryId?: string | undefined;
+  readonly projectId?: string | undefined;
+  readonly action?: PullRequestLinkAction | undefined;
 }
 
 export interface LinkWorkItemToPullRequestResult {

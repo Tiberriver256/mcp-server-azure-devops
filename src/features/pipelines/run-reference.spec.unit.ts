@@ -595,26 +595,29 @@ void describe('run-reference', () => {
           [...propertyOrder],
           `${name} should preserve property order`,
         );
-        assert.strictEqual(properties.projectId?.type, 'string');
+        assert.strictEqual(properties['projectId']?.type, 'string');
         assert.strictEqual(
-          properties.projectId?.description,
+          properties['projectId']?.description,
           PROJECT_ID_DESCRIPTION,
         );
-        assert.strictEqual(properties.runId?.type, 'integer');
-        assert.strictEqual(properties.runId?.minimum, 1);
-        assert.strictEqual(properties.runId?.description, RUN_ID_DESCRIPTION);
+        assert.strictEqual(properties['runId']?.type, 'integer');
+        assert.strictEqual(properties['runId']?.minimum, 1);
         assert.strictEqual(
-          properties.buildNumber?.description,
+          properties['runId']?.description,
+          RUN_ID_DESCRIPTION,
+        );
+        assert.strictEqual(
+          properties['buildNumber']?.description,
           BUILD_NUMBER_DESCRIPTION,
         );
-        assert.strictEqual(properties.pipelineId?.type, 'integer');
-        assert.strictEqual(properties.pipelineId?.minimum, 1);
+        assert.strictEqual(properties['pipelineId']?.type, 'integer');
+        assert.strictEqual(properties['pipelineId']?.minimum, 1);
         assert.strictEqual(
-          properties.pipelineId?.description,
+          properties['pipelineId']?.description,
           pipelineIdDescription,
         );
         assert.strictEqual(
-          properties.pipelineName?.description,
+          properties['pipelineName']?.description,
           PIPELINE_NAME_DESCRIPTION,
         );
       }

@@ -12,11 +12,11 @@ const BASE64_CHARS_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export type NormalizedWebhookResult =
   | { readonly kind: 'event'; readonly occurrence: EventOccurrence }
-  | { readonly kind: 'test'; readonly eventType?: string }
+  | { readonly kind: 'test'; readonly eventType?: string | undefined }
   | {
       readonly kind: 'ignored';
       readonly reason: string;
-      readonly eventType?: string;
+      readonly eventType?: string | undefined;
     };
 
 function isWhitespaceCharCode(code: number): boolean {
@@ -116,11 +116,12 @@ export function verifyWebhookAuth(
   const sigHeader = extractHeader(headers, 'x-webhook-signature-256');
   if (sigHeader !== undefined) {
     const sigMatch = /^sha256=([0-9a-f]{64})$/i.exec(sigHeader.trim());
-    if (sigMatch) {
+    const sigHex = sigMatch?.[1];
+    if (sigHex !== undefined) {
       const expectedHex = createHmac('sha256', secret)
         .update(rawBody)
         .digest('hex');
-      if (timingSafeTokenEqual(sigMatch[1].toLowerCase(), expectedHex)) {
+      if (timingSafeTokenEqual(sigHex.toLowerCase(), expectedHex)) {
         return true;
       }
     }
@@ -160,7 +161,7 @@ function extractIdentityName(value: unknown): string | undefined {
   if (!rec) {
     return undefined;
   }
-  return asString(rec.displayName) ?? asString(rec.uniqueName);
+  return asString(rec['displayName']) ?? asString(rec['uniqueName']);
 }
 
 function extractFieldScalar(
@@ -173,7 +174,7 @@ function extractFieldScalar(
   const raw = fields[key];
   const rec = asRecord(raw);
   if (rec && 'newValue' in rec) {
-    return rec.newValue;
+    return rec['newValue'];
   }
   return raw;
 }
@@ -186,7 +187,7 @@ function extractFieldOldValue(
     return undefined;
   }
   const rec = asRecord(fields[key]);
-  return rec && 'oldValue' in rec ? rec.oldValue : undefined;
+  return rec && 'oldValue' in rec ? rec['oldValue'] : undefined;
 }
 
 const ISO_TIMESTAMP_RE =
@@ -196,7 +197,7 @@ function extractTimestamp(
   payload: Record<string, unknown>,
   fallbackTimestampIso: string,
 ): string {
-  const created = asString(payload.createdDate)?.trim();
+  const created = asString(payload['createdDate'])?.trim();
   if (
     created &&
     ISO_TIMESTAMP_RE.test(created) &&
@@ -211,7 +212,7 @@ function extractEventId(
   payload: Record<string, unknown>,
   eventType: string,
 ): string {
-  const explicitId = asString(payload.id);
+  const explicitId = asString(payload['id']);
   if (explicitId) {
     return explicitId;
   }
@@ -219,9 +220,9 @@ function extractEventId(
     .update(
       JSON.stringify({
         eventType,
-        notificationId: payload.notificationId ?? null,
-        createdDate: payload.createdDate ?? null,
-        resource: payload.resource ?? null,
+        notificationId: payload['notificationId'] ?? null,
+        createdDate: payload['createdDate'] ?? null,
+        resource: payload['resource'] ?? null,
       }),
     )
     .digest('hex')
@@ -232,32 +233,32 @@ function extractEventId(
 function extractProjectInfo(
   payload: Record<string, unknown>,
   resource: Record<string, unknown> | undefined,
-): { project?: string; projectId?: string } {
-  const containers = asRecord(payload.resourceContainers);
-  const containerProject = asRecord(containers?.project);
-  const repo = asRecord(resource?.repository);
-  const repoProject = asRecord(repo?.project);
-  const resProject = asRecord(resource?.project);
-  const pr = asRecord(resource?.pullRequest);
-  const prRepo = asRecord(pr?.repository);
-  const prRepoProject = asRecord(prRepo?.project);
-  const revision = asRecord(resource?.revision);
-  const revFields = asRecord(revision?.fields);
-  const directFields = asRecord(resource?.fields);
+): { project?: string | undefined; projectId?: string | undefined } {
+  const containers = asRecord(payload['resourceContainers']);
+  const containerProject = asRecord(containers?.['project']);
+  const repo = asRecord(resource?.['repository']);
+  const repoProject = asRecord(repo?.['project']);
+  const resProject = asRecord(resource?.['project']);
+  const pr = asRecord(resource?.['pullRequest']);
+  const prRepo = asRecord(pr?.['repository']);
+  const prRepoProject = asRecord(prRepo?.['project']);
+  const revision = asRecord(resource?.['revision']);
+  const revFields = asRecord(revision?.['fields']);
+  const directFields = asRecord(resource?.['fields']);
 
   const projectId =
-    asString(repoProject?.id) ??
-    asString(prRepoProject?.id) ??
-    asString(resProject?.id) ??
-    asString(containerProject?.id);
+    asString(repoProject?.['id']) ??
+    asString(prRepoProject?.['id']) ??
+    asString(resProject?.['id']) ??
+    asString(containerProject?.['id']);
 
   const project =
-    asString(repoProject?.name) ??
-    asString(prRepoProject?.name) ??
-    asString(resProject?.name) ??
+    asString(repoProject?.['name']) ??
+    asString(prRepoProject?.['name']) ??
+    asString(resProject?.['name']) ??
     asString(revFields?.['System.TeamProject']) ??
     asString(extractFieldScalar(directFields, 'System.TeamProject')) ??
-    asString(containerProject?.name) ??
+    asString(containerProject?.['name']) ??
     projectId;
 
   return { project, projectId };
@@ -268,15 +269,19 @@ function extractOrganization(
   resourceUrl: string | undefined,
   projectHint: string | undefined,
 ): string | undefined {
-  const containers = asRecord(payload.resourceContainers);
-  const accountBaseUrl = asString(asRecord(containers?.account)?.baseUrl);
+  const containers = asRecord(payload['resourceContainers']);
+  const accountBaseUrl = asString(
+    asRecord(containers?.['account'])?.['baseUrl'],
+  );
   if (accountBaseUrl) {
     const org = extractOrganizationFromUrl(accountBaseUrl);
     if (org) {
       return org;
     }
   }
-  const collectionBaseUrl = asString(asRecord(containers?.collection)?.baseUrl);
+  const collectionBaseUrl = asString(
+    asRecord(containers?.['collection'])?.['baseUrl'],
+  );
   if (collectionBaseUrl) {
     const org = extractOrganizationFromUrl(collectionBaseUrl);
     if (org) {
@@ -298,12 +303,12 @@ function isAdoTestEvent(
     return true;
   }
   if (
-    asString(payload.subscriptionId) === ALL_ZERO_UUID ||
-    asString(payload.id) === ALL_ZERO_UUID
+    asString(payload['subscriptionId']) === ALL_ZERO_UUID ||
+    asString(payload['id']) === ALL_ZERO_UUID
   ) {
     return true;
   }
-  if (resource?.isTest === true) {
+  if (resource?.['isTest'] === true) {
     return true;
   }
   return false;
@@ -334,9 +339,9 @@ export function normalizeAdoWebhookPayload(
     return { kind: 'ignored', reason: 'Webhook payload must be a JSON object' };
   }
 
-  const eventType = asString(root.eventType) ?? '';
+  const eventType = asString(root['eventType']) ?? '';
   const eventTypeLower = eventType.toLowerCase();
-  const resource = asRecord(root.resource);
+  const resource = asRecord(root['resource']);
 
   if (isAdoTestEvent(root, resource, eventTypeLower)) {
     return { kind: 'test', eventType: eventType || undefined };
@@ -360,14 +365,16 @@ export function normalizeAdoWebhookPayload(
 
   // 1. git.push -> ado.git.pushed
   if (eventTypeLower === 'git.push') {
-    const repo = asRecord(resource.repository);
-    const refUpdates = Array.isArray(resource.refUpdates)
-      ? resource.refUpdates
+    const repo = asRecord(resource['repository']);
+    const refUpdates = Array.isArray(resource['refUpdates'])
+      ? resource['refUpdates']
       : [];
     const firstRef = asRecord(refUpdates[0]);
-    const commits = Array.isArray(resource.commits) ? resource.commits : [];
+    const commits = Array.isArray(resource['commits'])
+      ? resource['commits']
+      : [];
     const firstCommit = asRecord(commits[0]);
-    const url = asString(resource.url);
+    const url = asString(resource['url']);
     const organization = extractOrganization(root, url, project);
 
     const occurrence: EventOccurrence = {
@@ -378,14 +385,15 @@ export function normalizeAdoWebhookPayload(
         organization,
         project,
         projectId,
-        repository: asString(repo?.name),
-        repositoryId: asString(repo?.id),
-        pushId: asNumber(resource.pushId),
-        branch: asString(firstRef?.name),
+        repository: asString(repo?.['name']),
+        repositoryId: asString(repo?.['id']),
+        pushId: asNumber(resource['pushId']),
+        branch: asString(firstRef?.['name']),
         commitCount: commits.length,
         headCommitId:
-          asString(firstRef?.newObjectId) ?? asString(firstCommit?.commitId),
-        pushedBy: extractIdentityName(resource.pushedBy),
+          asString(firstRef?.['newObjectId']) ??
+          asString(firstCommit?.['commitId']),
+        pushedBy: extractIdentityName(resource['pushedBy']),
         url,
       }),
     };
@@ -399,11 +407,11 @@ export function normalizeAdoWebhookPayload(
   ) {
     const isCommentEvent =
       eventTypeLower === 'ms.vss-code.git-pullrequest-comment-event';
-    const pr = asRecord(resource.pullRequest) ?? resource;
-    const comment = asRecord(resource.comment);
-    const repo = asRecord(pr.repository);
-    const lastMergeSourceCommit = asRecord(pr.lastMergeSourceCommit);
-    const pullRequestId = asNumber(pr.pullRequestId);
+    const pr = asRecord(resource['pullRequest']) ?? resource;
+    const comment = asRecord(resource['comment']);
+    const repo = asRecord(pr['repository']);
+    const lastMergeSourceCommit = asRecord(pr['lastMergeSourceCommit']);
+    const pullRequestId = asNumber(pr['pullRequestId']);
 
     if (pullRequestId === undefined) {
       return {
@@ -416,7 +424,7 @@ export function normalizeAdoWebhookPayload(
     const action = isCommentEvent
       ? 'commented'
       : eventTypeLower.slice('git.pullrequest.'.length) || 'updated';
-    const url = asString(pr.url) ?? asString(resource.url);
+    const url = asString(pr['url']) ?? asString(resource['url']);
     const organization = extractOrganization(root, url, project);
 
     const occurrence: EventOccurrence = {
@@ -427,15 +435,15 @@ export function normalizeAdoWebhookPayload(
         organization,
         project,
         projectId,
-        repository: asString(repo?.name),
-        repositoryId: asString(repo?.id),
+        repository: asString(repo?.['name']),
+        repositoryId: asString(repo?.['id']),
         pullRequestId,
         action,
-        status: asString(pr.status),
-        mergeStatus: asString(pr.mergeStatus),
-        lastCommitId: asString(lastMergeSourceCommit?.commitId),
-        title: truncateEventText(asString(pr.title)),
-        commentPreview: truncateEventText(asString(comment?.content)),
+        status: asString(pr['status']),
+        mergeStatus: asString(pr['mergeStatus']),
+        lastCommitId: asString(lastMergeSourceCommit?.['commitId']),
+        title: truncateEventText(asString(pr['title'])),
+        commentPreview: truncateEventText(asString(comment?.['content'])),
         url,
       }),
     };
@@ -448,12 +456,13 @@ export function normalizeAdoWebhookPayload(
     eventTypeLower === 'ms.vss-pipelines.run-state-changed-event' ||
     eventTypeLower === 'ms.vss-pipelines.stage-state-changed-event'
   ) {
-    const run = asRecord(resource.run);
-    const stage = asRecord(resource.stage);
-    const definition = asRecord(resource.definition);
-    const pipeline = asRecord(resource.pipeline) ?? asRecord(run?.pipeline);
+    const run = asRecord(resource['run']);
+    const stage = asRecord(resource['stage']);
+    const definition = asRecord(resource['definition']);
+    const pipeline =
+      asRecord(resource['pipeline']) ?? asRecord(run?.['pipeline']);
 
-    const runId = asNumber(run?.id) ?? asNumber(resource.id);
+    const runId = asNumber(run?.['id']) ?? asNumber(resource['id']);
     if (runId === undefined) {
       return {
         kind: 'ignored',
@@ -463,12 +472,12 @@ export function normalizeAdoWebhookPayload(
     }
 
     const state =
-      asString(stage?.state) ??
-      asString(run?.state) ??
-      asString(resource.status) ??
-      asString(resource.state) ??
+      asString(stage?.['state']) ??
+      asString(run?.['state']) ??
+      asString(resource['status']) ??
+      asString(resource['state']) ??
       'unknown';
-    const url = asString(run?.url) ?? asString(resource.url);
+    const url = asString(run?.['url']) ?? asString(resource['url']);
     const organization = extractOrganization(root, url, project);
 
     const occurrence: EventOccurrence = {
@@ -479,21 +488,22 @@ export function normalizeAdoWebhookPayload(
         organization,
         project,
         projectId,
-        pipelineId: asNumber(pipeline?.id) ?? asNumber(definition?.id),
-        pipelineName: asString(pipeline?.name) ?? asString(definition?.name),
+        pipelineId: asNumber(pipeline?.['id']) ?? asNumber(definition?.['id']),
+        pipelineName:
+          asString(pipeline?.['name']) ?? asString(definition?.['name']),
         runId,
         buildNumber:
-          asString(resource.buildNumber) ??
-          asString(run?.name) ??
-          asString(resource.name),
+          asString(resource['buildNumber']) ??
+          asString(run?.['name']) ??
+          asString(resource['name']),
         state,
         result:
-          asString(stage?.result) ??
-          asString(run?.result) ??
-          asString(resource.result),
-        stageName: asString(stage?.name),
+          asString(stage?.['result']) ??
+          asString(run?.['result']) ??
+          asString(resource['result']),
+        stageName: asString(stage?.['name']),
         sourceBranch:
-          asString(resource.sourceBranch) ?? asString(run?.sourceBranch),
+          asString(resource['sourceBranch']) ?? asString(run?.['sourceBranch']),
         url,
       }),
     };
@@ -508,15 +518,15 @@ export function normalizeAdoWebhookPayload(
     eventTypeLower === 'workitem.deleted' ||
     eventTypeLower === 'workitem.restored'
   ) {
-    const revision = asRecord(resource.revision);
-    const revFields = asRecord(revision?.fields);
-    const directFields = asRecord(resource.fields);
-    const comment = asRecord(resource.comment);
+    const revision = asRecord(resource['revision']);
+    const revFields = asRecord(revision?.['fields']);
+    const directFields = asRecord(resource['fields']);
+    const comment = asRecord(resource['comment']);
 
     const workItemId =
-      asNumber(resource.workItemId) ??
-      asNumber(revision?.id) ??
-      asNumber(resource.id);
+      asNumber(resource['workItemId']) ??
+      asNumber(revision?.['id']) ??
+      asNumber(resource['id']);
 
     if (workItemId === undefined) {
       return {
@@ -526,7 +536,7 @@ export function normalizeAdoWebhookPayload(
       };
     }
 
-    const rev = asNumber(resource.rev) ?? asNumber(revision?.rev);
+    const rev = asNumber(resource['rev']) ?? asNumber(revision?.['rev']);
     const titleRaw =
       asString(revFields?.['System.Title']) ??
       asString(extractFieldScalar(directFields, 'System.Title'));
@@ -548,11 +558,11 @@ export function normalizeAdoWebhookPayload(
         extractFieldScalar(directFields, 'System.AssignedTo'),
       );
     const commentRaw =
-      asString(comment?.text) ??
+      asString(comment?.['text']) ??
       asString(extractFieldScalar(directFields, 'System.History'));
 
     const eventAction = eventTypeLower.slice('workitem.'.length) || 'updated';
-    const url = asString(revision?.url) ?? asString(resource.url);
+    const url = asString(revision?.['url']) ?? asString(resource['url']);
     const organization = extractOrganization(root, url, project);
 
     const occurrence: EventOccurrence = {

@@ -72,8 +72,10 @@ void describe('hydrateWorkItems', () => {
     const getWorkItems = mock.fn(async (batchIds: number[]) => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
+      const firstId = batchIds[0];
+      assert.ok(firstId !== undefined);
       const batchIndex = Math.floor(
-        (batchIds[0] - 1) / MAX_WORK_ITEM_HYDRATION_BATCH_SIZE,
+        (firstId - 1) / MAX_WORK_ITEM_HYDRATION_BATCH_SIZE,
       );
       await new Promise<void>((resolve) => {
         setTimeout(resolve, (totalBatches - batchIndex) * 5);

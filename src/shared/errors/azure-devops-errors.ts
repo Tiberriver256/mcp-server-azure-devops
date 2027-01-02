@@ -45,7 +45,7 @@ export type ApiErrorResponse = {
  * @property {ApiErrorResponse} [response] - The raw response from the API containing validation details
  */
 export class AzureDevOpsValidationError extends AzureDevOpsError {
-  response?: ApiErrorResponse;
+  response?: ApiErrorResponse | undefined;
 
   constructor(
     message: string,
@@ -156,12 +156,15 @@ export function extractErrorStatusCode(error: unknown): number | undefined {
     return undefined;
   }
 
-  if (typeof error.statusCode === 'number') {
-    return error.statusCode;
+  if (typeof error['statusCode'] === 'number') {
+    return error['statusCode'];
   }
 
-  if (isRecord(error.response) && typeof error.response.status === 'number') {
-    return error.response.status;
+  if (
+    isRecord(error['response']) &&
+    typeof error['response']['status'] === 'number'
+  ) {
+    return error['response']['status'];
   }
 
   return undefined;
@@ -178,9 +181,9 @@ export function isNotFoundError(error: unknown): boolean {
     return false;
   }
 
-  if (error.statusCode === 404) {
+  if (error['statusCode'] === 404) {
     return true;
   }
 
-  return isRecord(error.response) && error.response.status === 404;
+  return isRecord(error['response']) && error['response']['status'] === 404;
 }

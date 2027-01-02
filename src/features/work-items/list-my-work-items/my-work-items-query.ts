@@ -77,37 +77,37 @@ const ACTIVITY_TYPE_BY_NAME: Readonly<Record<string, WorkItemActivityType>> = {
 
 export interface BuildMyWorkItemsWiqlOptions {
   readonly mode: 'assigned' | 'created';
-  readonly projectId?: string;
-  readonly states?: readonly string[];
-  readonly workItemTypes?: readonly string[];
-  readonly excludeClosed?: boolean;
+  readonly projectId?: string | undefined;
+  readonly states?: readonly string[] | undefined;
+  readonly workItemTypes?: readonly string[] | undefined;
+  readonly excludeClosed?: boolean | undefined;
 }
 
 export interface FilterRecentActivityOptions {
-  readonly projectId?: string;
-  readonly activityTypes?: readonly WorkItemActivityType[];
-  readonly states?: readonly string[];
-  readonly workItemTypes?: readonly string[];
-  readonly excludeClosed?: boolean;
-  readonly top?: number;
-  readonly skip?: number;
+  readonly projectId?: string | undefined;
+  readonly activityTypes?: readonly WorkItemActivityType[] | undefined;
+  readonly states?: readonly string[] | undefined;
+  readonly workItemTypes?: readonly string[] | undefined;
+  readonly excludeClosed?: boolean | undefined;
+  readonly top?: number | undefined;
+  readonly skip?: number | undefined;
 }
 
 export interface MyWorkItemSummary {
   readonly id: number;
-  readonly title?: string;
-  readonly state?: string;
-  readonly workItemType?: string;
-  readonly project?: string;
-  readonly assignedTo?: string;
-  readonly createdBy?: string;
-  readonly changedDate?: string;
-  readonly activityDate?: string;
-  readonly activityType?: WorkItemActivityType | 'unknown';
-  readonly areaPath?: string;
-  readonly iterationPath?: string;
-  readonly priority?: number;
-  readonly url?: string;
+  readonly title?: string | undefined;
+  readonly state?: string | undefined;
+  readonly workItemType?: string | undefined;
+  readonly project?: string | undefined;
+  readonly assignedTo?: string | undefined;
+  readonly createdBy?: string | undefined;
+  readonly changedDate?: string | undefined;
+  readonly activityDate?: string | undefined;
+  readonly activityType?: WorkItemActivityType | 'unknown' | undefined;
+  readonly areaPath?: string | undefined;
+  readonly iterationPath?: string | undefined;
+  readonly priority?: number | undefined;
+  readonly url?: string | undefined;
 }
 
 export interface ListMyWorkItemsResult {

@@ -40,9 +40,9 @@ export function toOutputJsonSchema(schema: z.ZodType): Record<string, unknown> {
     target: 'draft-07',
     io: 'output',
   }) as Record<string, unknown>;
-  if (converted.type !== 'object') {
+  if (converted['type'] !== 'object') {
     throw new Error(
-      `MCP outputSchema must be an object-rooted JSON Schema (received type: ${String(converted.type)})`,
+      `MCP outputSchema must be an object-rooted JSON Schema (received type: ${String(converted['type'])})`,
     );
   }
   outputSchemaCache.set(schema, converted);

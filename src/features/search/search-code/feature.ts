@@ -68,11 +68,22 @@ export function buildCodeSearchRequest(params: {
 
   const body: CodeSearchRequest = {
     searchText: options.searchText,
-    $skip: options.skip,
-    $top: top,
+    ...(options.skip !== undefined ? { $skip: options.skip } : {}),
+    ...(top !== undefined ? { $top: top } : {}),
     filters: {
       Project: [projectId],
-      ...(options.filters || {}),
+      ...(options.filters?.Repository !== undefined
+        ? { Repository: options.filters.Repository }
+        : {}),
+      ...(options.filters?.Path !== undefined
+        ? { Path: options.filters.Path }
+        : {}),
+      ...(options.filters?.Branch !== undefined
+        ? { Branch: options.filters.Branch }
+        : {}),
+      ...(options.filters?.CodeElement !== undefined
+        ? { CodeElement: options.filters.CodeElement }
+        : {}),
     },
     includeFacets: true,
     ...(supportsIncludeSnippet && options.includeSnippet !== undefined

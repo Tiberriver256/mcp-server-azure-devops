@@ -121,8 +121,8 @@ function buildValidCommitSequence(
   const headFiles = new Map<string, HeadFileSnapshot>();
   const currentContent = new Map<number, string | undefined>();
 
-  for (let i = 0; i < basePaths.length; i += 1) {
-    const canonical = `${basePaths[i][0]}/${basePaths[i][1]}`;
+  for (const [i, basePath] of basePaths.entries()) {
+    const canonical = `${basePath[0]}/${basePath[1]}`;
     if (initialExists[i]) {
       const initial = `line-0-${i}\n`;
       headFiles.set(canonical, { content: initial, exists: true });
@@ -137,6 +137,7 @@ function buildValidCommitSequence(
   for (const op of ops) {
     const idx = op.fileIndex % basePaths.length;
     const segments = basePaths[idx];
+    assert.ok(segments !== undefined);
     const canonical = `${segments[0]}/${segments[1]}`;
     const variantPath = formatVariantPath(segments, op.pathVariant);
     const existing = currentContent.get(idx);
@@ -322,7 +323,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
                 concurrency,
                 async (item) => {
                   dispatched.push(item);
-                  await yieldMicrotasks(tickTable[item]);
+                  await yieldMicrotasks(tickTable[item] ?? 0);
                   if (item === failIndex) {
                     dispatchedAtFirstFailure ??= dispatched.length;
                     throw new Error(`boom-${item}`);
@@ -604,12 +605,15 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
 
           const reviewers = effectiveSpecs.map((spec) => {
             const guid = GUID_POOL[spec.guidIndex];
+            assert.ok(guid !== undefined);
+            const alias = ALIAS_BY_GUID[guid];
+            assert.ok(alias !== undefined);
             const id =
               spec.form === 'lower'
                 ? guid.toLowerCase()
                 : spec.form === 'upper'
                   ? guid.toUpperCase()
-                  : ALIAS_BY_GUID[guid];
+                  : alias;
             return { id, isRequired: spec.isRequired };
           });
 
@@ -622,7 +626,9 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
             Array<(typeof effectiveSpecs)[number]>
           >();
           for (const spec of effectiveSpecs) {
-            const key = GUID_POOL[spec.guidIndex].toLowerCase();
+            const guid = GUID_POOL[spec.guidIndex];
+            assert.ok(guid !== undefined);
+            const key = guid.toLowerCase();
             const list = specsByGuid.get(key) ?? [];
             list.push(spec);
             specsByGuid.set(key, list);
@@ -684,7 +690,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
             requestAzureDevOps: <T = unknown>(opts: {
               query?: Record<string, unknown>;
             }) => {
-              const filterValue = String(opts.query?.filterValue ?? '');
+              const filterValue = String(opts.query?.['filterValue'] ?? '');
               const matchedGuid = GUID_POOL.find(
                 (guid) => ALIAS_BY_GUID[guid] === filterValue,
               );
@@ -730,10 +736,15 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
           );
           assert.strictEqual(response.results.length, reviewers.length);
           for (let i = 0; i < reviewers.length; i += 1) {
-            assert.strictEqual(response.results[i].input, reviewers[i].id);
+            const rev = reviewers[i];
+            const spec = effectiveSpecs[i];
+            if (rev === undefined || spec === undefined) {
+              throw new Error(`Missing reviewer spec at index ${i}`);
+            }
+            assert.strictEqual(response.results[i]?.input, rev.id);
             assert.strictEqual(
-              response.results[i].status,
-              effectiveSpecs[i].shouldFail ? 'failed' : 'succeeded',
+              response.results[i]?.status,
+              spec.shouldFail ? 'failed' : 'succeeded',
             );
           }
         },
@@ -879,8 +890,10 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
             group.map((e) => ({
               item: {
                 path: `/${e.path}`,
-                originalObjectId: e.oldOid,
-                objectId: e.newOid,
+                ...(e.oldOid !== undefined
+                  ? { originalObjectId: e.oldOid }
+                  : {}),
+                ...(e.newOid !== undefined ? { objectId: e.newOid } : {}),
               },
             })),
           );
@@ -980,9 +993,11 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
         fc.array(noiseSepArb, { minLength: 3, maxLength: 3 }),
         (segments, prefix, seps) => {
           const canonical = segments.join('/');
-          let messy = prefix + segments[0];
+          const firstSeg = segments[0];
+          assert.ok(firstSeg !== undefined);
+          let messy = prefix + firstSeg;
           for (let i = 1; i < segments.length; i += 1) {
-            messy += seps[i - 1] + segments[i];
+            messy += (seps[i - 1] ?? '/') + (segments[i] ?? '');
           }
 
           const normalized = normalizeRepoPathKey(messy);
@@ -1004,9 +1019,11 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
           assert.strictEqual(plan.requiredHeadFetches.length, 1);
           const staged = stageCommitChanges(changes, headFiles);
           assert.strictEqual(staged.length, 1);
-          assert.strictEqual(staged[0].kind, 'edit');
-          if (staged[0].kind === 'edit') {
-            assert.strictEqual(staged[0].content, 'v2\n');
+          const firstStaged = staged[0];
+          assert.ok(firstStaged !== undefined);
+          assert.strictEqual(firstStaged.kind, 'edit');
+          if (firstStaged.kind === 'edit') {
+            assert.strictEqual(firstStaged.content, 'v2\n');
           }
         },
       ),
@@ -1042,7 +1059,9 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
                     labelInFlight,
                   );
                   try {
-                    await yieldMicrotasks(tickTable[idx % tickTable.length]);
+                    await yieldMicrotasks(
+                      tickTable[idx % tickTable.length] ?? 0,
+                    );
                     return { name: label.name };
                   } finally {
                     labelInFlight -= 1;
@@ -1054,7 +1073,9 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
                   repoInFlight += 1;
                   peakRepoInFlight = Math.max(peakRepoInFlight, repoInFlight);
                   try {
-                    await yieldMicrotasks(tickTable[idx % tickTable.length]);
+                    await yieldMicrotasks(
+                      tickTable[idx % tickTable.length] ?? 0,
+                    );
                     const hex = (idx + 1).toString(16).padStart(12, '0');
                     return {
                       id: `22222222-2222-4222-8222-${hex}`,
@@ -1121,11 +1142,14 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
         async (specs) => {
           const addReviewers = specs.map((spec) => {
             const guid = GUID_POOL[spec.guidIndex];
+            assert.ok(guid !== undefined);
+            const alias = ALIAS_BY_GUID[guid];
+            assert.ok(alias !== undefined);
             return spec.form === 'lower'
               ? guid.toLowerCase()
               : spec.form === 'upper'
                 ? guid.toUpperCase()
-                : ALIAS_BY_GUID[guid];
+                : alias;
           });
 
           const activeByGuid = new Map<string, number>();
@@ -1185,7 +1209,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
             requestAzureDevOps: <T = unknown>(opts: {
               query?: Record<string, unknown>;
             }) => {
-              const filterValue = String(opts.query?.filterValue ?? '');
+              const filterValue = String(opts.query?.['filterValue'] ?? '');
               const matchedGuid = GUID_POOL.find(
                 (guid) => ALIAS_BY_GUID[guid] === filterValue,
               );
@@ -1223,7 +1247,11 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
           );
 
           const expectedUniqueGuids = new Set(
-            specs.map((s) => GUID_POOL[s.guidIndex].toLowerCase()),
+            specs.map((s) => {
+              const guid = GUID_POOL[s.guidIndex];
+              assert.ok(guid !== undefined);
+              return guid.toLowerCase();
+            }),
           );
           assert.strictEqual(maxPerGuidConcurrency, 1);
           assert.deepStrictEqual(writtenGuids, expectedUniqueGuids);

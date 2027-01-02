@@ -31,7 +31,7 @@ void describe(
     const updatedTitle = `Updated PR ${timestamp}-${randomSuffix}`;
 
     before(async () => {
-      projectName = process.env.AZURE_DEVOPS_DEFAULT_PROJECT || '';
+      projectName = process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || '';
       if (!projectName) {
         throw new Error(
           'AZURE_DEVOPS_DEFAULT_PROJECT must be set for this test',
@@ -48,15 +48,16 @@ void describe(
 
       const gitApi = await connection.getGitApi();
 
-      repositoryId = process.env.AZURE_DEVOPS_DEFAULT_REPOSITORY || '';
+      repositoryId = process.env['AZURE_DEVOPS_DEFAULT_REPOSITORY'] || '';
       if (!repositoryId) {
         const repos = await gitApi.getRepositories(projectName);
-        if (!repos || repos.length === 0 || !repos[0].id) {
+        const firstRepo = repos?.[0];
+        if (!firstRepo?.id) {
           throw new Error(
             'No repositories found. Set AZURE_DEVOPS_DEFAULT_REPOSITORY to run pull request integration tests.',
           );
         }
-        repositoryId = repos[0].id;
+        repositoryId = firstRepo.id;
       }
 
       const repository = await gitApi.getRepository(repositoryId, projectName);
@@ -68,8 +69,9 @@ void describe(
         top: 1,
       });
 
-      if (workItems && workItems.length > 0 && workItems[0].id) {
-        workItemId = workItems[0].id;
+      const firstWorkItem = workItems?.[0];
+      if (firstWorkItem?.id) {
+        workItemId = firstWorkItem.id;
       }
       if (!workItemId) {
         throw new Error('No work items found for pull request tests');
@@ -89,14 +91,15 @@ void describe(
         projectName,
       );
 
-      if (!commits || commits.length === 0 || !commits[0].commitId) {
+      const firstCommit = commits?.[0];
+      if (!firstCommit?.commitId) {
         throw new Error('No commits found in repository');
       }
 
       const refUpdate = {
         name: `refs/heads/${uniqueBranchName}`,
         oldObjectId: '0000000000000000000000000000000000000000',
-        newObjectId: commits[0].commitId,
+        newObjectId: firstCommit.commitId,
       };
 
       const updateResult = await gitApi.updateRefs(
@@ -105,11 +108,7 @@ void describe(
         projectName,
       );
 
-      if (
-        !updateResult ||
-        updateResult.length === 0 ||
-        !updateResult[0].success
-      ) {
+      if (!updateResult?.[0]?.success) {
         throw new Error('Failed to create new branch');
       }
 

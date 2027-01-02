@@ -43,8 +43,8 @@ export interface WikiPageContent {
 export interface WikiPageSummary {
   id: number;
   path: string;
-  url?: string;
-  order?: number;
+  url?: string | undefined;
+  order?: number | undefined;
 }
 
 interface WikiPagesBatchResponse {
@@ -53,8 +53,8 @@ interface WikiPagesBatchResponse {
 }
 
 export interface ListWikiPagesPageOptions {
-  top?: number;
-  continuationToken?: string;
+  top?: number | undefined;
+  continuationToken?: string | undefined;
 }
 
 export interface WikiPagesPageResult {
@@ -93,14 +93,14 @@ function extractWikiBatchContinuationToken(response: {
 }
 
 export interface PageUpdateOptions {
-  comment?: string;
+  comment?: string | undefined;
   /** Optional caller-supplied ETag for optimistic concurrency instead of blind read-then-write. */
-  eTag?: string;
+  eTag?: string | undefined;
 }
 
 export interface WikiClientOptions {
-  organizationId?: string;
-  projectId?: string;
+  organizationId?: string | undefined;
+  projectId?: string | undefined;
 }
 
 export function buildGetProjectRequest(params: {
@@ -193,8 +193,8 @@ export function buildUpdateWikiPageRequest(params: {
   readonly pagePath: string;
   readonly apiVersion: string;
   readonly content: WikiPageContent;
-  readonly currentETag?: string;
-  readonly options?: PageUpdateOptions;
+  readonly currentETag?: string | undefined;
+  readonly options?: PageUpdateOptions | undefined;
 }) {
   const normalizedPath = normalizeWikiPagePath(params.pagePath);
   const headers: Record<string, string> = {
@@ -235,8 +235,8 @@ export function buildListWikiPagesBatchRequest(params: {
   readonly project: string;
   readonly wikiId: string;
   readonly apiVersion: string;
-  readonly continuationToken?: string;
-  readonly top?: number;
+  readonly continuationToken?: string | undefined;
+  readonly top?: number | undefined;
 }) {
   return {
     method: 'POST' as const,
@@ -353,10 +353,12 @@ export class WikiClient {
       context: `getting wiki page '${normalizedPath}' in wiki '${wikiId}'`,
     });
 
+    const eTag = extractETag(response.headers);
+    const rawETag = extractRawETag(response.headers);
     return {
       content: response.data,
-      eTag: extractETag(response.headers),
-      rawETag: extractRawETag(response.headers),
+      ...(eTag !== undefined ? { eTag } : {}),
+      ...(rawETag !== undefined ? { rawETag } : {}),
     };
   }
 
@@ -368,7 +370,7 @@ export class WikiClient {
     const page = await this.getPageWithRawETag(projectId, wikiId, pagePath);
     return {
       content: page.content,
-      eTag: page.eTag,
+      ...(page.eTag !== undefined ? { eTag: page.eTag } : {}),
     };
   }
 
@@ -404,9 +406,11 @@ export class WikiClient {
       context: `getting wiki page metadata for '${normalizedPath}' in wiki '${wikiId}'`,
     });
 
+    const eTag = extractETag(response.headers);
+    const rawETag = extractRawETag(response.headers);
     return {
-      eTag: extractETag(response.headers),
-      rawETag: extractRawETag(response.headers),
+      ...(eTag !== undefined ? { eTag } : {}),
+      ...(rawETag !== undefined ? { rawETag } : {}),
     };
   }
 

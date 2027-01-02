@@ -120,12 +120,12 @@ export function normalizeYamlPath(raw: string): string {
 
 export interface CreatePipelineInput {
   readonly name: string;
-  readonly folder?: string;
+  readonly folder?: string | undefined;
   readonly yamlPath: string;
-  readonly repositoryType?: PipelineRepositoryType;
+  readonly repositoryType?: PipelineRepositoryType | undefined;
   readonly repositoryId: string;
-  readonly repositoryName?: string;
-  readonly serviceConnectionId?: string;
+  readonly repositoryName?: string | undefined;
+  readonly serviceConnectionId?: string | undefined;
 }
 
 export interface CreatePipelineRequestBody {
@@ -257,7 +257,7 @@ export function normalizeCreatePipelineResult(
     readonly yamlPath: string;
     readonly repositoryType: PipelineRepositoryType;
     readonly repositoryId: string;
-    readonly repositoryName?: string;
+    readonly repositoryName?: string | undefined;
   },
 ): CreatePipelineResult {
   const record = (
@@ -316,8 +316,8 @@ export function normalizeCreatePipelineResult(
 export interface RenamePipelineInput {
   readonly pipelineId: number;
   readonly newName: string;
-  readonly newFolder?: string;
-  readonly comment?: string;
+  readonly newFolder?: string | undefined;
+  readonly comment?: string | undefined;
 }
 
 export interface RenamePipelineResult {
@@ -406,7 +406,7 @@ export function normalizeRenamePipelineResult(
     readonly previousFolder: string;
     readonly fallbackName: string;
     readonly fallbackFolder: string;
-    readonly comment?: string;
+    readonly comment?: string | undefined;
   },
 ): RenamePipelineResult {
   const webUrl = extractWebHref(updated._links);

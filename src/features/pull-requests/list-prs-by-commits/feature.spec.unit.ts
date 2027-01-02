@@ -32,14 +32,14 @@ void describe('listPrsByCommits handler unit tests', () => {
     });
 
     assert.strictEqual(getPullRequestQuery.mock.callCount(), 1);
-    assert.deepStrictEqual(getPullRequestQuery.mock.calls[0].arguments, [
+    assert.deepStrictEqual(getPullRequestQuery.mock.calls[0]?.arguments, [
       { queries: [{ type: 2, items: ['abcdef12', '12345678'] }] },
       'MyRepo',
       'MyProj',
     ]);
     assert.strictEqual(result.commitCount, 2);
     assert.strictEqual(result.pullRequestCount, 1);
-    assert.strictEqual(result.pullRequests[0].pullRequestId, 12);
+    assert.strictEqual(result.pullRequests[0]?.pullRequestId, 12);
     assert.deepStrictEqual(result.resultsByCommit['12345678'], []);
   });
 

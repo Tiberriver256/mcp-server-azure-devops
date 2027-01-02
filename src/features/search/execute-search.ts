@@ -7,15 +7,15 @@ import type { ToolContext } from '../../shared/session/azure-devops-session.ts';
 import { negotiateSearchApiVersion } from './api-version.ts';
 
 export interface SearchExecutionOptions {
-  readonly organizationId?: string;
-  readonly projectId?: string;
+  readonly organizationId?: string | undefined;
+  readonly projectId?: string | undefined;
 }
 
 export interface SearchRequestParams<TOptions> {
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly apiVersion: string;
   readonly options: TOptions;
-  readonly defaultProject?: string;
+  readonly defaultProject?: string | undefined;
 }
 
 export interface BuiltSearchRequest<TBody> {
@@ -31,8 +31,8 @@ export interface BuiltSearchRequest<TBody> {
  */
 export function resolveSearchProjectId(params: {
   readonly baseUrls: AzureDevOpsBaseUrls;
-  readonly projectId?: string;
-  readonly defaultProject?: string;
+  readonly projectId?: string | undefined;
+  readonly defaultProject?: string | undefined;
   readonly searchLabel: string;
 }): string | undefined {
   const { baseUrls, projectId, defaultProject, searchLabel } = params;

@@ -7,8 +7,8 @@ export type IterationTimeFrame = 'past' | 'current' | 'future';
 
 export interface ListIterationsOptions {
   projectId: string;
-  path?: string;
-  depth?: number;
+  path?: string | undefined;
+  depth?: number | undefined;
 }
 
 export interface IterationNodeAttributes {
@@ -30,8 +30,8 @@ export interface IterationNode {
 
 export interface ListTeamIterationsOptions {
   projectId: string;
-  teamId?: string;
-  timeframe?: IterationTimeFrame;
+  teamId?: string | undefined;
+  timeframe?: IterationTimeFrame | undefined;
 }
 
 export interface TeamIterationAttributes {
@@ -50,8 +50,8 @@ export interface TeamIteration {
 
 export interface GetTeamSettingsOptions {
   projectId: string;
-  teamId?: string;
-  includeAreaPaths?: boolean;
+  teamId?: string | undefined;
+  includeAreaPaths?: boolean | undefined;
 }
 
 export interface TeamSettingsIterationRef {
@@ -62,18 +62,18 @@ export interface TeamSettingsIterationRef {
 }
 
 export interface TeamAreaPathValue {
-  value?: string;
-  includeChildren?: boolean;
+  value?: string | undefined;
+  includeChildren?: boolean | undefined;
 }
 
 export interface TeamAreaPaths {
   field?: {
-    referenceName?: string;
-    url?: string;
+    referenceName?: string | undefined;
+    url?: string | undefined;
   };
-  defaultValue?: string;
+  defaultValue?: string | undefined;
   values: TeamAreaPathValue[];
-  url?: string;
+  url?: string | undefined;
 }
 
 export interface TeamSettingsResult {
@@ -89,10 +89,10 @@ export interface TeamSettingsResult {
 
 export interface GetIterationWorkItemsOptions {
   projectId: string;
-  teamId?: string;
+  teamId?: string | undefined;
   iterationId: string;
-  includeWorkItemDetails?: boolean;
-  fields?: string[];
+  includeWorkItemDetails?: boolean | undefined;
+  fields?: string[] | undefined;
 }
 
 export interface IterationWorkItemsResult {

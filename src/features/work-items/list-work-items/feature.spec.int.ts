@@ -32,7 +32,7 @@ void describe(
       connection = testConnection;
 
       projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
 
       // Create a few work items to ensure we have data to list
       const testPrefix = `List Test ${new Date().toISOString().slice(0, 16)}`;
@@ -80,6 +80,7 @@ void describe(
 
       // Check basic structure of returned work items
       const firstItem = result[0];
+      assert.ok(firstItem);
       assert.notStrictEqual(firstItem.id, undefined);
       assert.notStrictEqual(firstItem.fields, undefined);
 

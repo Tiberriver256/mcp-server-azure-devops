@@ -205,11 +205,11 @@ void describe('pr-commits-core unit tests', () => {
       assert.strictEqual(result.commitCount, 3);
       assert.strictEqual(result.pullRequestCount, 3);
       assert.deepStrictEqual(
-        result.resultsByCommit['aaaa1111'].map((p) => p.pullRequestId),
+        result.resultsByCommit['aaaa1111']?.map((p) => p.pullRequestId),
         [10, 15, 20],
       );
       assert.deepStrictEqual(
-        result.resultsByCommit['bbbb2222'].map((p) => p.pullRequestId),
+        result.resultsByCommit['bbbb2222']?.map((p) => p.pullRequestId),
         [10],
       );
       assert.deepStrictEqual(result.resultsByCommit['cccc3333'], []);

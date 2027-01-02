@@ -49,6 +49,7 @@ void describe(
 
       // Check structure of returned organizations
       const firstOrg = result[0];
+      assert.ok(firstOrg);
       assert.notStrictEqual(firstOrg.id, undefined);
       assert.notStrictEqual(firstOrg.name, undefined);
       assert.notStrictEqual(firstOrg.url, undefined);
@@ -57,6 +58,7 @@ void describe(
       // Extract the organization name from the URL
       const orgUrlParts = config.organizationUrl.split('/');
       const configOrgName = orgUrlParts[orgUrlParts.length - 1];
+      assert.ok(configOrgName !== undefined);
 
       // Find matching organization
       const matchingOrg = result.find(

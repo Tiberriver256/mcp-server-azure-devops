@@ -53,6 +53,9 @@ function buildLinkGraphOracle(
   if (roots.length > 0) {
     for (const edge of edges) {
       const parentId = roots[edge.parentIdx % roots.length];
+      if (parentId === undefined) {
+        continue;
+      }
       relations.push({
         rel: relName,
         source: { id: parentId },

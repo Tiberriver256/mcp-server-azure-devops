@@ -36,7 +36,12 @@ void describe('task-store-core property-based tests', () => {
 
   void it('preserves capacity bound, terminal immutability, and full pagination coverage under arbitrary command sequences', async () => {
     type Cmd =
-      | { kind: 'create'; id: string; dt: number; ttl?: number | null }
+      | {
+          kind: 'create';
+          id: string;
+          dt: number;
+          ttl?: number | null | undefined;
+        }
       | { kind: 'complete'; id: string; dt: number; failed: boolean }
       | { kind: 'cancel'; id: string; dt: number };
 

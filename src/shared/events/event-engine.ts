@@ -98,11 +98,11 @@ export interface EventResourceFeed {
 
 export type WebhookIngestResult =
   | { readonly kind: 'event'; readonly entry: RingBufferEntry<EventOccurrence> }
-  | { readonly kind: 'test'; readonly eventType?: string }
+  | { readonly kind: 'test'; readonly eventType?: string | undefined }
   | {
       readonly kind: 'ignored';
       readonly reason: string;
-      readonly eventType?: string;
+      readonly eventType?: string | undefined;
     };
 
 export type StreamNotificationSender = (
@@ -128,11 +128,11 @@ interface ResourceSubscriptionRecord {
 }
 
 interface ActiveStreamRecord {
-  readonly sessionId?: string;
+  readonly sessionId?: string | undefined;
   readonly eventName: CanonicalEventName;
   readonly filterArgs: Record<string, unknown>;
   readonly sendNotification: StreamNotificationSender;
-  readonly meta?: Record<string, unknown>;
+  readonly meta?: Record<string, unknown> | undefined;
   lastCursor: string;
   lastDeliveredSeq: number;
   replaying: boolean;

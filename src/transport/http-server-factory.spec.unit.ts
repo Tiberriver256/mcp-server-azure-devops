@@ -252,7 +252,7 @@ void describe('createHttpServerFactory credential-scoped shared caches', () => {
         params: { name: 'get_work_item', arguments: { workItemId: i } },
       });
       assert.equal(status, 200);
-      assert.equal(json.error, undefined);
+      assert.equal(json['error'], undefined);
     }
 
     assert.equal(
@@ -317,7 +317,7 @@ void describe('createHttpServerFactory credential-scoped shared caches', () => {
         params: {},
       });
       assert.equal(status, 200);
-      const result = json.result as { tools: Array<{ name: string }> };
+      const result = json['result'] as { tools: Array<{ name: string }> };
       assert.ok(result.tools.some((tool) => tool.name === 'get_work_item'));
     }
 
@@ -525,7 +525,9 @@ void describe('createHttpServerFactory credential-scoped shared caches', () => {
         );
         assert.equal(call1.status, 200);
         const text = JSON.stringify(call1.json);
-        const expectedLabel = name[0].toUpperCase() + name.slice(1);
+        const firstChar = name[0];
+        assert.ok(firstChar !== undefined);
+        const expectedLabel = firstChar.toUpperCase() + name.slice(1);
         assert.match(text, new RegExp(`Work item 42 for ${expectedLabel}`));
       }),
     );

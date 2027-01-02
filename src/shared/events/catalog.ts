@@ -332,19 +332,19 @@ export function matchesEventFilter(
 ): boolean {
   const data = occurrence.data;
 
-  if (typeof args.projectId === 'string') {
+  if (typeof args['projectId'] === 'string') {
     const matchesProject =
-      equalsIgnoreCase(data.project, args.projectId) ||
-      equalsIgnoreCase(data.projectId, args.projectId);
+      equalsIgnoreCase(data['project'], args['projectId']) ||
+      equalsIgnoreCase(data['projectId'], args['projectId']);
     if (!matchesProject) {
       return false;
     }
   }
 
-  if (typeof args.repositoryId === 'string') {
+  if (typeof args['repositoryId'] === 'string') {
     const matchesRepo =
-      equalsIgnoreCase(data.repository, args.repositoryId) ||
-      equalsIgnoreCase(data.repositoryId, args.repositoryId);
+      equalsIgnoreCase(data['repository'], args['repositoryId']) ||
+      equalsIgnoreCase(data['repositoryId'], args['repositoryId']);
     if (!matchesRepo) {
       return false;
     }
@@ -361,57 +361,57 @@ export function matchesEventFilter(
     return undefined;
   };
 
-  if (typeof args.pullRequestId === 'number') {
-    if (toStrictInteger(data.pullRequestId) !== args.pullRequestId) {
+  if (typeof args['pullRequestId'] === 'number') {
+    if (toStrictInteger(data['pullRequestId']) !== args['pullRequestId']) {
       return false;
     }
   }
 
-  if (typeof args.pipelineId === 'number') {
-    if (toStrictInteger(data.pipelineId) !== args.pipelineId) {
+  if (typeof args['pipelineId'] === 'number') {
+    if (toStrictInteger(data['pipelineId']) !== args['pipelineId']) {
       return false;
     }
   }
 
-  if (typeof args.runId === 'number') {
-    if (toStrictInteger(data.runId) !== args.runId) {
+  if (typeof args['runId'] === 'number') {
+    if (toStrictInteger(data['runId']) !== args['runId']) {
       return false;
     }
   }
 
-  if (typeof args.workItemId === 'number') {
-    if (toStrictInteger(data.workItemId) !== args.workItemId) {
+  if (typeof args['workItemId'] === 'number') {
+    if (toStrictInteger(data['workItemId']) !== args['workItemId']) {
       return false;
     }
   }
 
-  if (typeof args.branch === 'string') {
-    const candidateBranch = data.branch ?? data.sourceBranch;
-    if (!matchesBranch(candidateBranch, args.branch)) {
+  if (typeof args['branch'] === 'string') {
+    const candidateBranch = data['branch'] ?? data['sourceBranch'];
+    if (!matchesBranch(candidateBranch, args['branch'])) {
       return false;
     }
   }
 
-  if (typeof args.status === 'string') {
-    if (!equalsIgnoreCase(data.status, args.status)) {
+  if (typeof args['status'] === 'string') {
+    if (!equalsIgnoreCase(data['status'], args['status'])) {
       return false;
     }
   }
 
-  if (typeof args.state === 'string') {
-    if (!equalsIgnoreCase(data.state, args.state)) {
+  if (typeof args['state'] === 'string') {
+    if (!equalsIgnoreCase(data['state'], args['state'])) {
       return false;
     }
   }
 
-  if (typeof args.workItemType === 'string') {
-    if (!equalsIgnoreCase(data.workItemType, args.workItemType)) {
+  if (typeof args['workItemType'] === 'string') {
+    if (!equalsIgnoreCase(data['workItemType'], args['workItemType'])) {
       return false;
     }
   }
 
-  if (typeof args.areaPath === 'string') {
-    if (!matchesAreaPath(data.areaPath, args.areaPath)) {
+  if (typeof args['areaPath'] === 'string') {
+    if (!matchesAreaPath(data['areaPath'], args['areaPath'])) {
       return false;
     }
   }
@@ -427,8 +427,8 @@ export function sanitizeEventOccurrence(
   occurrence: EventOccurrence,
 ): EventOccurrence {
   const data = occurrence.data;
-  const rawTitle = data.title;
-  const rawComment = data.commentPreview;
+  const rawTitle = data['title'];
+  const rawComment = data['commentPreview'];
 
   const needsTitleTrunc =
     typeof rawTitle === 'string' && rawTitle.length > MAX_EVENT_TEXT_LENGTH;

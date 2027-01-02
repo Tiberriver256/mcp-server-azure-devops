@@ -83,14 +83,19 @@ void describe('Round 2 netem resilience invariants (Retry-After, polling watcher
     watcher429.stop();
 
     assert.strictEqual(requests.length, 1);
-    assert.ok(requests[0].startsWith('OPTIONS '));
+    assert.ok(requests[0]?.startsWith('OPTIONS '));
     assert.strictEqual(rateLimits.length, 1);
+    const firstRateLimit = rateLimits[0];
     assert.ok(
-      Number.isFinite(rateLimits[0]) && rateLimits[0] >= MIN_POLL_INTERVAL_MS,
+      firstRateLimit !== undefined &&
+        Number.isFinite(firstRateLimit) &&
+        firstRateLimit >= MIN_POLL_INTERVAL_MS,
     );
+    const firstScheduledDelay = scheduledDelays[0];
     assert.ok(
-      Number.isFinite(scheduledDelays[0]) &&
-        scheduledDelays[0] >= MIN_POLL_INTERVAL_MS,
+      firstScheduledDelay !== undefined &&
+        Number.isFinite(firstScheduledDelay) &&
+        firstScheduledDelay >= MIN_POLL_INTERVAL_MS,
     );
 
     // 2. stop() aborts in-flight signal and prevents follow-up PR subresource requests

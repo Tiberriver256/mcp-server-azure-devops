@@ -22,25 +22,39 @@ import {
 
 const positiveIdArb = fc.integer({ min: 1, max: 1000 });
 
-const workItemRefArb: fc.Arbitrary<WorkItemReference> = fc.record({
-  id: fc.option(positiveIdArb, { nil: undefined }),
-  url: fc.option(fc.constant('https://dev.azure.com/org/_apis/wit/workItems'), {
-    nil: undefined,
-  }),
-});
-
-const relationArb: fc.Arbitrary<WorkItemLink> = fc.record({
-  rel: fc.option(
-    fc.constantFrom(
-      'System.LinkTypes.Hierarchy-Forward',
-      'System.LinkTypes.Related',
-      'System.LinkTypes.Dependency-Forward',
+const workItemRefArb: fc.Arbitrary<WorkItemReference> = fc
+  .record({
+    id: fc.option(positiveIdArb, { nil: undefined }),
+    url: fc.option(
+      fc.constant('https://dev.azure.com/org/_apis/wit/workItems'),
+      {
+        nil: undefined,
+      },
     ),
-    { nil: undefined },
-  ),
-  source: fc.option(workItemRefArb, { nil: undefined }),
-  target: fc.option(workItemRefArb, { nil: undefined }),
-});
+  })
+  .map(({ id, url }) => ({
+    ...(id !== undefined ? { id } : {}),
+    ...(url !== undefined ? { url } : {}),
+  }));
+
+const relationArb: fc.Arbitrary<WorkItemLink> = fc
+  .record({
+    rel: fc.option(
+      fc.constantFrom(
+        'System.LinkTypes.Hierarchy-Forward',
+        'System.LinkTypes.Related',
+        'System.LinkTypes.Dependency-Forward',
+      ),
+      { nil: undefined },
+    ),
+    source: fc.option(workItemRefArb, { nil: undefined }),
+    target: fc.option(workItemRefArb, { nil: undefined }),
+  })
+  .map(({ rel, source, target }) => ({
+    ...(rel !== undefined ? { rel } : {}),
+    ...(source !== undefined ? { source } : {}),
+    ...(target !== undefined ? { target } : {}),
+  }));
 
 void describe('list-work-items query-result properties', () => {
   void it('getQueryWorkItemRefs deduplicates relation targets, preserves first-appearance order, and is idempotent', async () => {

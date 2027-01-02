@@ -62,7 +62,6 @@ export async function getFileContent(
                 ? normalizeGitBranchName(versionDescriptor.version)
                 : versionDescriptor.version,
             versionType: versionDescriptor.versionType,
-            versionOptions: undefined,
           }
         : undefined;
 

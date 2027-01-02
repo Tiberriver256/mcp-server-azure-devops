@@ -14,8 +14,8 @@ interface ManageWorkItemLinkOptions {
   targetWorkItemId: number;
   operation: 'add' | 'remove' | 'update';
   relationType: string;
-  newRelationType?: string;
-  comment?: string;
+  newRelationType?: string | undefined;
+  comment?: string | undefined;
 }
 
 /**

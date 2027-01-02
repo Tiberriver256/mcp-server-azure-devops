@@ -208,17 +208,12 @@ export async function buildBatchGitChangesDiffs(
     entry: GitChange;
   }> = [];
 
-  for (
-    let groupIndex = 0;
-    groupIndex < filteredGroups.length;
-    groupIndex += 1
-  ) {
-    const group = filteredGroups[groupIndex];
-    for (let entryIndex = 0; entryIndex < group.length; entryIndex += 1) {
+  for (const [groupIndex, group] of filteredGroups.entries()) {
+    for (const [entryIndex, entry] of group.entries()) {
       flattened.push({
         groupIndex,
         entryIndex,
-        entry: group[entryIndex],
+        entry,
       });
     }
   }
@@ -301,10 +296,13 @@ export async function buildBatchGitChangesDiffs(
     concurrency,
     async ({ groupIndex, entryIndex, entry }): Promise<void> => {
       throwIfAborted(signal);
-      groupedResults[groupIndex][entryIndex] = await computeEntryDiff(
-        entry,
-        readCachedDiffBlob,
-      );
+      const targetGroup = groupedResults[groupIndex];
+      if (targetGroup !== undefined) {
+        targetGroup[entryIndex] = await computeEntryDiff(
+          entry,
+          readCachedDiffBlob,
+        );
+      }
     },
   );
   throwIfAborted(signal);

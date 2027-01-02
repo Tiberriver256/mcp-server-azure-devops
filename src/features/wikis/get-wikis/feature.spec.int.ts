@@ -28,7 +28,7 @@ void describe(
       }
       connection = testConnection;
       projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
     });
 
     void test('should retrieve wikis from Azure DevOps', async () => {
@@ -41,9 +41,11 @@ void describe(
       assert.notStrictEqual(result, undefined);
       assert.strictEqual(Array.isArray(result), true);
       if (result.length > 0) {
-        assert.notStrictEqual(result[0].name, undefined);
-        assert.notStrictEqual(result[0].id, undefined);
-        assert.notStrictEqual(result[0].type, undefined);
+        const firstWiki = result[0];
+        assert.ok(firstWiki);
+        assert.notStrictEqual(firstWiki.name, undefined);
+        assert.notStrictEqual(firstWiki.id, undefined);
+        assert.notStrictEqual(firstWiki.type, undefined);
       }
     });
   },

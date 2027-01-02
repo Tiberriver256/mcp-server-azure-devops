@@ -13,61 +13,61 @@ export interface AzureDevOpsConfig {
    * Authentication method to use (pat, azure-identity, azure-cli)
    * @default 'azure-identity'
    */
-  authMethod?: AuthenticationMethod;
+  authMethod?: AuthenticationMethod | undefined;
 
   /**
    * Personal Access Token for authentication (required for PAT authentication)
    */
-  personalAccessToken?: string;
+  personalAccessToken?: string | undefined;
 
   /**
    * Optional default project to use when not specified
    */
-  defaultProject?: string;
+  defaultProject?: string | undefined;
 
   /**
    * Optional API version to use (defaults to latest)
    */
-  apiVersion?: string;
+  apiVersion?: string | undefined;
 
   /**
    * Optional list of toolsets to enable (e.g., ['work-items', 'pull-requests'] or ['all'])
    */
-  toolsets?: readonly string[];
+  toolsets?: readonly string[] | undefined;
 
   /**
    * Optional explicit allowlist of tool names to enable
    */
-  enabledTools?: readonly string[];
+  enabledTools?: readonly string[] | undefined;
 
   /**
    * Optional explicit denylist of tool names to disable
    */
-  disabledTools?: readonly string[];
+  disabledTools?: readonly string[] | undefined;
 
   /**
    * When true, only tools explicitly marked read-only are exposed and callable
    */
-  readOnly?: boolean;
+  readOnly?: boolean | undefined;
 
   /**
    * When true (default), untrusted external text is wrapped in spotlighting
    * delimiters to mitigate indirect prompt injection.
    * @default true
    */
-  spotlighting?: boolean;
+  spotlighting?: boolean | undefined;
 
   /**
    * Minimum polling interval in milliseconds for opt-in event resource watchers.
    * @default 30000
    */
-  eventPollIntervalMs?: number;
+  eventPollIntervalMs?: number | undefined;
 
   /**
    * Maximum bounded ring-buffer capacity for MCP events.
    * @default 1000
    */
-  eventBufferSize?: number;
+  eventBufferSize?: number | undefined;
 
   /**
    * When true (default), `tools/list` synthesizes process-aware `outputSchema`
@@ -75,14 +75,14 @@ export interface AzureDevOpsConfig {
    * types and pre-warms per-type form-layout caches.
    * @default true
    */
-  dynamicWorkItemSchemas?: boolean;
+  dynamicWorkItemSchemas?: boolean | undefined;
 
   /**
    * Active MCP transport mode. Used to restrict local-only capabilities such as
    * `roots/list` workspace inference strictly to stdio sessions.
    * @default 'stdio'
    */
-  transport?: 'stdio' | 'http';
+  transport?: 'stdio' | 'http' | undefined;
 
   /**
    * When true (default), the server advertises MCP Tasks (`capabilities.tasks`,
@@ -90,5 +90,5 @@ export interface AzureDevOpsConfig {
    * stateless HTTP mode where per-request server instances close immediately.
    * @default true
    */
-  supportsTasks?: boolean;
+  supportsTasks?: boolean | undefined;
 }

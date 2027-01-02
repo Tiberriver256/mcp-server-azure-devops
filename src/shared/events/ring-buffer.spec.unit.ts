@@ -169,7 +169,9 @@ void describe('BoundedRingBuffer', () => {
     const read = buf.readSince(boot.cursor, 10);
     assert.equal(read.truncated, true);
     assert.equal(read.items.length, 10);
-    assert.equal(read.items[0].item, 5);
+    const firstItem = read.items[0];
+    assert.ok(firstItem !== undefined);
+    assert.equal(firstItem.item, 5);
     assert.equal(read.hasMore, true);
   });
 });

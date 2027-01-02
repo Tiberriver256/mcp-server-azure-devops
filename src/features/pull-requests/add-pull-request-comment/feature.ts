@@ -109,7 +109,9 @@ export async function addPullRequestComment(
     const comment: Comment = {
       content: options.content,
       commentType: CommentType.Text, // Default to Text type
-      parentCommentId: options.parentCommentId,
+      ...(options.parentCommentId !== undefined
+        ? { parentCommentId: options.parentCommentId }
+        : {}),
     };
 
     // Case 1: Add comment to an existing thread
@@ -126,10 +128,14 @@ export async function addPullRequestComment(
         throw new Error('Failed to create pull request comment');
       }
 
+      const { commentType: rawCommentType, ...restComment } = createdComment;
+      const mappedCommentType = transformCommentType(rawCommentType);
       return {
         comment: {
-          ...createdComment,
-          commentType: transformCommentType(createdComment.commentType),
+          ...restComment,
+          ...(mappedCommentType !== undefined
+            ? { commentType: mappedCommentType }
+            : {}),
         },
       };
     }
@@ -166,7 +172,7 @@ export async function addPullRequestComment(
       // Create thread with comment
       const thread: GitPullRequestCommentThread = {
         comments: [comment],
-        status: threadStatus,
+        ...(threadStatus !== undefined ? { status: threadStatus } : {}),
       };
 
       // Add file context if specified (file comment)
@@ -208,28 +214,44 @@ export async function addPullRequestComment(
         project,
       );
 
+      const firstComment = createdThread?.comments?.[0];
       if (
         !createdThread ||
         !createdThread.comments ||
-        createdThread.comments.length === 0
+        firstComment === undefined
       ) {
         throw new Error('Failed to create pull request comment thread');
       }
 
+      const { commentType: firstRawType, ...firstCommentRest } = firstComment;
+      const firstCommentType = transformCommentType(firstRawType);
+      const {
+        status: rawThreadStatus,
+        comments: rawThreadComments,
+        ...restThread
+      } = createdThread;
+      const mappedThreadStatus = transformCommentThreadStatus(rawThreadStatus);
+
       return {
         comment: {
-          ...createdThread.comments[0],
-          commentType: transformCommentType(
-            createdThread.comments[0].commentType,
-          ),
+          ...firstCommentRest,
+          ...(firstCommentType !== undefined
+            ? { commentType: firstCommentType }
+            : {}),
         },
         thread: {
-          ...createdThread,
-          status: transformCommentThreadStatus(createdThread.status),
-          comments: createdThread.comments?.map((comment) => ({
-            ...comment,
-            commentType: transformCommentType(comment.commentType),
-          })),
+          ...restThread,
+          ...(mappedThreadStatus !== undefined
+            ? { status: mappedThreadStatus }
+            : {}),
+          comments: rawThreadComments.map((threadComment) => {
+            const { commentType: rawType, ...rest } = threadComment;
+            const mappedType = transformCommentType(rawType);
+            return {
+              ...rest,
+              ...(mappedType !== undefined ? { commentType: mappedType } : {}),
+            };
+          }),
         },
       };
     }

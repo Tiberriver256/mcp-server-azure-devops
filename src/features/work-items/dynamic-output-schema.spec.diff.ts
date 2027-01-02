@@ -399,7 +399,7 @@ void describe('dynamic-output-schema differential contract tests', () => {
       ],
       catalog,
     );
-    assert.ok(enriched.outputSchema);
+    assert.ok(enriched?.outputSchema);
 
     const validate = new AjvJsonSchemaValidator().getValidator(
       enriched.outputSchema,

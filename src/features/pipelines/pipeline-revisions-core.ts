@@ -52,8 +52,8 @@ export interface ValidatedPipelineRevisionsInput {
  */
 export function validatePipelineRevisionsInput(input: {
   readonly pipelineId: number;
-  readonly top?: number;
-  readonly order?: PipelineRevisionOrder;
+  readonly top?: number | undefined;
+  readonly order?: PipelineRevisionOrder | undefined;
 }): ValidatedPipelineRevisionsInput {
   if (!Number.isInteger(input.pipelineId) || input.pipelineId <= 0) {
     throw new AzureDevOpsValidationError(

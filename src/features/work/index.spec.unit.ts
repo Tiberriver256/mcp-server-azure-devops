@@ -89,7 +89,7 @@ void describe('workFeature registration & schemas unit', () => {
       );
       const def = tool.toDefinition();
       assert.strictEqual(
-        def.outputSchema?.type,
+        def.outputSchema?.['type'],
         'object',
         `${name}.outputSchema.type`,
       );

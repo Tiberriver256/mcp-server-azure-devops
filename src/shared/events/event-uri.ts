@@ -126,22 +126,30 @@ export function extractOrganizationFromUrl(
   const projectLower = projectHint?.toLowerCase();
   if (projectLower) {
     for (let i = 1; i < segments.length; i += 1) {
-      if (segments[i].toLowerCase() === projectLower) {
-        const candidate = segments[i - 1];
-        if (candidate.toLowerCase() !== 'tfs') {
-          return candidate;
-        }
+      const seg = segments[i];
+      const candidate = segments[i - 1];
+      if (
+        seg !== undefined &&
+        candidate !== undefined &&
+        seg.toLowerCase() === projectLower &&
+        candidate.toLowerCase() !== 'tfs'
+      ) {
+        return candidate;
       }
     }
   }
 
   for (let i = 1; i < segments.length; i += 1) {
-    const segLower = segments[i].toLowerCase();
+    const seg = segments[i];
+    const prev = segments[i - 1];
+    if (seg === undefined || prev === undefined) {
+      continue;
+    }
+    const segLower = seg.toLowerCase();
     if (segLower === '_apis' || segLower === '_git') {
-      const prev = segments[i - 1];
       if (projectLower && prev.toLowerCase() === projectLower && i > 1) {
         const candidate = segments[i - 2];
-        if (candidate.toLowerCase() !== 'tfs') {
+        if (candidate !== undefined && candidate.toLowerCase() !== 'tfs') {
           return candidate;
         }
       } else if (prev.toLowerCase() !== 'tfs') {
@@ -274,18 +282,18 @@ function matchesOrganization(
   data: Record<string, unknown>,
 ): boolean {
   const explicitOrg =
-    typeof data.organization === 'string' && data.organization.length > 0
-      ? data.organization
+    typeof data['organization'] === 'string' && data['organization'].length > 0
+      ? data['organization']
       : undefined;
   const projectHint =
-    typeof data.project === 'string' && data.project.length > 0
-      ? data.project
-      : typeof data.projectId === 'string' && data.projectId.length > 0
-        ? data.projectId
+    typeof data['project'] === 'string' && data['project'].length > 0
+      ? data['project']
+      : typeof data['projectId'] === 'string' && data['projectId'].length > 0
+        ? data['projectId']
         : undefined;
   const urlOrg =
-    !explicitOrg && typeof data.url === 'string' && data.url.length > 0
-      ? extractOrganizationFromUrl(data.url, projectHint)
+    !explicitOrg && typeof data['url'] === 'string' && data['url'].length > 0
+      ? extractOrganizationFromUrl(data['url'], projectHint)
       : undefined;
   const candidate = explicitOrg ?? urlOrg;
   if (!candidate) {
@@ -300,14 +308,14 @@ function matchesProject(
 ): boolean {
   const target = project.toLowerCase();
   if (
-    typeof data.project === 'string' &&
-    data.project.toLowerCase() === target
+    typeof data['project'] === 'string' &&
+    data['project'].toLowerCase() === target
   ) {
     return true;
   }
   if (
-    typeof data.projectId === 'string' &&
-    data.projectId.toLowerCase() === target
+    typeof data['projectId'] === 'string' &&
+    data['projectId'].toLowerCase() === target
   ) {
     return true;
   }
@@ -336,17 +344,17 @@ export function matchesEventResourceUri(
       return (
         (occurrence.name === 'ado.pull_request.updated' ||
           occurrence.name === 'ado.pull_request.checks_changed') &&
-        toStrictInteger(data.pullRequestId) === parsed.pullRequestId
+        toStrictInteger(data['pullRequestId']) === parsed.pullRequestId
       );
     case 'pipeline':
       return (
         occurrence.name === 'ado.pipeline.run_state_changed' &&
-        toStrictInteger(data.runId) === parsed.runId
+        toStrictInteger(data['runId']) === parsed.runId
       );
     case 'work-item':
       return (
         occurrence.name === 'ado.work_item.updated' &&
-        toStrictInteger(data.workItemId) === parsed.workItemId
+        toStrictInteger(data['workItemId']) === parsed.workItemId
       );
   }
 }
@@ -377,6 +385,9 @@ export function parseCursor(cursor: string): ParsedCursor | null {
   }
   const epoch = match[1];
   const seqStr = match[2];
+  if (epoch === undefined || seqStr === undefined) {
+    return null;
+  }
   // Reject leading zeros on multi-digit sequence numbers to keep canonical form
   if (seqStr.length > 1 && seqStr.startsWith('0')) {
     return null;

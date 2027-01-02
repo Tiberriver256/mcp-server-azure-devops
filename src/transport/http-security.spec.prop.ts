@@ -191,9 +191,13 @@ void describe('HTTP transport security and event store Hegel stateful & property
               },
             });
             for (let j = 0; j < replayed.length; j += 1) {
-              assert.ok(replayed[j] > lastSeq);
+              const current = replayed[j];
+              assert.ok(current !== undefined);
+              assert.ok(current > lastSeq);
               if (j > 0) {
-                assert.ok(replayed[j] > replayed[j - 1]);
+                const prev = replayed[j - 1];
+                assert.ok(prev !== undefined);
+                assert.ok(current > prev);
               }
             }
           } catch {

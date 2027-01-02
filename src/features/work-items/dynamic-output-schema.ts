@@ -88,7 +88,7 @@ export interface BuildProjectWorkItemFieldCatalogParams {
 
 export interface McpListedToolLike {
   readonly name: string;
-  readonly outputSchema?: Record<string, unknown>;
+  readonly outputSchema?: Record<string, unknown> | undefined;
   readonly [key: string]: unknown;
 }
 
@@ -547,7 +547,7 @@ function replaceAtPath(
   depth = 0,
 ): Record<string, unknown> | undefined {
   const key = path[depth];
-  if (!Object.hasOwn(root, key)) {
+  if (key === undefined || !Object.hasOwn(root, key)) {
     return undefined;
   }
   const current = root[key];

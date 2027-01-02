@@ -28,11 +28,11 @@ export const SUBSCRIPTION_ID_META_KEY =
   'io.modelcontextprotocol/subscriptionId';
 
 export interface EventEngineConfigInput {
-  readonly pollIntervalMs?: number;
-  readonly maxSubscriptionsPerSession?: number;
-  readonly maxGlobalWatchers?: number;
-  readonly maxActiveStreamsPerSession?: number;
-  readonly maxGlobalStreams?: number;
+  readonly pollIntervalMs?: number | undefined;
+  readonly maxSubscriptionsPerSession?: number | undefined;
+  readonly maxGlobalWatchers?: number | undefined;
+  readonly maxActiveStreamsPerSession?: number | undefined;
+  readonly maxGlobalStreams?: number | undefined;
 }
 
 export interface ResolvedEventEngineConfig {
@@ -65,7 +65,7 @@ export interface ParsedOpenStreamRequest {
   readonly filterArgs: Record<string, unknown>;
   readonly grantedHeartbeatMs: number;
   readonly cursor: string | null;
-  readonly meta?: Record<string, unknown>;
+  readonly meta?: Record<string, unknown> | undefined;
 }
 
 export interface ParsedReadEventResourceRequest {
@@ -97,10 +97,12 @@ export interface ResourceSubscriptionPlanInput {
   readonly closed: boolean;
   readonly sessionId: string;
   readonly uri: string;
-  readonly existingSessionKeys?: Readonly<{
-    has(key: string): boolean;
-    readonly size: number;
-  }>;
+  readonly existingSessionKeys?:
+    | Readonly<{
+        has(key: string): boolean;
+        readonly size: number;
+      }>
+    | undefined;
   readonly activeWatcherCount: number;
   readonly maxSubscriptionsPerSession: number;
   readonly maxGlobalWatchers: number;
@@ -134,7 +136,7 @@ export type ResourceSubscriptionDecision =
     };
 
 export interface StreamQuotaInput {
-  readonly sessionId?: string;
+  readonly sessionId?: string | undefined;
   readonly currentSessionStreams: number;
   readonly activeGlobalStreams: number;
   readonly maxActiveStreamsPerSession: number;
@@ -253,7 +255,7 @@ export function parsePollEventsRequest(
     );
   }
 
-  const name = rawParams.name;
+  const name = rawParams['name'];
   if (typeof name !== 'string' || name.length === 0) {
     throw new EventsProtocolError(
       EventsErrorCode.InvalidParams,
@@ -269,25 +271,25 @@ export function parsePollEventsRequest(
     );
   }
 
-  const filterArgs = validateEventFilterArguments(name, rawParams.arguments);
+  const filterArgs = validateEventFilterArguments(name, rawParams['arguments']);
 
   let maxEvents = DEFAULT_MAX_POLL_EVENTS;
-  if (rawParams.maxEvents !== undefined) {
+  if (rawParams['maxEvents'] !== undefined) {
     if (
-      typeof rawParams.maxEvents !== 'number' ||
-      !Number.isInteger(rawParams.maxEvents) ||
-      rawParams.maxEvents < 1
+      typeof rawParams['maxEvents'] !== 'number' ||
+      !Number.isInteger(rawParams['maxEvents']) ||
+      rawParams['maxEvents'] < 1
     ) {
       throw new EventsProtocolError(
         EventsErrorCode.InvalidParams,
         'maxEvents must be a positive integer',
-        { maxEvents: rawParams.maxEvents },
+        { maxEvents: rawParams['maxEvents'] },
       );
     }
-    maxEvents = Math.min(rawParams.maxEvents, MAX_POLL_EVENTS);
+    maxEvents = Math.min(rawParams['maxEvents'], MAX_POLL_EVENTS);
   }
 
-  const rawCursor = rawParams.cursor;
+  const rawCursor = rawParams['cursor'];
   let cursor: string | null;
   if (rawCursor === null || rawCursor === undefined) {
     cursor = null;
@@ -326,7 +328,7 @@ export function parseOpenStreamRequest(
     );
   }
 
-  const name = rawParams.name;
+  const name = rawParams['name'];
   if (typeof name !== 'string' || name.length === 0) {
     throw new EventsProtocolError(
       EventsErrorCode.InvalidParams,
@@ -342,28 +344,28 @@ export function parseOpenStreamRequest(
     );
   }
 
-  const filterArgs = validateEventFilterArguments(name, rawParams.arguments);
+  const filterArgs = validateEventFilterArguments(name, rawParams['arguments']);
 
   let grantedHeartbeatMs = DEFAULT_HEARTBEAT_MS;
-  if (rawParams.heartbeatMs !== undefined) {
+  if (rawParams['heartbeatMs'] !== undefined) {
     if (
-      typeof rawParams.heartbeatMs !== 'number' ||
-      !Number.isFinite(rawParams.heartbeatMs) ||
-      rawParams.heartbeatMs <= 0
+      typeof rawParams['heartbeatMs'] !== 'number' ||
+      !Number.isFinite(rawParams['heartbeatMs']) ||
+      rawParams['heartbeatMs'] <= 0
     ) {
       throw new EventsProtocolError(
         EventsErrorCode.InvalidParams,
         'heartbeatMs must be a positive number',
-        { heartbeatMs: rawParams.heartbeatMs },
+        { heartbeatMs: rawParams['heartbeatMs'] },
       );
     }
     grantedHeartbeatMs = Math.min(
       MAX_HEARTBEAT_MS,
-      Math.max(MIN_HEARTBEAT_MS, Math.trunc(rawParams.heartbeatMs)),
+      Math.max(MIN_HEARTBEAT_MS, Math.trunc(rawParams['heartbeatMs'])),
     );
   }
 
-  const rawCursor = rawParams.cursor;
+  const rawCursor = rawParams['cursor'];
   let cursor: string | null = null;
   if (rawCursor !== null && rawCursor !== undefined) {
     if (typeof rawCursor !== 'string' || !parseCursor(rawCursor)) {
@@ -393,8 +395,8 @@ export function parseOpenStreamRequest(
 export function parseReadEventResourceRequest(
   uri: string,
   options: {
-    readonly cursor?: string | null;
-    readonly maxEvents?: number;
+    readonly cursor?: string | null | undefined;
+    readonly maxEvents?: number | undefined;
   } = {},
 ): ParsedReadEventResourceRequest {
   const parsedUri = parseEventResourceUri(uri);

@@ -167,10 +167,11 @@ void describe('shared pure api-version and request builders Hegel invariants', (
         }
 
         // Transitivity across all 3 tuples sorted into non-decreasing order
-        const sorted = [a, b, c].sort(compareApiVersions);
-        const s01 = compareApiVersions(sorted[0], sorted[1]);
-        const s12 = compareApiVersions(sorted[1], sorted[2]);
-        const s02 = compareApiVersions(sorted[0], sorted[2]);
+        const [s0, s1, s2] = [a, b, c].sort(compareApiVersions);
+        assert.ok(s0 !== undefined && s1 !== undefined && s2 !== undefined);
+        const s01 = compareApiVersions(s0, s1);
+        const s12 = compareApiVersions(s1, s2);
+        const s02 = compareApiVersions(s0, s2);
         assert.ok(s01 <= 0 && s12 <= 0 && s02 <= 0);
         if (s01 < 0 || s12 < 0) {
           assert.ok(s02 < 0);

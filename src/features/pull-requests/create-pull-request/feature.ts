@@ -68,17 +68,27 @@ export async function createPullRequest(
     // Create the pull request object
     const pullRequest: PullRequest = {
       title: options.title,
-      description: options.description,
+      ...(options.description !== undefined
+        ? { description: options.description }
+        : {}),
       sourceRefName: normalizeGitFullRef(options.sourceRefName),
       targetRefName: normalizeGitFullRef(options.targetRefName),
       isDraft: options.isDraft || false,
-      workItemRefs: options.workItemRefs?.map((id) => ({
-        id: id.toString(),
-      })),
-      reviewers: resolvedReviewerIds?.map((reviewerId) => ({
-        id: reviewerId,
-        isRequired: true,
-      })),
+      ...(options.workItemRefs !== undefined
+        ? {
+            workItemRefs: options.workItemRefs.map((id) => ({
+              id: id.toString(),
+            })),
+          }
+        : {}),
+      ...(resolvedReviewerIds !== undefined
+        ? {
+            reviewers: resolvedReviewerIds.map((reviewerId) => ({
+              id: reviewerId,
+              isRequired: true,
+            })),
+          }
+        : {}),
     };
 
     if (options.additionalProperties) {

@@ -29,16 +29,22 @@ function oracleSortBuildIds(builds: readonly Build[], top: number): number[] {
 
 void describe('my-pipeline-runs differential tests and AJV outputSchema validation', () => {
   void it('matches independent sort/slice oracle across randomized builds', async () => {
-    const buildArb: fc.Arbitrary<Build> = fc.record({
-      id: fc.integer({ min: 1, max: 10_000 }),
-      status: fc.constantFrom(1, 2, 32),
-      queueTime: fc.option(
-        fc
-          .integer({ min: 1_577_836_800_000, max: 1_893_456_000_000 })
-          .map((ms) => new Date(ms)),
-        { nil: undefined },
-      ),
-    });
+    const buildArb: fc.Arbitrary<Build> = fc
+      .record({
+        id: fc.integer({ min: 1, max: 10_000 }),
+        status: fc.constantFrom(1, 2, 32),
+        queueTime: fc.option(
+          fc
+            .integer({ min: 1_577_836_800_000, max: 1_893_456_000_000 })
+            .map((ms) => new Date(ms)),
+          { nil: undefined },
+        ),
+      })
+      .map(({ id, status, queueTime }) => ({
+        id,
+        status,
+        ...(queueTime !== undefined ? { queueTime } : {}),
+      }));
 
     await fc.assert(
       fc.property(

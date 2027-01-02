@@ -74,7 +74,7 @@ void describe('listOrganizations', () => {
     assert.deepStrictEqual(orgs, [
       { id: 'id-1', name: 'org-one', url: 'https://dev.azure.com/org-one' },
     ]);
-    assert.ok(urls[1].includes('memberId=user-alias-123'));
+    assert.ok(urls[1]?.includes('memberId=user-alias-123'));
   });
 
   void it('rejects on-premises Azure DevOps Server URLs', async () => {

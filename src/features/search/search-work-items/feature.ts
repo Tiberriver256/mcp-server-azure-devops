@@ -13,7 +13,7 @@ export function buildWorkItemSearchRequest(params: {
   readonly baseUrls: AzureDevOpsBaseUrls;
   readonly apiVersion: string;
   readonly options: SearchWorkItemsOptions;
-  readonly defaultProject?: string;
+  readonly defaultProject?: string | undefined;
 }): {
   readonly method: 'POST';
   readonly url: string;
@@ -30,16 +30,32 @@ export function buildWorkItemSearchRequest(params: {
 
   const searchRequest: WorkItemSearchRequest = {
     searchText: options.searchText,
-    $skip: options.skip,
-    $top: options.top,
+    ...(options.skip !== undefined ? { $skip: options.skip } : {}),
+    ...(options.top !== undefined ? { $top: options.top } : {}),
     filters: {
       ...(effectiveProjectId
         ? { 'System.TeamProject': [effectiveProjectId] }
         : {}),
-      ...options.filters,
+      ...(options.filters?.['System.TeamProject'] !== undefined
+        ? { 'System.TeamProject': options.filters['System.TeamProject'] }
+        : {}),
+      ...(options.filters?.['System.WorkItemType'] !== undefined
+        ? { 'System.WorkItemType': options.filters['System.WorkItemType'] }
+        : {}),
+      ...(options.filters?.['System.State'] !== undefined
+        ? { 'System.State': options.filters['System.State'] }
+        : {}),
+      ...(options.filters?.['System.AssignedTo'] !== undefined
+        ? { 'System.AssignedTo': options.filters['System.AssignedTo'] }
+        : {}),
+      ...(options.filters?.['System.AreaPath'] !== undefined
+        ? { 'System.AreaPath': options.filters['System.AreaPath'] }
+        : {}),
     },
-    includeFacets: options.includeFacets,
-    $orderBy: options.orderBy,
+    ...(options.includeFacets !== undefined
+      ? { includeFacets: options.includeFacets }
+      : {}),
+    ...(options.orderBy !== undefined ? { $orderBy: options.orderBy } : {}),
   };
 
   const searchUrl = effectiveProjectId

@@ -157,8 +157,8 @@ export function compileAnalyticsMetricPreset(
         apply,
         orderby: 'TotalRuns desc',
         enrichRow: (row) => {
-          const total = asFiniteNumber(row.TotalRuns);
-          const succeeded = asFiniteNumber(row.SucceededRuns);
+          const total = asFiniteNumber(row['TotalRuns']);
+          const succeeded = asFiniteNumber(row['SucceededRuns']);
           return {
             ...row,
             PassRatePercent: roundPercent(succeeded, total),
@@ -203,10 +203,10 @@ export function compileAnalyticsMetricPreset(
         entitySet: 'TestResultsDaily',
         apply,
         orderby: 'FlakyCount desc',
-        filterRow: (row) => asFiniteNumber(row.FlakyCount) > 0,
+        filterRow: (row) => asFiniteNumber(row['FlakyCount']) > 0,
         enrichRow: (row) => {
-          const total = asFiniteNumber(row.TotalResults);
-          const flaky = asFiniteNumber(row.FlakyCount);
+          const total = asFiniteNumber(row['TotalResults']);
+          const flaky = asFiniteNumber(row['FlakyCount']);
           return {
             ...row,
             FlakyRatePercent: roundPercent(flaky, total),
@@ -231,10 +231,10 @@ export function compileAnalyticsMetricPreset(
         entitySet: 'TestResultsDaily',
         apply,
         orderby: 'FailedCount desc',
-        filterRow: (row) => asFiniteNumber(row.FailedCount) > 0,
+        filterRow: (row) => asFiniteNumber(row['FailedCount']) > 0,
         enrichRow: (row) => {
-          const total = asFiniteNumber(row.TotalResults);
-          const failed = asFiniteNumber(row.FailedCount);
+          const total = asFiniteNumber(row['TotalResults']);
+          const failed = asFiniteNumber(row['FailedCount']);
           return {
             ...row,
             FailRatePercent: roundPercent(failed, total),

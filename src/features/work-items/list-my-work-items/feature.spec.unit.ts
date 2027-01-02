@@ -110,8 +110,8 @@ void describe('listMyWorkItems handler unit tests', () => {
     });
     assert.strictEqual(result.mode, 'recent_activity');
     assert.strictEqual(result.count, 1);
-    assert.strictEqual(result.items[0].id, 55);
-    assert.strictEqual(result.items[0].activityType, 'edited');
+    assert.strictEqual(result.items[0]?.id, 55);
+    assert.strictEqual(result.items[0]?.activityType, 'edited');
   });
 
   void it('maps authentication, not-found, and generic errors to AzureDevOpsError subclasses', async () => {
@@ -169,8 +169,8 @@ void describe('listMyWorkItems handler unit tests', () => {
     );
     const progressCalls: Array<{
       progress: number;
-      total?: number;
-      message?: string;
+      total?: number | undefined;
+      message?: string | undefined;
     }> = [];
 
     const connection = {
@@ -244,6 +244,7 @@ void describe('listMyWorkItems handler unit tests', () => {
       // Default pagination: skip=0, top=50 -> wiqlTop=51
       await listMyWorkItems(connection, { mode, projectId: 'Demo' });
       const defaultCall = queryByWiql.mock.calls[0];
+      assert.ok(defaultCall);
       assert.strictEqual(defaultCall.arguments.length, 4);
       assert.strictEqual(defaultCall.arguments[2], undefined);
       assert.strictEqual(defaultCall.arguments[3], 51);
@@ -256,6 +257,7 @@ void describe('listMyWorkItems handler unit tests', () => {
         top: 25,
       });
       const customCall = queryByWiql.mock.calls[1];
+      assert.ok(customCall);
       assert.strictEqual(customCall.arguments.length, 4);
       assert.strictEqual(customCall.arguments[3], 36);
     }
@@ -299,7 +301,7 @@ void describe('listMyWorkItems handler unit tests', () => {
       skip: 2,
       top: 3,
     });
-    assert.strictEqual(exactQueryByWiql.mock.calls[0].arguments[3], 6);
+    assert.strictEqual(exactQueryByWiql.mock.calls[0]?.arguments[3], 6);
     assert.strictEqual(exactResult.count, 3);
     assert.strictEqual(exactResult.totalCount, 5);
     assert.strictEqual(exactResult.hasMore, false);
@@ -335,7 +337,7 @@ void describe('listMyWorkItems handler unit tests', () => {
       skip: 2,
       top: 3,
     });
-    assert.strictEqual(truncatedQueryByWiql.mock.calls[0].arguments[3], 6);
+    assert.strictEqual(truncatedQueryByWiql.mock.calls[0]?.arguments[3], 6);
     assert.strictEqual(truncatedResult.count, 3);
     assert.strictEqual(truncatedResult.totalCount, undefined);
     assert.strictEqual('totalCount' in truncatedResult, false);
@@ -367,7 +369,7 @@ void describe('listMyWorkItems handler unit tests', () => {
       skip: 10,
       top: 5,
     });
-    assert.strictEqual(queryByWiql.mock.calls[0].arguments[3], 16);
+    assert.strictEqual(queryByWiql.mock.calls[0]?.arguments[3], 16);
     assert.deepStrictEqual(result, {
       mode: 'assigned',
       count: 0,
@@ -414,7 +416,7 @@ void describe('listMyWorkItems handler unit tests', () => {
       top: 50,
     });
     assert.strictEqual(
-      queryByWiqlCeiling.mock.calls[0].arguments[3],
+      queryByWiqlCeiling.mock.calls[0]?.arguments[3],
       MAX_WIQL_TOP,
     );
     assert.strictEqual(ceilingResult.count, 50);
@@ -444,7 +446,7 @@ void describe('listMyWorkItems handler unit tests', () => {
       top: 50,
     });
     assert.strictEqual(
-      queryByWiqlPartial.mock.calls[0].arguments[3],
+      queryByWiqlPartial.mock.calls[0]?.arguments[3],
       MAX_WIQL_TOP,
     );
     assert.strictEqual(partialResult.count, 30);

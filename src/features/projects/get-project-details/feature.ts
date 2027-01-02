@@ -94,11 +94,11 @@ function mapWorkItemTypeField(
  */
 export interface GetProjectDetailsOptions {
   projectId: string;
-  includeProcess?: boolean;
-  includeWorkItemTypes?: boolean;
-  includeFields?: boolean;
-  includeTeams?: boolean;
-  expandTeamIdentity?: boolean;
+  includeProcess?: boolean | undefined;
+  includeWorkItemTypes?: boolean | undefined;
+  includeFields?: boolean | undefined;
+  includeTeams?: boolean | undefined;
+  expandTeamIdentity?: boolean | undefined;
 }
 
 /**
@@ -133,7 +133,7 @@ interface ProcessInfo {
 interface WorkItemTypeInfo {
   name: string;
   referenceName: string;
-  description?: string;
+  description?: string | undefined;
   isDisabled: boolean;
   states?: {
     name: string;
@@ -147,7 +147,7 @@ interface WorkItemTypeInfo {
     required?: boolean;
     isIdentity?: boolean;
     isPicklist?: boolean;
-    description?: string;
+    description?: string | undefined;
   }[];
 }
 
@@ -170,7 +170,7 @@ interface ProjectDetails extends TeamProject {
 export async function getProjectDetails(
   connection: WebApi,
   options: GetProjectDetailsOptions,
-  execution?: { readonly signal?: AbortSignal },
+  execution?: { readonly signal?: AbortSignal | undefined },
 ): Promise<ProjectDetails> {
   try {
     throwIfAborted(execution?.signal);
@@ -279,7 +279,8 @@ export async function getProjectDetails(
     if (includeProcess) {
       // Get the process template ID from the project capabilities
       const processTemplateId =
-        project.capabilities?.processTemplate?.templateTypeId || 'unknown';
+        project.capabilities?.['processTemplate']?.['templateTypeId'] ||
+        'unknown';
 
       // Always create a process object, even if we don't have a template ID
       // In a real implementation, we would use the Process API
@@ -290,7 +291,9 @@ export async function getProjectDetails(
       // Create the process info object directly
       const processInfo: ProcessInfo = {
         id: processTemplateId,
-        name: project.capabilities?.processTemplate?.templateName || 'Unknown',
+        name:
+          project.capabilities?.['processTemplate']?.['templateName'] ||
+          'Unknown',
         description: 'Process template for the project',
         isDefault: true,
         type: 'system',

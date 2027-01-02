@@ -89,12 +89,12 @@ function summarizePipeline(
   if (!isRecord(value)) {
     return undefined;
   }
-  const id = asFiniteInt(value.id);
-  const name = asNonEmptyString(value.name);
-  const owner = isRecord(value.owner) ? value.owner : undefined;
-  const ownerId = asFiniteInt(owner?.id);
-  const ownerName = asNonEmptyString(owner?.name);
-  const ownerUrl = asNonEmptyString(owner?.url);
+  const id = asFiniteInt(value['id']);
+  const name = asNonEmptyString(value['name']);
+  const owner = isRecord(value['owner']) ? value['owner'] : undefined;
+  const ownerId = asFiniteInt(owner?.['id']);
+  const ownerName = asNonEmptyString(owner?.['name']);
+  const ownerUrl = asNonEmptyString(owner?.['url']);
   if (
     id === undefined &&
     name === undefined &&
@@ -127,13 +127,13 @@ function normalizeSteps(
     if (!isRecord(item)) {
       continue;
     }
-    const assignedApprover = summarizeIdentity(item.assignedApprover);
-    const actualApprover = summarizeIdentity(item.actualApprover);
-    const status = asNonEmptyString(item.status);
-    const comment = asNonEmptyString(item.comment);
-    const initiatedOn = parseIsoDateString(item.initiatedOn);
-    const lastModifiedOn = parseIsoDateString(item.lastModifiedOn);
-    const order = asFiniteInt(item.order);
+    const assignedApprover = summarizeIdentity(item['assignedApprover']);
+    const actualApprover = summarizeIdentity(item['actualApprover']);
+    const status = asNonEmptyString(item['status']);
+    const comment = asNonEmptyString(item['comment']);
+    const initiatedOn = parseIsoDateString(item['initiatedOn']);
+    const lastModifiedOn = parseIsoDateString(item['lastModifiedOn']);
+    const order = asFiniteInt(item['order']);
 
     if (
       myStepStatus === undefined &&
@@ -158,13 +158,13 @@ function normalizeSteps(
 }
 
 function extractApprovalUrl(raw: Record<string, unknown>): string | undefined {
-  if (isRecord(raw._links) && isRecord(raw._links.self)) {
-    const href = asNonEmptyString(raw._links.self.href);
+  if (isRecord(raw['_links']) && isRecord(raw['_links']['self'])) {
+    const href = asNonEmptyString(raw['_links']['self']['href']);
     if (href) {
       return href;
     }
   }
-  return asNonEmptyString(raw.url);
+  return asNonEmptyString(raw['url']);
 }
 
 /**
@@ -225,10 +225,10 @@ export function normalizeMyApprovals(
   rawPayload: unknown,
   options: {
     readonly currentUserId: string;
-    readonly userDisplayName?: string;
+    readonly userDisplayName?: string | undefined;
     readonly projectId: string;
     readonly state: MyApprovalState;
-    readonly top?: number;
+    readonly top?: number | undefined;
   },
 ): ListMyPendingApprovalsResult {
   const userId = options.currentUserId.trim();
@@ -242,8 +242,8 @@ export function normalizeMyApprovals(
 
   const rawList: unknown[] = Array.isArray(rawPayload)
     ? rawPayload
-    : isRecord(rawPayload) && Array.isArray(rawPayload.value)
-      ? rawPayload.value
+    : isRecord(rawPayload) && Array.isArray(rawPayload['value'])
+      ? rawPayload['value']
       : [];
 
   const summaries: MyApprovalSummary[] = [];
@@ -251,11 +251,11 @@ export function normalizeMyApprovals(
     if (!isRecord(entry)) {
       continue;
     }
-    const id = asNonEmptyString(entry.id);
+    const id = asNonEmptyString(entry['id']);
     if (!id) {
       continue;
     }
-    const status = asNonEmptyString(entry.status) ?? 'unknown';
+    const status = asNonEmptyString(entry['status']) ?? 'unknown';
     if (
       expectedStateLower !== undefined &&
       status.toLowerCase() !== expectedStateLower
@@ -263,14 +263,14 @@ export function normalizeMyApprovals(
       continue;
     }
 
-    const createdOn = parseIsoDateString(entry.createdOn);
-    const lastModifiedOn = parseIsoDateString(entry.lastModifiedOn);
-    const minRequiredApprovers = asFiniteInt(entry.minRequiredApprovers);
-    const executionOrder = asNonEmptyString(entry.executionOrder);
-    const instructions = asNonEmptyString(entry.instructions);
-    const pipeline = summarizePipeline(entry.pipeline);
+    const createdOn = parseIsoDateString(entry['createdOn']);
+    const lastModifiedOn = parseIsoDateString(entry['lastModifiedOn']);
+    const minRequiredApprovers = asFiniteInt(entry['minRequiredApprovers']);
+    const executionOrder = asNonEmptyString(entry['executionOrder']);
+    const instructions = asNonEmptyString(entry['instructions']);
+    const pipeline = summarizePipeline(entry['pipeline']);
     const { steps, myStepStatus } = normalizeSteps(
-      entry.steps,
+      entry['steps'],
       normalizedUserId,
     );
     const url = extractApprovalUrl(entry);

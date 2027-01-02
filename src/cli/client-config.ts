@@ -39,10 +39,10 @@ export function resolveDefaultEnvFilePath(
 ): string {
   if (ctx.platform === 'win32') {
     const appData =
-      ctx.env.APPDATA || path.win32.join(ctx.homeDir, 'AppData', 'Roaming');
+      ctx.env['APPDATA'] || path.win32.join(ctx.homeDir, 'AppData', 'Roaming');
     return path.win32.join(appData, 'ado-mcp', 'ado-mcp.env');
   }
-  const xdg = ctx.env.XDG_CONFIG_HOME?.trim();
+  const xdg = ctx.env['XDG_CONFIG_HOME']?.trim();
   if (xdg) {
     return path.posix.join(xdg, 'ado-mcp', 'ado-mcp.env');
   }
@@ -70,10 +70,11 @@ export function resolveClientConfigPath(
       }
       if (ctx.platform === 'win32') {
         const appData =
-          ctx.env.APPDATA || path.win32.join(ctx.homeDir, 'AppData', 'Roaming');
+          ctx.env['APPDATA'] ||
+          path.win32.join(ctx.homeDir, 'AppData', 'Roaming');
         return path.win32.join(appData, 'Claude', 'claude_desktop_config.json');
       }
-      const xdg = ctx.env.XDG_CONFIG_HOME?.trim();
+      const xdg = ctx.env['XDG_CONFIG_HOME']?.trim();
       const base = xdg || path.posix.join(ctx.homeDir, '.config');
       return path.posix.join(base, 'Claude', 'claude_desktop_config.json');
     }
@@ -206,7 +207,7 @@ export function renderDockerRunCommand(envFilePath: string): string {
 
 export interface AtomicWriteResult {
   readonly path: string;
-  readonly backupPath?: string;
+  readonly backupPath?: string | undefined;
 }
 
 /**

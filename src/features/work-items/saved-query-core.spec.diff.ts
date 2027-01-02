@@ -54,13 +54,13 @@ function oracleNormalize(item: QueryItemLike): Record<string, unknown> {
     const sdkName = (
       QueryType as unknown as Record<number, string | undefined>
     )[item.queryType];
-    out.queryType =
+    out['queryType'] =
       sdkName === undefined ? `${item.queryType}` : lowerFirst(sdkName);
   } else if (typeof item.queryType === 'string') {
-    out.queryType = item.queryType;
+    out['queryType'] = item.queryType;
   }
   if (Array.isArray(item.columns)) {
-    out.columns = item.columns
+    out['columns'] = item.columns
       .map((c) => c?.referenceName)
       .filter((n): n is string => typeof n === 'string' && n.length > 0);
   }
@@ -72,7 +72,7 @@ function oracleNormalize(item: QueryItemLike): Record<string, unknown> {
         sorted.push({ field, descending: c?.descending === true });
       }
     }
-    out.sortColumns = sorted;
+    out['sortColumns'] = sorted;
   }
   for (const key of ['createdDate', 'lastModifiedDate'] as const) {
     const value = item[key];
@@ -87,7 +87,7 @@ function oracleNormalize(item: QueryItemLike): Record<string, unknown> {
     }
   }
   if (Array.isArray(item.children)) {
-    out.children = item.children
+    out['children'] = item.children
       .filter((child): child is QueryItemLike => child !== null)
       .map(oracleNormalize);
   }

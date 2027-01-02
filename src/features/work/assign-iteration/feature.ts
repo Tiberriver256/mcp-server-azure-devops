@@ -7,15 +7,15 @@ import type { TeamIterationRef } from '../iteration-core.ts';
 
 export interface AssignIterationOptions {
   readonly projectId: string;
-  readonly teamId?: string;
+  readonly teamId?: string | undefined;
   readonly iterationId: string;
 }
 
 export interface AssignIterationResult {
   projectId: string;
-  teamId?: string;
+  teamId?: string | undefined;
   iterationId: string;
-  iteration?: TeamIterationRef;
+  iteration?: TeamIterationRef | undefined;
 }
 
 /**
@@ -27,7 +27,10 @@ export async function assignIteration(
 ): Promise<AssignIterationResult> {
   const { projectId, teamId } = options;
   const iterationId = assertValidIterationId(options.iterationId);
-  const teamContext: TeamContext = { project: projectId, team: teamId };
+  const teamContext: TeamContext = {
+    project: projectId,
+    ...(teamId !== undefined ? { team: teamId } : {}),
+  };
 
   try {
     const workApi = await connection.getWorkApi();

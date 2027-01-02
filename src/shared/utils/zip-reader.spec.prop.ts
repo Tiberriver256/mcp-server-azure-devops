@@ -78,10 +78,9 @@ void describe('zip-reader properties', () => {
           ]);
 
           const archive = readZipArchive(zipBuf, { maxEntryBytes: maxBytes });
-          assert.throws(
-            () => archive.readEntryBuffer(archive.entries[0]),
-            AzureDevOpsError,
-          );
+          const entry = archive.entries[0];
+          assert.ok(entry !== undefined);
+          assert.throws(() => archive.readEntryBuffer(entry), AzureDevOpsError);
         },
       ),
       { numRuns: 50 },

@@ -112,8 +112,9 @@ function collectJsonLines(stream: PassThrough): {
       nl = buf.indexOf('\n');
     }
     for (let i = waiters.length - 1; i >= 0; i -= 1) {
-      if (lines.length >= waiters[i].count) {
-        waiters[i].resolve();
+      const waiter = waiters[i];
+      if (waiter && lines.length >= waiter.count) {
+        waiter.resolve();
         waiters.splice(i, 1);
       }
     }
@@ -263,7 +264,9 @@ void describe('startFastStdioServer', () => {
       listResp.result.tools.map((t) => t.name),
       ['get_work_item', 'list_event_types'],
     );
-    assert.strictEqual('readOnly' in listResp.result.tools[0], false);
+    const firstTool = listResp.result.tools[0];
+    assert.ok(firstTool);
+    assert.strictEqual('readOnly' in firstTool, false);
 
     await handle.close();
   });
@@ -348,7 +351,7 @@ void describe('startFastStdioServer', () => {
     assert.strictEqual(handle.isUpgraded(), true);
 
     assert.deepStrictEqual(
-      out.lines.map((l) => l.id),
+      out.lines.map((l) => l['id']),
       [1, 2, 3, 4],
     );
     assert.deepStrictEqual(
@@ -445,12 +448,15 @@ void describe('startFastStdioServer', () => {
         `Toolset '${mod.toolset}' count mismatch`,
       );
       for (let i = 0; i < liveTools.length; i += 1) {
-        const liveDef = liveTools[i].toDefinition();
+        const liveTool = liveTools[i];
         const entry = manifestTools[i];
+        assert.ok(liveTool);
+        assert.ok(entry);
+        const liveDef = liveTool.toDefinition();
         assert.strictEqual(entry.name, liveDef.name);
         assert.strictEqual(entry.title, liveDef.annotations.title);
         assert.strictEqual(entry.description, liveDef.description);
-        assert.strictEqual(entry.readOnly, liveTools[i].readOnly === true);
+        assert.strictEqual(entry.readOnly, liveTool.readOnly === true);
         assert.deepStrictEqual(entry.inputSchema, liveDef.inputSchema);
         assert.deepStrictEqual(entry.annotations, liveDef.annotations);
         assert.deepStrictEqual(entry.outputSchema, liveDef.outputSchema);

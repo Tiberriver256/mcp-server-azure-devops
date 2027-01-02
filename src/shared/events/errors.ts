@@ -15,7 +15,7 @@ export type EventsErrorCode =
 
 export class EventsProtocolError extends Error {
   readonly code: EventsErrorCode;
-  readonly data?: Record<string, unknown>;
+  readonly data?: Record<string, unknown> | undefined;
 
   constructor(
     code: EventsErrorCode,

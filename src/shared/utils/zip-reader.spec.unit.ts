@@ -6,13 +6,19 @@ import { readZipArchive } from './zip-reader.ts';
 
 function crc32(buf: Buffer): number {
   let crc = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    crc ^= buf[i];
+  for (const byte of buf) {
+    crc ^= byte;
     for (let j = 0; j < 8; j++) {
       crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
     }
   }
   return (crc ^ 0xffffffff) >>> 0;
+}
+
+function firstEntry(zip: ReturnType<typeof readZipArchive>) {
+  const entry = zip.entries[0];
+  assert.ok(entry !== undefined);
+  return entry;
 }
 
 interface CustomZipOptions {
@@ -163,7 +169,7 @@ void describe('zip-reader edge cases & security guards', () => {
     });
 
     const zip = readZipArchive(archiveBuf);
-    assert.strictEqual(zip.readEntryText(zip.entries[0]), 'commented archive');
+    assert.strictEqual(zip.readEntryText(firstEntry(zip)), 'commented archive');
   });
 
   void it('blocks lying-header zip bombs where deflate output exceeds maxBytes despite spoofed central directory size', () => {
@@ -177,7 +183,7 @@ void describe('zip-reader edge cases & security guards', () => {
 
     const zip = readZipArchive(archiveBuf);
     assert.throws(
-      () => zip.readEntryBuffer(zip.entries[0], 1024),
+      () => zip.readEntryBuffer(firstEntry(zip), 1024),
       AzureDevOpsError,
     );
   });
@@ -203,19 +209,18 @@ void describe('zip-reader edge cases & security guards', () => {
     });
 
     const zip = readZipArchive(archiveBuf);
-    assert.strictEqual(zip.entries[0].isDirectory, true);
-    assert.deepStrictEqual(
-      zip.readEntryBuffer(zip.entries[0]),
-      Buffer.alloc(0),
-    );
+    const entry = firstEntry(zip);
+    assert.strictEqual(entry.isDirectory, true);
+    assert.deepStrictEqual(zip.readEntryBuffer(entry), Buffer.alloc(0));
   });
 
   void it('handles maxBytes === 0 safely for both empty and non-empty deflated entries and rejects negative limits', () => {
     const emptyZip = readZipArchive(
       buildCustomZip({ name: 'empty.txt', data: Buffer.alloc(0), method: 8 }),
     );
+    const emptyEntry = firstEntry(emptyZip);
     assert.deepStrictEqual(
-      emptyZip.readEntryBuffer(emptyZip.entries[0], 0),
+      emptyZip.readEntryBuffer(emptyEntry, 0),
       Buffer.alloc(0),
     );
 
@@ -228,12 +233,12 @@ void describe('zip-reader edge cases & security guards', () => {
       }),
     );
     assert.throws(
-      () => nonEmptyZip.readEntryBuffer(nonEmptyZip.entries[0], 0),
+      () => nonEmptyZip.readEntryBuffer(firstEntry(nonEmptyZip), 0),
       AzureDevOpsError,
     );
 
     assert.throws(
-      () => emptyZip.readEntryBuffer(emptyZip.entries[0], -1),
+      () => emptyZip.readEntryBuffer(emptyEntry, -1),
       /Invalid maxBytes limit/i,
     );
   });

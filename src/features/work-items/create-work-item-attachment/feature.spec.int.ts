@@ -37,7 +37,7 @@ void describe(
       connection = testConnection;
 
       const projectName =
-        process.env.AZURE_DEVOPS_DEFAULT_PROJECT || 'DefaultProject';
+        process.env['AZURE_DEVOPS_DEFAULT_PROJECT'] || 'DefaultProject';
       const uniqueTitle = `Attachment Test Work Item ${new Date().toISOString()}`;
 
       const options: CreateWorkItemOptions = {
@@ -109,7 +109,7 @@ void describe(
       const attachmentRelation = result.relations?.find(
         (relation) =>
           relation.rel === 'AttachedFile' &&
-          relation.attributes?.name === customFileName,
+          relation.attributes?.['name'] === customFileName,
       );
       assert.notStrictEqual(attachmentRelation, undefined);
     });
@@ -133,7 +133,7 @@ void describe(
       const attachmentRelation = result.relations?.find(
         (relation) =>
           relation.rel === 'AttachedFile' &&
-          relation.attributes?.comment === comment,
+          relation.attributes?.['comment'] === comment,
       );
       assert.notStrictEqual(attachmentRelation, undefined);
     });

@@ -17,8 +17,8 @@ export interface RelationLike {
 }
 
 export interface PullRequestLinkGuids {
-  readonly projectGuid?: string;
-  readonly repositoryGuid?: string;
+  readonly projectGuid?: string | undefined;
+  readonly repositoryGuid?: string | undefined;
 }
 
 export type PullRequestLinkOutcome =

@@ -92,23 +92,23 @@ function isJsonRpcId(value: unknown): value is string | number {
 function isToolsIndex(value: unknown): value is ToolsIndex {
   return (
     isPlainObject(value) &&
-    typeof value.version === 'string' &&
-    Array.isArray(value.dynamicWorkItemSchemaTools) &&
-    isPlainObject(value.toolsets)
+    typeof value['version'] === 'string' &&
+    Array.isArray(value['dynamicWorkItemSchemaTools']) &&
+    isPlainObject(value['toolsets'])
   );
 }
 
 function isToolsManifest(value: unknown): value is ToolsManifest {
   return (
     isPlainObject(value) &&
-    typeof value.version === 'string' &&
-    Array.isArray(value.dynamicWorkItemSchemaTools) &&
-    isPlainObject(value.toolsets)
+    typeof value['version'] === 'string' &&
+    Array.isArray(value['dynamicWorkItemSchemaTools']) &&
+    isPlainObject(value['toolsets'])
   );
 }
 
 function isJsonRpcMessage(value: unknown): value is JSONRPCMessage {
-  return isPlainObject(value) && value.jsonrpc === '2.0';
+  return isPlainObject(value) && value['jsonrpc'] === '2.0';
 }
 
 function getCurrentModuleDir(): string {
@@ -273,7 +273,7 @@ function writeJsonLine(stdout: Writable, message: unknown): Promise<void> {
 
 function validateFastStdioConfig(config: AzureDevOpsConfig): {
   readonly organizationUrl: string;
-  readonly defaultProject?: string;
+  readonly defaultProject?: string | undefined;
   readonly baseUrlType: 'services' | 'server';
   readonly spotlighting: boolean;
   readonly supportsTasks: boolean;
@@ -391,10 +391,10 @@ export function startFastStdioServer(options: {
   readonly sources: FastManifestSources;
   readonly createFullServer: () => Promise<{
     readonly server: FullMcpServerHandle;
-    readonly closeExtras?: () => void;
+    readonly closeExtras?: (() => void) | undefined;
   }>;
-  readonly stdin?: Readable;
-  readonly stdout?: Writable;
+  readonly stdin?: Readable | undefined;
+  readonly stdout?: Writable | undefined;
 }): FastStdioServerHandle {
   const { config, sources, createFullServer } = options;
   const stdin = options.stdin ?? process.stdin;
@@ -423,7 +423,9 @@ export function startFastStdioServer(options: {
     supportsTasks: validated.supportsTasks,
   });
   const instructions = buildServerInstructionsText({
-    defaultProject: validated.defaultProject,
+    ...(validated.defaultProject !== undefined
+      ? { defaultProject: validated.defaultProject }
+      : {}),
     baseUrlType: validated.baseUrlType,
     spotlighting: validated.spotlighting,
   });
@@ -602,12 +604,14 @@ export function startFastStdioServer(options: {
         : undefined;
       if (
         savedInitializeParams &&
-        isPlainObject(savedInitializeParams.capabilities)
+        isPlainObject(savedInitializeParams['capabilities'])
       ) {
-        clientSupportsRoots = Boolean(savedInitializeParams.capabilities.roots);
+        clientSupportsRoots = Boolean(
+          savedInitializeParams['capabilities']['roots'],
+        );
       }
       const requestedVersion = savedInitializeParams
-        ? savedInitializeParams.protocolVersion
+        ? savedInitializeParams['protocolVersion']
         : undefined;
       const protocolVersion = negotiateMcpProtocolVersion(requestedVersion);
       void writeJsonLine(stdout, {
