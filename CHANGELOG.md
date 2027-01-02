@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.2.17](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.16...mcp-server-azure-devops-v0.2.17) (2027-01-02)
+
+
+### Bug Fixes
+
+* **ts:** enable @tsconfig/strictest and harden undefined guards across src ([#611](https://github.com/Tiberriver256/mcp-server-azure-devops/issues/611)) ([ed8ea69](https://github.com/Tiberriver256/mcp-server-azure-devops/commit/ed8ea69d5a0273577498c94375b0609348011d50))
+
 ## [0.2.16](https://github.com/Tiberriver256/mcp-server-azure-devops/compare/mcp-server-azure-devops-v0.2.15...mcp-server-azure-devops-v0.2.16) (2027-01-01)
 
 
