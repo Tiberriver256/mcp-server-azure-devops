@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   GetPromptResultSchema,
   ListPromptsResultSchema,
@@ -35,8 +35,8 @@ void describe('prompt-catalog differential tests vs official MCP SDK Zod schemas
     }
   });
 
-  void it('validates every rendered prompts/get payload across fuzz inputs against GetPromptResultSchema', () => {
-    fc.assert(
+  void it('validates every rendered prompts/get payload across fuzz inputs against GetPromptResultSchema', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...PROMPT_NAMES),
         fc.option(safeArgArb, { nil: undefined }),

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
 import { parseEnv } from 'node:util';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../shared/errors/index.ts';
 import { mergeClientMcpConfig } from './client-config.ts';
 import {
@@ -87,7 +87,7 @@ void describe('CLI property-based and UI fuzz tests', () => {
     const validValues = new Set<string>(choices.map((c) => c.value));
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(tokenArb, { minLength: 0, maxLength: 20 }),
         fc.constantFrom('\r', '\n', '\u0003', '\u0004', 'eof'),
         async (tokens, terminator) => {
@@ -130,7 +130,7 @@ void describe('CLI property-based and UI fuzz tests', () => {
     );
   });
 
-  void it('UI fuzzer: parseSelectRawChunk produces identical events regardless of chunk split boundaries', () => {
+  void it('UI fuzzer: parseSelectRawChunk produces identical events regardless of chunk split boundaries', async () => {
     const seqArb = fc.array(
       fc.constantFrom(
         '\u001b[A',
@@ -148,7 +148,7 @@ void describe('CLI property-based and UI fuzz tests', () => {
       { minLength: 1, maxLength: 25 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(seqArb, (seq) => {
         const joined = seq.join('');
         const singlePass = parseSelectRawChunk(joined, 5, { escBuffer: '' });
@@ -174,7 +174,7 @@ void describe('CLI property-based and UI fuzz tests', () => {
       .map((arr) => arr.join(''));
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         secretArb,
         fc.array(fc.constantFrom('\u001b[A', '\u001b[D', '\u0007', 'X\u007f'), {
           minLength: 0,
@@ -210,8 +210,8 @@ void describe('CLI property-based and UI fuzz tests', () => {
     );
   });
 
-  void it('dotenv fuzzer: formatDotEnvValue round-trips verbatim through Node 24 util.parseEnv or fails closed without line injection', () => {
-    fc.assert(
+  void it('dotenv fuzzer: formatDotEnvValue round-trips verbatim through Node 24 util.parseEnv or fails closed without line injection', async () => {
+    await fc.assert(
       fc.property(fc.string({ minLength: 1, maxLength: 64 }), (raw) => {
         if (/[\r\n\0]/.test(raw)) {
           assert.throws(
@@ -248,7 +248,7 @@ void describe('CLI property-based and UI fuzz tests', () => {
     );
   });
 
-  void it('client config fuzzer: mergeClientMcpConfig preserves all sibling servers & top-level keys and is idempotent', () => {
+  void it('client config fuzzer: mergeClientMcpConfig preserves all sibling servers & top-level keys and is idempotent', async () => {
     const safeKeyArb = fc
       .stringMatching(/^[a-zA-Z][a-zA-Z0-9_-]{0,12}$/)
       .filter(
@@ -259,7 +259,7 @@ void describe('CLI property-based and UI fuzz tests', () => {
           k !== '__proto__',
       );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom<'claude-desktop' | 'cursor' | 'vscode'>(
           'claude-desktop',
@@ -305,9 +305,9 @@ void describe('CLI property-based and UI fuzz tests', () => {
     );
   });
 
-  void it('git remote fuzzer: parseAzureDevOpsGitRemote never leaks embedded credentials into orgUrl', () => {
+  void it('git remote fuzzer: parseAzureDevOpsGitRemote never leaks embedded credentials into orgUrl', async () => {
     const tokenArb = fc.stringMatching(/^[a-zA-Z0-9]{4,16}$/);
-    fc.assert(
+    await fc.assert(
       fc.property(
         tokenArb,
         tokenArb,

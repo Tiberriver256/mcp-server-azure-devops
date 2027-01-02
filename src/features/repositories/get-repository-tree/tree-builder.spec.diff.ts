@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { GitItem } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { toOutputJsonSchema } from '../../../shared/utils/to-json-schema.ts';
@@ -89,7 +89,7 @@ function oracleBuildRepositoryTree(params: {
 const segmentArb = fc.stringMatching(/^[a-zA-Z0-9._-]{1,8}$/);
 
 void describe('get-repository-tree differential oracle and AJV outputSchema validation', () => {
-  void it('normalizeScopePath matches independent segment-splitting oracle', () => {
+  void it('normalizeScopePath matches independent segment-splitting oracle', async () => {
     const rawPathArb = fc.oneof(
       fc.constant(undefined),
       fc.constant(''),
@@ -112,7 +112,7 @@ void describe('get-repository-tree differential oracle and AJV outputSchema vali
         ),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(rawPathArb, (input) => {
         assert.strictEqual(
           normalizeScopePath(input),
@@ -123,7 +123,7 @@ void describe('get-repository-tree differential oracle and AJV outputSchema vali
     );
   });
 
-  void it('buildRepositoryTree matches segment-splitting oracle and passes AJV GetRepositoryTreeOutputSchema', () => {
+  void it('buildRepositoryTree matches segment-splitting oracle and passes AJV GetRepositoryTreeOutputSchema', async () => {
     const validator = new AjvJsonSchemaValidator().getValidator(
       toOutputJsonSchema(GetRepositoryTreeOutputSchema),
     );
@@ -163,7 +163,7 @@ void describe('get-repository-tree differential oracle and AJV outputSchema vali
       }),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(scenarioArb, ({ repositoryName, rootPath, depth, items }) => {
         const actual = buildRepositoryTree({
           repositoryName,

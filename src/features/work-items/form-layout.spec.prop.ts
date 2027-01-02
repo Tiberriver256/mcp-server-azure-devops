@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { parseXmlFormLayout, projectWorkItemFields } from './form-layout.ts';
 
 const fieldRefArb = fc
@@ -34,8 +34,8 @@ function buildXmlForm(
 }
 
 void describe('form-layout property-based tests', () => {
-  void it('excludes Visible="false"-only controls, deduplicates visible fields in first-seen order, and keeps visible/hidden disjoint', () => {
-    fc.assert(
+  void it('excludes Visible="false"-only controls, deduplicates visible fields in first-seen order, and keeps visible/hidden disjoint', async () => {
+    await fc.assert(
       fc.property(
         fc.array(controlSpecArb, { minLength: 0, maxLength: 30 }),
         (controls) => {
@@ -85,8 +85,8 @@ void describe('form-layout property-based tests', () => {
     );
   });
 
-  void it('parseXmlFormLayout never throws on arbitrary strings and malformed XML', () => {
-    fc.assert(
+  void it('parseXmlFormLayout never throws on arbitrary strings and malformed XML', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 300 }), (raw) => {
         const result = parseXmlFormLayout(raw);
         assert.strictEqual(Array.isArray(result.visibleFieldNames), true);
@@ -101,7 +101,7 @@ void describe('form-layout property-based tests', () => {
     );
   });
 
-  void it('projectWorkItemFields satisfies partition (visible ∪ hidden = all), disjointness, value preservation, and idempotency across all modes', () => {
+  void it('projectWorkItemFields satisfies partition (visible ∪ hidden = all), disjointness, value preservation, and idempotency across all modes', async () => {
     const rawFieldsArb = fc
       .array(
         fc.tuple(
@@ -121,7 +121,7 @@ void describe('form-layout property-based tests', () => {
         .map((fields) => ({ fields })),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         rawFieldsArb,
         fc.option(fc.array(controlSpecArb, { minLength: 0, maxLength: 15 }), {

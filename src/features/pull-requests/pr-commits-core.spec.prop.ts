@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   normalizeCommitShas,
   normalizePullRequestsByCommitsResult,
@@ -14,8 +14,8 @@ const hexShaArb = fc
   .map((chars) => chars.join(''));
 
 void describe('pr-commits-core property tests', () => {
-  void it('normalizeCommitShas is idempotent, lowercase, and duplicate-free', () => {
-    fc.assert(
+  void it('normalizeCommitShas is idempotent, lowercase, and duplicate-free', async () => {
+    await fc.assert(
       fc.property(
         fc.array(hexShaArb, { minLength: 1, maxLength: 30 }),
         (shas) => {
@@ -32,8 +32,8 @@ void describe('pr-commits-core property tests', () => {
     );
   });
 
-  void it('normalizePullRequestsByCommitsResult returns strictly ascending unique PR IDs and every requested commit key', () => {
-    fc.assert(
+  void it('normalizePullRequestsByCommitsResult returns strictly ascending unique PR IDs and every requested commit key', async () => {
+    await fc.assert(
       fc.property(
         fc.array(hexShaArb, { minLength: 1, maxLength: 10 }),
         fc.array(fc.integer({ min: 1, max: 500 }), {

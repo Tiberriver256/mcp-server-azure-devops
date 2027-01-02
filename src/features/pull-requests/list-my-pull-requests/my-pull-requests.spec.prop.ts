@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { GitPullRequest } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { mergeMyPullRequests } from './my-pull-requests.ts';
 
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 void describe('my-pull-requests property tests', () => {
-  void it('deduplicates PR IDs and tags overlap as both regardless of input ordering', () => {
+  void it('deduplicates PR IDs and tags overlap as both regardless of input ordering', async () => {
     const prArb: fc.Arbitrary<GitPullRequest> = fc.record({
       pullRequestId: fc.integer({ min: 1, max: 50 }),
       title: fc.string({ minLength: 1, maxLength: 30 }),
@@ -18,7 +18,7 @@ void describe('my-pull-requests property tests', () => {
         .map((ms) => new Date(ms)),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(prArb, {
           selector: (pr) => pr.pullRequestId ?? 0,

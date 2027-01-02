@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   aggregateMyBranches,
   selectRepositoriesForBranchScan,
@@ -8,14 +8,14 @@ import {
 import type { RepositoryBranchBatch } from './my-branches.ts';
 
 void describe('my-branches property tests', () => {
-  void it('preserves scannedRepositories + truncatedRepositories == total eligible repositories', () => {
+  void it('preserves scannedRepositories + truncatedRepositories == total eligible repositories', async () => {
     const repoArb = fc.record({
       id: fc.stringMatching(/^[a-z0-9-]{1,12}$/),
       name: fc.stringMatching(/^[A-Za-z0-9_-]{1,12}$/),
       isDisabled: fc.boolean(),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(repoArb, { maxLength: 60 }),
         fc.integer({ min: 1, max: 50 }),
@@ -34,7 +34,7 @@ void describe('my-branches property tests', () => {
     );
   });
 
-  void it('sorts aggregated branches deterministically regardless of batch or branch permutation', () => {
+  void it('sorts aggregated branches deterministically regardless of batch or branch permutation', async () => {
     const batchArb: fc.Arbitrary<RepositoryBranchBatch> = fc.record({
       repositoryId: fc.stringMatching(/^repo-[0-9]{1,2}$/),
       repositoryName: fc.stringMatching(/^[a-z]{3,8}$/),
@@ -48,7 +48,7 @@ void describe('my-branches property tests', () => {
       ),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(batchArb, { maxLength: 8 }),
         fc.integer({ min: 1, max: 30 }),

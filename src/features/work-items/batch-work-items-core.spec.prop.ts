@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 import {
   MAX_BATCH_GET_IDS,
@@ -20,8 +20,8 @@ import type {
 const idArb = fc.integer({ min: 1, max: 1000 });
 
 void describe('batch-work-items-core property tests', () => {
-  void it('normalizeBatchIds returns the distinct input IDs in first-seen order', () => {
-    fc.assert(
+  void it('normalizeBatchIds returns the distinct input IDs in first-seen order', async () => {
+    await fc.assert(
       fc.property(fc.array(idArb, { minLength: 1, maxLength: 60 }), (ids) => {
         const result = normalizeBatchIds(ids);
         assert.deepEqual(result, [...new Set(ids)]);
@@ -30,8 +30,8 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('normalizeBatchIds rejects any list containing a non-positive or non-integer ID', () => {
-    fc.assert(
+  void it('normalizeBatchIds rejects any list containing a non-positive or non-integer ID', async () => {
+    await fc.assert(
       fc.property(
         fc.array(idArb, { maxLength: 5 }),
         fc.oneof(
@@ -51,8 +51,8 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('normalizeBatchIds enforces the distinct-ID cap', () => {
-    fc.assert(
+  void it('normalizeBatchIds enforces the distinct-ID cap', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 260 }), (count) => {
         const ids = Array.from({ length: count }, (_, i) => i + 1);
         if (count <= MAX_BATCH_GET_IDS) {
@@ -68,8 +68,8 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('parseAsOf agrees with the Date.UTC reading of canonical timestamps', () => {
-    fc.assert(
+  void it('parseAsOf agrees with the Date.UTC reading of canonical timestamps', async () => {
+    await fc.assert(
       fc.property(
         fc.date({
           min: new Date('1000-01-01T00:00:00.000Z'),
@@ -84,8 +84,8 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('parseAsOf treats a missing zone as UTC', () => {
-    fc.assert(
+  void it('parseAsOf treats a missing zone as UTC', async () => {
+    await fc.assert(
       fc.property(
         fc.date({
           min: new Date('1000-01-01T00:00:00.000Z'),
@@ -104,8 +104,8 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('parseAsOf never returns an Invalid Date; it throws a validation error instead', () => {
-    fc.assert(
+  void it('parseAsOf never returns an Invalid Date; it throws a validation error instead', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 30 }), (input) => {
         try {
           assert.ok(!Number.isNaN(parseAsOf(input).getTime()));
@@ -117,8 +117,8 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('planBatchGetRequest returns trimmed, unique, non-empty fields', () => {
-    fc.assert(
+  void it('planBatchGetRequest returns trimmed, unique, non-empty fields', async () => {
+    await fc.assert(
       fc.property(
         fc.array(idArb, { minLength: 1, maxLength: 10 }),
         fc.array(fc.string({ maxLength: 6 }), { maxLength: 8 }),
@@ -140,8 +140,8 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('orderBatchResults partitions requested IDs into items and missing IDs', () => {
-    fc.assert(
+  void it('orderBatchResults partitions requested IDs into items and missing IDs', async () => {
+    await fc.assert(
       fc.property(
         fc.array(idArb, { maxLength: 15 }),
         fc.array(fc.option(fc.record({ id: idArb }), { nil: undefined }), {
@@ -164,8 +164,8 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('planBatchUpdate accepts any unique-ID batch of title updates up to the cap', () => {
-    fc.assert(
+  void it('planBatchUpdate accepts any unique-ID batch of title updates up to the cap', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(idArb, {
           minLength: 1,
@@ -183,8 +183,8 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('planBatchUpdate rejects any batch with a repeated work item ID', () => {
-    fc.assert(
+  void it('planBatchUpdate rejects any batch with a repeated work item ID', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(idArb, { minLength: 1, maxLength: 10 }),
         fc.nat(),
@@ -206,7 +206,7 @@ void describe('batch-work-items-core property tests', () => {
     );
   });
 
-  void it('summarizeBatchUpdate counts partition the results', () => {
+  void it('summarizeBatchUpdate counts partition the results', async () => {
     const resultArb: fc.Arbitrary<BatchUpdateItemResult<number>> = fc.oneof(
       fc.record({
         workItemId: idArb,
@@ -224,7 +224,7 @@ void describe('batch-work-items-core property tests', () => {
         reason: fc.string({ maxLength: 5 }),
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(resultArb, { maxLength: 20 }), (results) => {
         const s = summarizeBatchUpdate(results);
         assert.equal(s.total, results.length);

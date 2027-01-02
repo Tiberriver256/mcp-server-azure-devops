@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { describe, it, mock } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import {
   CallToolResultSchema,
@@ -151,7 +151,7 @@ function oracleParseXmlForm(xmlForm: string): {
 }
 
 void describe('work-items differential tests: xmlForm oracle and AJV outputSchema validation', () => {
-  void it('matches independent XML token oracle across realistic and randomized xmlForm documents', () => {
+  void it('matches independent XML token oracle across realistic and randomized xmlForm documents', async () => {
     const fieldNameArb = fc
       .tuple(
         fc.constantFrom('System', 'Microsoft.VSTS.Scheduling', 'Custom'),
@@ -207,7 +207,7 @@ void describe('work-items differential tests: xmlForm oracle and AJV outputSchem
         return `<FORM><!-- comment --><Control Name="LinksOnly" />${webSection}${legacySection}</FORM>`;
       });
 
-    fc.assert(
+    await fc.assert(
       fc.property(xmlDocArb, (xml) => {
         assert.deepStrictEqual(
           parseXmlFormLayout(xml),

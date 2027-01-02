@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../shared/errors/azure-devops-errors.ts';
 import {
   DEFAULT_HOST,
@@ -83,8 +83,8 @@ const unsupportedStatefulMethodArb = fc.constantFrom(
 );
 
 void describe('http-policy properties', () => {
-  void it('normalizeHttpPath always starts with /, strips trailing slashes except root, and is idempotent', () => {
-    fc.assert(
+  void it('normalizeHttpPath always starts with /, strips trailing slashes except root, and is idempotent', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 64 }), (rawPath) => {
         const normalized = normalizeHttpPath(rawPath);
         assert.strictEqual(normalized.startsWith('/'), true);
@@ -100,8 +100,8 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('formatHostForUrl brackets bare IPv6 hosts and formatListenUrl produces a canonical HTTP URL', () => {
-    fc.assert(
+  void it('formatHostForUrl brackets bare IPv6 hosts and formatListenUrl produces a canonical HTTP URL', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(
           '127.0.0.1',
@@ -138,8 +138,8 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('classifyHttpRoute matches known routes with query strings and normalizes HTTP method', () => {
-    fc.assert(
+  void it('classifyHttpRoute matches known routes with query strings and normalizes HTTP method', async () => {
+    await fc.assert(
       fc.property(
         pathSegmentArb.filter(
           (seg) =>
@@ -257,8 +257,8 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('resolveHttpTransportConfig validates all 13 numeric guards, trims whitespace, maintains reaperIntervalMs monotonicity, and enforces entra-obo conflict rules', () => {
-    fc.assert(
+  void it('resolveHttpTransportConfig validates all 13 numeric guards, trims whitespace, maintains reaperIntervalMs monotonicity, and enforces entra-obo conflict rules', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 65535 }),
         fc.integer({ min: 1, max: 500 }),
@@ -387,7 +387,7 @@ void describe('http-policy properties', () => {
       'mcpRateLimitWindowMs',
     ] as const;
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         badPortArb,
         badPositiveIntArb,
@@ -432,7 +432,7 @@ void describe('http-policy properties', () => {
       { numRuns: 60 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(nonEmptyTokenArb, (token) => {
         assert.throws(
           () =>
@@ -475,8 +475,8 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('SECURITY INVARIANT: evaluateHealthEndpointResponse in anonymous mode never leaks version, mode, or activeSessions and rejects non-GET with 405 Allow: GET', () => {
-    fc.assert(
+  void it('SECURITY INVARIANT: evaluateHealthEndpointResponse in anonymous mode never leaks version, mode, or activeSessions and rejects non-GET with 405 Allow: GET', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('healthz' as const, 'readyz' as const),
         fc.string({ minLength: 1, maxLength: 24 }),
@@ -554,8 +554,8 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('SECURITY INVARIANT: evaluatePerRequestPat enforces disabled, duplicate, required, and trimmed PAT semantics', () => {
-    fc.assert(
+  void it('SECURITY INVARIANT: evaluatePerRequestPat enforces disabled, duplicate, required, and trimmed PAT semantics', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.constant(undefined),
@@ -613,8 +613,8 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('SECURITY INVARIANT: verifySessionPatBinding rejects mismatched, missing, wrong-length digests, and unexpected PATs; hashPat is deterministic and collision-distinct', () => {
-    fc.assert(
+  void it('SECURITY INVARIANT: verifySessionPatBinding rejects mismatched, missing, wrong-length digests, and unexpected PATs; hashPat is deterministic and collision-distinct', async () => {
+    await fc.assert(
       fc.property(
         nonEmptyTokenArb,
         nonEmptyTokenArb,
@@ -695,7 +695,7 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('isInitializePayload rejects batch arrays, null, primitives, and case mismatches while accepting plain initialize objects', () => {
+  void it('isInitializePayload rejects batch arrays, null, primitives, and case mismatches while accepting plain initialize objects', async () => {
     for (const nonInit of [
       null,
       undefined,
@@ -713,7 +713,7 @@ void describe('http-policy properties', () => {
       assert.strictEqual(isInitializePayload(nonInit), false);
     }
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 1000 }),
         fc.dictionary(fc.string({ minLength: 1, maxLength: 8 }), fc.string()),
@@ -732,8 +732,8 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('parseJsonRpcRequestBody enforces 415 Content-Type, 400/-32700 JSON parse, and optional initialize requirement', () => {
-    fc.assert(
+  void it('parseJsonRpcRequestBody enforces 415 Content-Type, 400/-32700 JSON parse, and optional initialize requirement', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.constant(undefined),
@@ -757,7 +757,7 @@ void describe('http-policy properties', () => {
       { numRuns: 150 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(
           'application/json',
@@ -781,7 +781,7 @@ void describe('http-policy properties', () => {
       { numRuns: 100 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.jsonValue(), fc.boolean(), (value, requireInitialize) => {
         const rawText = JSON.stringify(value);
         const result = parseJsonRpcRequestBody('application/json', rawText, {
@@ -811,7 +811,7 @@ void describe('http-policy properties', () => {
       { numRuns: 200 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 1000 }), (id) => {
         const initBody = { jsonrpc: '2.0', id, method: 'initialize' };
         const result = parseJsonRpcRequestBody(
@@ -825,8 +825,8 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('classifyStatefulMcpRequest validates method allowlist, duplicate headers, and initialize vs session dispatch', () => {
-    fc.assert(
+  void it('classifyStatefulMcpRequest validates method allowlist, duplicate headers, and initialize vs session dispatch', async () => {
+    await fc.assert(
       fc.property(
         unsupportedStatefulMethodArb,
         fc.oneof(
@@ -850,7 +850,7 @@ void describe('http-policy properties', () => {
       { numRuns: 100 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom('GET', 'POST', 'DELETE', 'get', 'post', 'delete'),
         fc.array(fc.string({ maxLength: 24 }), { minLength: 1, maxLength: 3 }),
@@ -870,7 +870,7 @@ void describe('http-policy properties', () => {
       { numRuns: 100 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom('GET', 'DELETE', 'get', 'delete', undefined),
         fc.oneof(fc.constant(undefined), whitespaceArb),
@@ -889,7 +889,7 @@ void describe('http-policy properties', () => {
       { numRuns: 100 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom('POST', 'post'),
         fc.oneof(fc.constant(undefined), whitespaceArb),
@@ -903,7 +903,7 @@ void describe('http-policy properties', () => {
       { numRuns: 50 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom('GET', 'POST', 'DELETE', 'get', 'post', 'delete'),
         whitespaceArb,
@@ -925,8 +925,8 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('evaluatePostBodySessionGuard ALWAYS returns 503 when draining even if entryCleanedUp is true and sessionStillExists is false', () => {
-    fc.assert(
+  void it('evaluatePostBodySessionGuard ALWAYS returns 503 when draining even if entryCleanedUp is true and sessionStillExists is false', async () => {
+    await fc.assert(
       fc.property(
         fc.boolean(),
         fc.boolean(),
@@ -960,14 +960,14 @@ void describe('http-policy properties', () => {
     );
   });
 
-  void it('selectIdleSessionIds obeys monotonicity in nowMs, anti-monotonicity in idleTimeoutMs, exact cutoff equality, openResponses protection, and Iterable inputs', () => {
+  void it('selectIdleSessionIds obeys monotonicity in nowMs, anti-monotonicity in idleTimeoutMs, exact cutoff equality, openResponses protection, and Iterable inputs', async () => {
     const candidateArb: fc.Arbitrary<IdleSessionCandidate> = fc.record({
       sessionId: nonEmptyTokenArb,
       openResponses: fc.integer({ min: 0, max: 5 }),
       lastActive: fc.integer({ min: 0, max: 10_000 }),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(candidateArb, { maxLength: 30 }),
         fc.integer({ min: 0, max: 12_000 }),

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   MCP_MAX_COMPLETION_VALUES,
   filterAndBoundCompletions,
 } from './completion-core.ts';
 
 void describe('completion-core property tests', () => {
-  void it('enforces prefix matching, deduplication, deterministic order, MCP 100-item cap, total, hasMore, and idempotency', () => {
-    fc.assert(
+  void it('enforces prefix matching, deduplication, deterministic order, MCP 100-item cap, total, hasMore, and idempotency', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.string({ minLength: 0, maxLength: 24 }), {
           minLength: 0,

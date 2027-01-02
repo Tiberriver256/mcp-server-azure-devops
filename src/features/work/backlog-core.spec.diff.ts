@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { normalizeBacklogWorkItems } from './backlog-core.ts';
 
 function oracleIds(
@@ -18,8 +18,8 @@ function oracleIds(
 }
 
 void describe('backlog-core differential tests', () => {
-  void it('matches an independent dedupe-and-slice oracle', () => {
-    fc.assert(
+  void it('matches an independent dedupe-and-slice oracle', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.option(fc.integer({ min: 1, max: 30 }), { nil: undefined }),

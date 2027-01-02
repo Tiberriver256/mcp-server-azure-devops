@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   parseAdoEventResourceUri,
   parseAdoResourceUri,
@@ -146,8 +146,8 @@ const filePathArb = fc
 const idArb = fc.integer({ min: 1, max: 500_000 });
 
 void describe('tool-resource-links differential tests vs parseAdoResourceUri and independent URI oracle', () => {
-  void it('all resource_link URIs across all 5 tools round-trip identically through parseAdoResourceUri/parseAdoEventResourceUri and the independent oracle', () => {
-    fc.assert(
+  void it('all resource_link URIs across all 5 tools round-trip identically through parseAdoResourceUri/parseAdoEventResourceUri and the independent oracle', async () => {
+    await fc.assert(
       fc.property(
         orgArb,
         nameArb,

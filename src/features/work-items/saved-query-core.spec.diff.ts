@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import {
   QueryExpand,
@@ -176,8 +176,8 @@ void describe('saved-query-core differential tests', () => {
     }
   });
 
-  void it('normalizeQueryItem matches the oracle on random hierarchies', () => {
-    fc.assert(
+  void it('normalizeQueryItem matches the oracle on random hierarchies', async () => {
+    await fc.assert(
       fc.property(queryItemArb, (item) => {
         assert.deepEqual(normalizeQueryItem(item), oracleNormalize(item));
       }),
@@ -185,8 +185,8 @@ void describe('saved-query-core differential tests', () => {
     );
   });
 
-  void it('normalized items serialize to JSON and satisfy SavedQueryItemOutputSchema', () => {
-    fc.assert(
+  void it('normalized items serialize to JSON and satisfy SavedQueryItemOutputSchema', async () => {
+    await fc.assert(
       fc.property(queryItemArb, (item) => {
         const normalized = normalizeQueryItem(item);
         const text = JSON.stringify(normalized);

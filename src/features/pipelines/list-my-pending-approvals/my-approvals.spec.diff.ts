@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { WebApi } from 'azure-devops-node-api';
 import { AuthenticationMethod } from '../../../shared/auth/index.ts';
@@ -36,7 +36,7 @@ function oracleOrderApprovalIds(
 }
 
 void describe('my-approvals differential tests and AJV outputSchema validation', () => {
-  void it('matches independent oldest-first oracle across randomized approval payloads', () => {
+  void it('matches independent oldest-first oracle across randomized approval payloads', async () => {
     const itemArb = fc.record({
       id: fc.stringMatching(/^id-[0-9]{1,3}$/),
       status: fc.constantFrom('pending', 'approved', 'rejected', 'timedOut'),
@@ -48,7 +48,7 @@ void describe('my-approvals differential tests and AJV outputSchema validation',
       ),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(itemArb, { selector: (i) => i.id, maxLength: 20 }),
         fc.constantFrom(...MY_APPROVAL_STATES),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   MAX_BACKLOG_TOP,
   normalizeBacklogLevels,
@@ -16,8 +16,8 @@ const linkArb = fc.record({
 });
 
 void describe('backlog-core properties', () => {
-  void it('pages partition the deduplicated backlog without gaps or overlap', () => {
-    fc.assert(
+  void it('pages partition the deduplicated backlog without gaps or overlap', async () => {
+    await fc.assert(
       fc.property(
         fc.array(linkArb, { maxLength: 80 }),
         fc.integer({ min: 1, max: MAX_BACKLOG_TOP }),
@@ -45,8 +45,8 @@ void describe('backlog-core properties', () => {
     );
   });
 
-  void it('accepts a reorder request exactly when ids are unique positive integers and an anchor exists', () => {
-    fc.assert(
+  void it('accepts a reorder request exactly when ids are unique positive integers and an anchor exists', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: -2, max: 12 }), { maxLength: 8 }),
         fc.option(fc.integer({ min: 0, max: 12 }), { nil: undefined }),
@@ -70,8 +70,8 @@ void describe('backlog-core properties', () => {
     );
   });
 
-  void it('normalized levels are sorted by rank descending with ids unique to the input', () => {
-    fc.assert(
+  void it('normalized levels are sorted by rank descending with ids unique to the input', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(
           fc.record({

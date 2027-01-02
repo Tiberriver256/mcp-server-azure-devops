@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { Build } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
 import {
   normalizeMyPipelineRuns,
@@ -8,8 +8,8 @@ import {
 } from './my-pipeline-runs.ts';
 
 void describe('my-pipeline-runs property tests', () => {
-  void it('normalizes branches idempotently to refs/*', () => {
-    fc.assert(
+  void it('normalizes branches idempotently to refs/*', async () => {
+    await fc.assert(
       fc.property(
         fc
           .string({ minLength: 1, maxLength: 40 })
@@ -24,7 +24,7 @@ void describe('my-pipeline-runs property tests', () => {
     );
   });
 
-  void it('sorts pipeline runs deterministically regardless of input permutation', () => {
+  void it('sorts pipeline runs deterministically regardless of input permutation', async () => {
     const buildArb: fc.Arbitrary<Build> = fc.record({
       id: fc.integer({ min: 1, max: 50_000 }),
       status: fc.constantFrom(1, 2, 32),
@@ -36,7 +36,7 @@ void describe('my-pipeline-runs property tests', () => {
       ),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(buildArb, {
           selector: (b) => b.id ?? 0,

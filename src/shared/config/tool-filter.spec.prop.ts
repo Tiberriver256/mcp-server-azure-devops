@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../errors/index.ts';
 import {
   expandToolsetNames,
@@ -67,8 +67,8 @@ const toolNameSubsetArb = fc.option(
 );
 
 void describe('tool-filter properties', () => {
-  void it('SECURITY INVARIANT: readOnly=true is strictly fail-closed regardless of toolsets/enabledTools/disabledTools', () => {
-    fc.assert(
+  void it('SECURITY INVARIANT: readOnly=true is strictly fail-closed regardless of toolsets/enabledTools/disabledTools', async () => {
+    await fc.assert(
       fc.property(
         toolsetSubsetArb,
         toolNameSubsetArb,
@@ -99,8 +99,8 @@ void describe('tool-filter properties', () => {
     );
   });
 
-  void it('Set algebra & monotonicity laws: disabledTools always removes, enabledTools is a subset, canonical order is preserved', () => {
-    fc.assert(
+  void it('Set algebra & monotonicity laws: disabledTools always removes, enabledTools is a subset, canonical order is preserved', async () => {
+    await fc.assert(
       fc.property(
         toolsetSubsetArb,
         toolNameSubsetArb,
@@ -157,8 +157,8 @@ void describe('tool-filter properties', () => {
     );
   });
 
-  void it('CLI flag equivalence: `--flag value` and `--flag=value` produce identical parsed options', () => {
-    fc.assert(
+  void it('CLI flag equivalence: `--flag value` and `--flag=value` produce identical parsed options', async () => {
+    await fc.assert(
       fc.property(
         fc.subarray([...TOOLSET_NAMES], { minLength: 1 }),
         fc.subarray(ALL_TOOL_NAMES, { minLength: 1 }),
@@ -192,8 +192,8 @@ void describe('tool-filter properties', () => {
     );
   });
 
-  void it('SECURITY INVARIANT: Object.prototype property names are rejected as unknown toolsets', () => {
-    fc.assert(
+  void it('SECURITY INVARIANT: Object.prototype property names are rejected as unknown toolsets', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(
           'toString',

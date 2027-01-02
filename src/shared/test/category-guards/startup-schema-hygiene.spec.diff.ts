@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   AuditAction,
   BuildQueryOrder,
@@ -855,8 +855,8 @@ void describe('Category 1 — Repo-wide SDK Enum Mirror Parity (differential)', 
 });
 
 void describe('Category 1 — Output Defensive-Isolation & Boundary Safety', () => {
-  void it('proves mutating any nested object or array in structuredContent never mutates caller-owned inputs', () => {
-    fc.assert(
+  void it('proves mutating any nested object or array in structuredContent never mutates caller-owned inputs', async () => {
+    await fc.assert(
       fc.property(nestedRecordArb, (input) => {
         const snapshot = structuredClone(input);
 

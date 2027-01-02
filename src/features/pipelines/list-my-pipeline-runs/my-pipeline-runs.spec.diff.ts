@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { WebApi } from 'azure-devops-node-api';
 import type { Build } from 'azure-devops-node-api/interfaces/BuildInterfaces.js';
@@ -28,7 +28,7 @@ function oracleSortBuildIds(builds: readonly Build[], top: number): number[] {
 }
 
 void describe('my-pipeline-runs differential tests and AJV outputSchema validation', () => {
-  void it('matches independent sort/slice oracle across randomized builds', () => {
+  void it('matches independent sort/slice oracle across randomized builds', async () => {
     const buildArb: fc.Arbitrary<Build> = fc.record({
       id: fc.integer({ min: 1, max: 10_000 }),
       status: fc.constantFrom(1, 2, 32),
@@ -40,7 +40,7 @@ void describe('my-pipeline-runs differential tests and AJV outputSchema validati
       ),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(buildArb, {
           selector: (b) => b.id ?? 0,

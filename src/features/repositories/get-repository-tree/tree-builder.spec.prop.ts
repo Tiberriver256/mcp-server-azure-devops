@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { buildRepositoryTree, normalizeScopePath } from './tree-builder.ts';
 
 const segmentArb = fc.stringMatching(/^[a-zA-Z0-9._-]{1,10}$/);
@@ -34,8 +34,8 @@ const normalizedRootArb = fc
   .map((segs) => (segs.length === 0 ? '/' : `/${segs.join('/')}`));
 
 void describe('get-repository-tree tree-builder property tests', () => {
-  void it('normalizeScopePath is idempotent and always produces canonical slash form', () => {
-    fc.assert(
+  void it('normalizeScopePath is idempotent and always produces canonical slash form', async () => {
+    await fc.assert(
       fc.property(rawPathArb, (input) => {
         const normalized = normalizeScopePath(input);
         assert.strictEqual(normalizeScopePath(normalized), normalized);
@@ -62,7 +62,7 @@ void describe('get-repository-tree tree-builder property tests', () => {
     );
   });
 
-  void it('buildRepositoryTree preserves stats, depth, root exclusion, and prefix invariants', () => {
+  void it('buildRepositoryTree preserves stats, depth, root exclusion, and prefix invariants', async () => {
     const itemPathArb = (rootPath: string) =>
       fc.oneof(
         fc.constant(undefined),
@@ -99,7 +99,7 @@ void describe('get-repository-tree tree-builder property tests', () => {
       }),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(scenarioArb, ({ rootPath, depth, items }) => {
         const result = buildRepositoryTree({
           repositoryName: 'prop-repo',

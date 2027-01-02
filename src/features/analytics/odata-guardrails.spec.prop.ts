@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../../shared/errors/index.ts';
 import {
   buildSingleOpBatchPayload,
@@ -47,8 +47,8 @@ function formatBareIso(parts: {
 }
 
 void describe('OData Analytics guardrails properties', () => {
-  void it('validateEntitySet rejects any input containing key-addressing, traversal, query, or whitespace characters', () => {
-    fc.assert(
+  void it('validateEntitySet rejects any input containing key-addressing, traversal, query, or whitespace characters', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...ALLOWED_ENTITY_SETS),
         FORBIDDEN_ENTITY_CHAR_ARB,
@@ -70,8 +70,8 @@ void describe('OData Analytics guardrails properties', () => {
     );
   });
 
-  void it('validateEntitySet normalizes every allowed entitySet regardless of ASCII casing', () => {
-    fc.assert(
+  void it('validateEntitySet normalizes every allowed entitySet regardless of ASCII casing', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...ALLOWED_ENTITY_SETS),
         fc.boolean(),
@@ -86,7 +86,7 @@ void describe('OData Analytics guardrails properties', () => {
     );
   });
 
-  void it('escapeODataStringLiteral prevents arbitrary user strings from triggering guardrail false positives', () => {
+  void it('escapeODataStringLiteral prevents arbitrary user strings from triggering guardrail false positives', async () => {
     const adversarialStrings = fc.oneof(
       fc.string({ minLength: 0, maxLength: 80 }),
       fc.constantFrom(
@@ -96,7 +96,7 @@ void describe('OData Analytics guardrails properties', () => {
       ),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(adversarialStrings, (rawValue) => {
         const literal = escapeODataStringLiteral(rawValue);
         const stripped = stripODataSingleQuotes(`Title eq ${literal}`);
@@ -113,7 +113,7 @@ void describe('OData Analytics guardrails properties', () => {
     );
   });
 
-  void it('validateAnalyticsQuery always rejects timezone-less ISO timestamps and always accepts Z or ±HH:MM', () => {
+  void it('validateAnalyticsQuery always rejects timezone-less ISO timestamps and always accepts Z or ±HH:MM', async () => {
     const tzOffsetArb = fc.oneof(
       fc.constant('Z'),
       fc.constant('z'),
@@ -129,7 +129,7 @@ void describe('OData Analytics guardrails properties', () => {
         ),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(SAFE_DATETIME_PARTS_ARB, tzOffsetArb, (parts, tz) => {
         const bare = formatBareIso(parts);
         assert.throws(
@@ -156,7 +156,7 @@ void describe('OData Analytics guardrails properties', () => {
     );
   });
 
-  void it('validateSameOriginNextLink rejects every off-origin host, scheme, or port and accepts same-origin /_odata/ URLs', () => {
+  void it('validateSameOriginNextLink rejects every off-origin host, scheme, or port and accepts same-origin /_odata/ URLs', async () => {
     const base = 'https://analytics.dev.azure.com/myorg';
     const evilOriginArb = fc.oneof(
       fc.constant('http://analytics.dev.azure.com'),
@@ -167,7 +167,7 @@ void describe('OData Analytics guardrails properties', () => {
         .map((host) => `https://${host}.example.com`),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         evilOriginArb,
         fc.stringMatching(/^[A-Za-z0-9_-]{1,20}$/),
@@ -186,8 +186,8 @@ void describe('OData Analytics guardrails properties', () => {
     );
   });
 
-  void it('single-op $batch builder emits strictly 1 GET part and response parser round-trips arbitrary JSON payloads', () => {
-    fc.assert(
+  void it('single-op $batch builder emits strictly 1 GET part and response parser round-trips arbitrary JSON payloads', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

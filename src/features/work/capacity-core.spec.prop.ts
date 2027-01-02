@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   MAX_CAPACITY_PER_DAY,
   aggregateCapacityByActivity,
@@ -18,8 +18,8 @@ const activityArb = fc.record({
 });
 
 void describe('capacity-core properties', () => {
-  void it('accepts every finite capacityPerDay within 0..24 and rejects values outside it', () => {
-    fc.assert(
+  void it('accepts every finite capacityPerDay within 0..24 and rejects values outside it', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: -50, max: 50, noNaN: true }), (value) => {
         const inRange = value >= 0 && value <= MAX_CAPACITY_PER_DAY;
         const run = () =>
@@ -33,8 +33,8 @@ void describe('capacity-core properties', () => {
     );
   });
 
-  void it('member totals equal the rounded sum of activity hours and stay non-negative', () => {
-    fc.assert(
+  void it('member totals equal the rounded sum of activity hours and stay non-negative', async () => {
+    await fc.assert(
       fc.property(fc.array(activityArb, { maxLength: 10 }), (activities) => {
         const member = normalizeTeamMemberCapacity({ activities });
         const sum = activities.reduce(
@@ -47,8 +47,8 @@ void describe('capacity-core properties', () => {
     );
   });
 
-  void it('activity totals add up to the sum of member totals regardless of member order', () => {
-    fc.assert(
+  void it('activity totals add up to the sum of member totals regardless of member order', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.array(activityArb, { maxLength: 5 }), { maxLength: 6 }),
         (groups) => {

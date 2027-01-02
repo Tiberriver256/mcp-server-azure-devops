@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   MAX_BUILD_CHANGES_TOP,
   normalizeBuildChanges,
@@ -8,8 +8,8 @@ import {
 } from './build-changes-core.ts';
 
 void describe('build-changes-core property tests', () => {
-  void it('validateBuildChangesInput accepts all positive buildIds and top in 1..200', () => {
-    fc.assert(
+  void it('validateBuildChangesInput accepts all positive buildIds and top in 1..200', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 1_000_000 }),
         fc.integer({ min: 1, max: MAX_BUILD_CHANGES_TOP }),
@@ -28,8 +28,8 @@ void describe('build-changes-core property tests', () => {
     );
   });
 
-  void it('normalizeBuildChanges preserves count equal to input length', () => {
-    fc.assert(
+  void it('normalizeBuildChanges preserves count equal to input length', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

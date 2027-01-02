@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   buildCreateIterationRequest,
   normalizeParentPath,
@@ -41,8 +41,8 @@ const isoDateArb = fc
   .map((d) => d.toISOString().slice(0, 10));
 
 void describe('iteration-core properties', () => {
-  void it('a name containing any forbidden character is always rejected', () => {
-    fc.assert(
+  void it('a name containing any forbidden character is always rejected', async () => {
+    await fc.assert(
       fc.property(
         safeSegmentArb,
         fc.constantFrom(...FORBIDDEN),
@@ -54,8 +54,8 @@ void describe('iteration-core properties', () => {
     );
   });
 
-  void it('safe names are accepted and returned trimmed', () => {
-    fc.assert(
+  void it('safe names are accepted and returned trimmed', async () => {
+    await fc.assert(
       fc.property(safeSegmentArb, (name) => {
         fc.pre(!/^(PRN|AUX|NUL|CON|COM(10|[1-9])|LPT[1-9])$/i.test(name));
         assert.strictEqual(validateIterationName(`  ${name}  `), name);
@@ -63,8 +63,8 @@ void describe('iteration-core properties', () => {
     );
   });
 
-  void it('relative parent paths round-trip through either separator', () => {
-    fc.assert(
+  void it('relative parent paths round-trip through either separator', async () => {
+    await fc.assert(
       fc.property(
         fc.array(safeSegmentArb, { minLength: 1, maxLength: 5 }),
         (segments) => {
@@ -84,8 +84,8 @@ void describe('iteration-core properties', () => {
     );
   });
 
-  void it('accepts date pairs exactly when start <= finish', () => {
-    fc.assert(
+  void it('accepts date pairs exactly when start <= finish', async () => {
+    await fc.assert(
       fc.property(isoDateArb, isoDateArb, (startDate, finishDate) => {
         const run = () =>
           buildCreateIterationRequest({ name: 'S', startDate, finishDate });
@@ -98,7 +98,7 @@ void describe('iteration-core properties', () => {
     );
   });
 
-  void it('current iteration choice does not depend on input order', () => {
+  void it('current iteration choice does not depend on input order', async () => {
     const iterationArb = fc.record({
       id: fc
         .string({ minLength: 1, maxLength: 4 })
@@ -114,7 +114,7 @@ void describe('iteration-core properties', () => {
         ),
       }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(iterationArb, { maxLength: 8 }), (iterations) => {
         assert.deepStrictEqual(
           resolveCurrentIteration(iterations),

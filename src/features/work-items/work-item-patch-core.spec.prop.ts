@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { UpdateWorkItemOptions } from './types.ts';
 import {
   buildUpdatePatchDocument,
@@ -33,8 +33,8 @@ const optionsArb: fc.Arbitrary<UpdateWorkItemOptions> = fc.record(
 );
 
 void describe('work-item-patch-core property tests', () => {
-  void it('parseTags returns trimmed, non-empty, semicolon-free tags', () => {
-    fc.assert(
+  void it('parseTags returns trimmed, non-empty, semicolon-free tags', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 40 }), (raw) => {
         for (const tag of parseTags(raw)) {
           assert.ok(tag.length > 0);
@@ -46,8 +46,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('parseTags round-trips a joined list of clean tags', () => {
-    fc.assert(
+  void it('parseTags round-trips a joined list of clean tags', async () => {
+    await fc.assert(
       fc.property(fc.array(cleanTagArb, { maxLength: 6 }), (tags) => {
         assert.deepEqual(parseTags(tags.join('; ')), tags);
       }),
@@ -55,8 +55,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('parseTags ignores non-string input', () => {
-    fc.assert(
+  void it('parseTags ignores non-string input', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.integer(),
@@ -72,8 +72,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('mergeTags never mutates its inputs', () => {
-    fc.assert(
+  void it('mergeTags never mutates its inputs', async () => {
+    await fc.assert(
       fc.property(tagsArb, tagsArb, tagsArb, (current, add, remove) => {
         const c = [...current];
         const a = [...add];
@@ -87,8 +87,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('mergeTags removes every tag listed in tagsToRemove, ignoring case', () => {
-    fc.assert(
+  void it('mergeTags removes every tag listed in tagsToRemove, ignoring case', async () => {
+    await fc.assert(
       fc.property(tagsArb, tagsArb, tagsArb, (current, add, remove) => {
         const result = mergeTags(current, add, remove);
         const removed = new Set(remove.map((t) => t.trim().toLowerCase()));
@@ -100,8 +100,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('mergeTags keeps every added tag that is not also removed', () => {
-    fc.assert(
+  void it('mergeTags keeps every added tag that is not also removed', async () => {
+    await fc.assert(
       fc.property(tagsArb, tagsArb, tagsArb, (current, add, remove) => {
         const result = new Set(
           mergeTags(current, add, remove).map((t) => t.toLowerCase()),
@@ -118,8 +118,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('mergeTags is idempotent when only adding', () => {
-    fc.assert(
+  void it('mergeTags is idempotent when only adding', async () => {
+    await fc.assert(
       fc.property(tagsArb, tagsArb, (current, add) => {
         const once = mergeTags(current, add, undefined);
         assert.deepEqual(mergeTags(once, add, undefined), once);
@@ -128,8 +128,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('buildUpdatePatchDocument is empty exactly when nothing is updatable', () => {
-    fc.assert(
+  void it('buildUpdatePatchDocument is empty exactly when nothing is updatable', async () => {
+    await fc.assert(
       fc.property(optionsArb, fc.string({ maxLength: 12 }), (options, raw) => {
         const doc = buildUpdatePatchDocument(options, raw);
         const hasScalar =
@@ -150,8 +150,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('buildUpdatePatchDocument emits at most one System.Tags operation, with replace iff tags already exist', () => {
-    fc.assert(
+  void it('buildUpdatePatchDocument emits at most one System.Tags operation, with replace iff tags already exist', async () => {
+    await fc.assert(
       fc.property(optionsArb, fc.string({ maxLength: 12 }), (options, raw) => {
         const tagOps = buildUpdatePatchDocument(options, raw).filter(
           (op) => op.path === '/fields/System.Tags',
@@ -165,8 +165,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('buildUpdatePatchDocument is deterministic and does not mutate options', () => {
-    fc.assert(
+  void it('buildUpdatePatchDocument is deterministic and does not mutate options', async () => {
+    await fc.assert(
       fc.property(optionsArb, fc.string({ maxLength: 12 }), (options, raw) => {
         const snapshot = JSON.stringify(options);
         const first = buildUpdatePatchDocument(options, raw);
@@ -178,8 +178,8 @@ void describe('work-item-patch-core property tests', () => {
     );
   });
 
-  void it('buildUpdatePatchDocument appends additional fields last, in key order', () => {
-    fc.assert(
+  void it('buildUpdatePatchDocument appends additional fields last, in key order', async () => {
+    await fc.assert(
       fc.property(
         fc.dictionary(
           fc.stringMatching(/^[A-Za-z][A-Za-z0-9.]{0,8}$/),

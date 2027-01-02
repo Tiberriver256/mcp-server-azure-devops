@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { formatTestStepsXml, parseStrictIsoDate } from './helpers.ts';
 
 /**
@@ -91,7 +91,7 @@ function oracleIsoDateTimeEpochMs(
 }
 
 void describe('test-plans helpers differential tests vs XML & Gregorian epoch oracles', () => {
-  void it('formatTestStepsXml round-trips losslessly through independent XML parser oracle for arbitrary strings', () => {
+  void it('formatTestStepsXml round-trips losslessly through independent XML parser oracle for arbitrary strings', async () => {
     const stepArb = fc.record({
       action: fc.string({ minLength: 1, maxLength: 60 }),
       expectedResult: fc.option(fc.string({ minLength: 0, maxLength: 60 }), {
@@ -99,7 +99,7 @@ void describe('test-plans helpers differential tests vs XML & Gregorian epoch or
       }),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(stepArb, { minLength: 0, maxLength: 12 }),
         (steps) => {
@@ -121,10 +121,10 @@ void describe('test-plans helpers differential tests vs XML & Gregorian epoch or
     );
   });
 
-  void it('parseStrictIsoDate timestamp agrees exactly with independent Gregorian UTC offset epoch oracle', () => {
+  void it('parseStrictIsoDate timestamp agrees exactly with independent Gregorian UTC offset epoch oracle', async () => {
     const pad2 = (n: number) => String(n).padStart(2, '0');
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1970, max: 2100 }),
         fc.integer({ min: 1, max: 12 }),

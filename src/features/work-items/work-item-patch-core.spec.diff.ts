@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { UpdateWorkItemOptions } from './types.ts';
 import { buildUpdatePatchDocument } from './work-item-patch-core.ts';
 
@@ -187,8 +187,8 @@ const currentTagsArb: fc.Arbitrary<unknown> = fc.oneof(
 );
 
 void describe('work-item-patch-core differential tests', () => {
-  void it('matches the legacy inline patch builder for random options and current tags', () => {
-    fc.assert(
+  void it('matches the legacy inline patch builder for random options and current tags', async () => {
+    await fc.assert(
       fc.property(optionsArb, currentTagsArb, (options, rawTags) => {
         assert.deepEqual(
           buildUpdatePatchDocument(options, rawTags),
@@ -199,8 +199,8 @@ void describe('work-item-patch-core differential tests', () => {
     );
   });
 
-  void it('matches the legacy builder for tag overwrite cases', () => {
-    fc.assert(
+  void it('matches the legacy builder for tag overwrite cases', async () => {
+    await fc.assert(
       fc.property(tagListArb, currentTagsArb, (tags, rawTags) => {
         assert.deepEqual(
           buildUpdatePatchDocument({ tags }, rawTags),
@@ -211,8 +211,8 @@ void describe('work-item-patch-core differential tests', () => {
     );
   });
 
-  void it('matches the legacy builder for case-insensitive tag merges', () => {
-    fc.assert(
+  void it('matches the legacy builder for case-insensitive tag merges', async () => {
+    await fc.assert(
       fc.property(
         tagListArb,
         tagListArb,

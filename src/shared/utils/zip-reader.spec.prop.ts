@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { readZipArchive } from './zip-reader.ts';
 import { buildTestZip } from '../test/zip-builder.ts';
 import { AzureDevOpsError } from '../errors/index.ts';
@@ -24,8 +24,8 @@ const entryNameArb = fc
   .map((parts) => parts.join('/'));
 
 void describe('zip-reader properties', () => {
-  void it('losslessly round-trips arbitrary Stored (0) and Deflate (8) file maps including UTF-8 names and empty files', () => {
-    fc.assert(
+  void it('losslessly round-trips arbitrary Stored (0) and Deflate (8) file maps including UTF-8 names and empty files', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(
           fc.record({
@@ -65,8 +65,8 @@ void describe('zip-reader properties', () => {
     );
   });
 
-  void it('enforces maxEntries and maxEntryBytes zip-bomb caps for both Stored and Deflate entries', () => {
-    fc.assert(
+  void it('enforces maxEntries and maxEntryBytes zip-bomb caps for both Stored and Deflate entries', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom<0 | 8>(0, 8),
         fc.integer({ min: 64, max: 1024 }),
@@ -98,8 +98,8 @@ void describe('zip-reader properties', () => {
     );
   });
 
-  void it('fuzzing arbitrary random byte buffers never hangs or throws anything other than AzureDevOpsError', () => {
-    fc.assert(
+  void it('fuzzing arbitrary random byte buffers never hangs or throws anything other than AzureDevOpsError', async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ minLength: 0, maxLength: 512 }), (bytes) => {
         try {
           const archive = readZipArchive(bytes, {

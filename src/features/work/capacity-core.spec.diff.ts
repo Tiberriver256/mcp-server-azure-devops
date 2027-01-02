@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   aggregateCapacityByActivity,
   normalizeTeamMemberCapacity,
 } from './capacity-core.ts';
 
 void describe('capacity-core differential tests', () => {
-  void it('matches an independent integer-cent aggregation oracle', () => {
+  void it('matches an independent integer-cent aggregation oracle', async () => {
     const entryArb = fc.record({
       name: fc.constantFrom('A', 'B', 'C', undefined),
       cents: fc.integer({ min: 0, max: 2400 }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.array(entryArb, { maxLength: 4 }), { maxLength: 5 }),
         (groups) => {

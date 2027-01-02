@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { resolveAzureDevOpsBaseUrls } from '../../../shared/azure-devops-url.ts';
 import { AzureDevOpsValidationError } from '../../../shared/errors/azure-devops-errors.ts';
 import { buildCommitSearchRequest } from './commit-search-core.ts';
@@ -13,8 +13,8 @@ const serverBaseUrls = resolveAzureDevOpsBaseUrls(
 );
 
 void describe('commit-search-core property tests', () => {
-  void it('strips refs/heads/ prefixes and deduplicates branchName filters', () => {
-    fc.assert(
+  void it('strips refs/heads/ prefixes and deduplicates branchName filters', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc
@@ -49,7 +49,7 @@ void describe('commit-search-core property tests', () => {
     );
   });
 
-  void it('enforces commitStartDate <= commitEndDate for arbitrary ISO dates', () => {
+  void it('enforces commitStartDate <= commitEndDate for arbitrary ISO dates', async () => {
     const isoDateArb = fc
       .integer({ min: 2015, max: 2030 })
       .chain((year) =>
@@ -65,7 +65,7 @@ void describe('commit-search-core property tests', () => {
           ),
       );
 
-    fc.assert(
+    await fc.assert(
       fc.property(isoDateArb, isoDateArb, (startDate, endDate) => {
         if (Date.parse(startDate) > Date.parse(endDate)) {
           assert.throws(
@@ -105,8 +105,8 @@ void describe('commit-search-core property tests', () => {
     );
   });
 
-  void it('routes Server requests to collection host with URL-encoded project and never leaks almsearch.dev.azure.com', () => {
-    fc.assert(
+  void it('routes Server requests to collection host with URL-encoded project and never leaks almsearch.dev.azure.com', async () => {
+    await fc.assert(
       fc.property(
         fc
           .stringMatching(/^[a-zA-Z0-9 _.-]{1,24}$/)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { McpToolResult } from '../registry/tool-registry.ts';
 import {
   formatToolSourceLabel,
@@ -41,8 +41,8 @@ function assertCleanSanitizedLabel(label: string): void {
 }
 
 void describe('spotlighting properties', () => {
-  void it('spotlightContent always conforms to the wire format and round-trips arbitrary payloads verbatim', () => {
-    fc.assert(
+  void it('spotlightContent always conforms to the wire format and round-trips arbitrary payloads verbatim', async () => {
+    await fc.assert(
       fc.property(
         ADVERSARIAL_STRING_ARB,
         ADVERSARIAL_STRING_ARB,
@@ -75,8 +75,8 @@ void describe('spotlighting properties', () => {
     );
   });
 
-  void it('spotlightContent neutralizes attacker-forged 32-hex delimiter injections', () => {
-    fc.assert(
+  void it('spotlightContent neutralizes attacker-forged 32-hex delimiter injections', async () => {
+    await fc.assert(
       fc.property(
         HEX_NONCE_ARB,
         ADVERSARIAL_STRING_ARB,
@@ -102,8 +102,8 @@ void describe('spotlighting properties', () => {
     );
   });
 
-  void it('formatToolSourceLabel always yields a clean, idempotent AZURE DEVOPS TOOL label', () => {
-    fc.assert(
+  void it('formatToolSourceLabel always yields a clean, idempotent AZURE DEVOPS TOOL label', async () => {
+    await fc.assert(
       fc.property(ADVERSARIAL_STRING_ARB, (toolName) => {
         const label = formatToolSourceLabel(toolName);
         assert.ok(label.startsWith('AZURE DEVOPS TOOL'));
@@ -118,8 +118,8 @@ void describe('spotlighting properties', () => {
     );
   });
 
-  void it('wrapToolResultWithSpotlighting preserves immutability, metadata, payloads, and strict double-wrap idempotence', () => {
-    fc.assert(
+  void it('wrapToolResultWithSpotlighting preserves immutability, metadata, payloads, and strict double-wrap idempotence', async () => {
+    await fc.assert(
       fc.property(
         fc.array(ADVERSARIAL_STRING_ARB, { minLength: 0, maxLength: 6 }),
         fc.option(fc.boolean(), { nil: undefined }),

@@ -7,7 +7,7 @@ import type {
   IdentityRefWithVote,
 } from 'azure-devops-node-api/interfaces/GitInterfaces.js';
 import { createTwoFilesPatch } from 'diff';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createPullRequest } from '../../../features/pull-requests/create-pull-request/feature.ts';
 import { managePullRequestReviewers } from '../../../features/pull-requests/manage-pull-request-reviewers/feature.ts';
 import { updatePullRequest } from '../../../features/pull-requests/update-pull-request/feature.ts';
@@ -250,7 +250,7 @@ function runUpfrontPlannerAndStage(
 void describe('Category 3 property-based concurrency and race invariants', () => {
   void it('mapWithConcurrency bounds peak concurrency and preserves exact input index order', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             value: fc.integer({ min: -500, max: 500 }),
@@ -302,7 +302,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
 
   void it('mapWithConcurrency stops dispatching new work after the first failure', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 6, max: 24 }),
         fc.integer({ min: 1, max: 5 }),
         fc.integer({ min: 0, max: 4 }),
@@ -368,7 +368,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
     );
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(candidateArb, { minLength: 0, maxLength: 14 }),
         fc.integer({ min: 1, max: 8 }),
         async (rawCandidates, concurrency) => {
@@ -494,7 +494,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
     );
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             key: fc.constantFrom('k1', 'k2', 'k3'),
@@ -592,7 +592,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
     });
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(entryArb, { minLength: 2, maxLength: 10 }),
         async (specs) => {
           const allFail = specs.every((s) => s.shouldFail);
@@ -742,7 +742,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
     );
   });
 
-  void it('create_commit upfront head-file planner preserves sequential equivalence on leading-slash colliding paths', () => {
+  void it('create_commit upfront head-file planner preserves sequential equivalence on leading-slash colliding paths', async () => {
     const opArb: fc.Arbitrary<CommitOpSpec> = fc.record({
       fileIndex: fc.integer({ min: 0, max: 2 }),
       pathVariant: fc.constantFrom(
@@ -759,7 +759,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
       tag: fc.stringMatching(/^[a-z0-9]{1,5}$/),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.tuple(fc.boolean(), fc.boolean(), fc.boolean()),
         fc.array(opArb, { minLength: 1, maxLength: 10 }),
@@ -804,7 +804,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
     );
   });
 
-  void it('create_commit upfront head-file planner normalizes backslash and forward-slash path collisions equivalently', () => {
+  void it('create_commit upfront head-file planner normalizes backslash and forward-slash path collisions equivalently', async () => {
     const opArb: fc.Arbitrary<CommitOpSpec> = fc.record({
       fileIndex: fc.integer({ min: 0, max: 1 }),
       pathVariant: fc.constantFrom(
@@ -816,7 +816,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
       tag: fc.stringMatching(/^[a-z0-9]{1,4}$/),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(opArb, { minLength: 2, maxLength: 6 }), (ops) => {
         const hasBackslash = ops.some((o) => o.pathVariant === 'backslash');
         const hasSlash = ops.some((o) => o.pathVariant !== 'backslash');
@@ -864,7 +864,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
     });
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.array(entryArb, { minLength: 0, maxLength: 4 }), {
           minLength: 1,
           maxLength: 4,
@@ -886,6 +886,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
           );
 
           const blobText = (oid: string): string => `content-of-${oid}\n`;
+          const delayMap = new Map<string, number>(Object.entries(delayByOid));
           const fetchCounts = new Map<string, number>();
           let inFlight = 0;
           let peakInFlight = 0;
@@ -899,7 +900,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
               inFlight += 1;
               peakInFlight = Math.max(peakInFlight, inFlight);
               try {
-                await yieldMicrotasks(delayByOid[objectId] ?? 0);
+                await yieldMicrotasks(delayMap.get(objectId) ?? 0);
                 return Readable.from([Buffer.from(blobText(objectId), 'utf8')]);
               } finally {
                 inFlight -= 1;
@@ -960,7 +961,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
     );
   });
 
-  void it('Issue 6: normalizeRepoPathKey is idempotent, removes empty and dot segments, and collapses colliding commit paths', () => {
+  void it('Issue 6: normalizeRepoPathKey is idempotent, removes empty and dot segments, and collapses colliding commit paths', async () => {
     const segmentArb = fc.stringMatching(/^[a-z0-9_-]{1,6}$/);
     const noisePrefixArb = fc.constantFrom('', '/', '//', './', './/', '.\\');
     const noiseSepArb = fc.constantFrom(
@@ -972,7 +973,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
       '\\.\\',
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(segmentArb, { minLength: 1, maxLength: 4 }),
         noisePrefixArb,
@@ -1015,7 +1016,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
 
   void it('Issue 3: createPullRequest and listWorkItemsForArtifact enforce max concurrency of 5 across arbitrary fan-out sizes', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 14 }),
         fc.array(fc.integer({ min: 0, max: 3 }), {
           minLength: 14,
@@ -1115,7 +1116,7 @@ void describe('Category 3 property-based concurrency and race invariants', () =>
     });
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(entryArb, { minLength: 2, maxLength: 10 }),
         async (specs) => {
           const addReviewers = specs.map((spec) => {

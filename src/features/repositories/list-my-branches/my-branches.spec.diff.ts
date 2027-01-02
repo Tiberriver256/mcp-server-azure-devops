@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { WebApi } from 'azure-devops-node-api';
 import { AuthenticationMethod } from '../../../shared/auth/index.ts';
@@ -51,7 +51,7 @@ function oracleFilterAndSlice(
 }
 
 void describe('my-branches differential tests and AJV outputSchema validation', () => {
-  void it('matches independent filter/sort/slice oracle across randomized branch sets', () => {
+  void it('matches independent filter/sort/slice oracle across randomized branch sets', async () => {
     const batchArb: fc.Arbitrary<RepositoryBranchBatch> = fc.record({
       repositoryId: fc.constantFrom('r1', 'r2', 'r3'),
       repositoryName: fc.constantFrom('alpha', 'Beta', 'gamma'),
@@ -70,7 +70,7 @@ void describe('my-branches differential tests and AJV outputSchema validation', 
       ),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(batchArb, { maxLength: 5 }),
         fc.constantFrom(undefined, 'feat/', 'refs/heads/feat/', 'fix/'),

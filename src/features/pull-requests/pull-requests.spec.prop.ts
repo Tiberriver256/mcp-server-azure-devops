@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { parseNumeric } from './get-pull-request-checks/feature.ts';
 import {
   AddPullRequestCommentSchema,
@@ -8,8 +8,8 @@ import {
 } from './schemas.ts';
 
 void describe('pull-requests properties', () => {
-  void it('parseNumeric accepts finite numbers and decimal strings, and strictly rejects empty/whitespace/booleans/non-finite', () => {
-    fc.assert(
+  void it('parseNumeric accepts finite numbers and decimal strings, and strictly rejects empty/whitespace/booleans/non-finite', async () => {
+    await fc.assert(
       fc.property(
         fc.double({
           noNaN: true,
@@ -25,7 +25,7 @@ void describe('pull-requests properties', () => {
       { numRuns: 150 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.constantFrom(
@@ -52,8 +52,8 @@ void describe('pull-requests properties', () => {
     );
   });
 
-  void it('AddPullRequestCommentSchema enforces line range ordering: endLineNumber >= lineNumber iff filePath & lineNumber present', () => {
-    fc.assert(
+  void it('AddPullRequestCommentSchema enforces line range ordering: endLineNumber >= lineNumber iff filePath & lineNumber present', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 500 }),
         fc.integer({ min: 1, max: 500 }),
@@ -76,8 +76,8 @@ void describe('pull-requests properties', () => {
     );
   });
 
-  void it('MergePullRequestSchema enforces cross-field policy invariants across arbitrary boolean combinations', () => {
-    fc.assert(
+  void it('MergePullRequestSchema enforces cross-field policy invariants across arbitrary boolean combinations', async () => {
+    await fc.assert(
       fc.property(
         fc.option(fc.boolean(), { nil: undefined }),
         fc.option(fc.boolean(), { nil: undefined }),

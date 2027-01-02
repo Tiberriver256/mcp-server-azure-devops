@@ -5,7 +5,7 @@ import type {
   WorkItemQueryResult,
   WorkItemReference,
 } from 'azure-devops-node-api/interfaces/WorkItemTrackingInterfaces.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   DEFAULT_WORK_ITEM_FIELDS,
   MAX_WIQL_TOP,
@@ -43,8 +43,8 @@ const relationArb: fc.Arbitrary<WorkItemLink> = fc.record({
 });
 
 void describe('list-work-items query-result properties', () => {
-  void it('getQueryWorkItemRefs deduplicates relation targets, preserves first-appearance order, and is idempotent', () => {
-    fc.assert(
+  void it('getQueryWorkItemRefs deduplicates relation targets, preserves first-appearance order, and is idempotent', async () => {
+    await fc.assert(
       fc.property(
         fc.array(relationArb, { minLength: 0, maxLength: 60 }),
         (relations) => {
@@ -87,7 +87,7 @@ void describe('list-work-items query-result properties', () => {
     );
   });
 
-  void it('getQueryWorkItemRefs tolerates runtime null relations and null target/id fields without throwing', () => {
+  void it('getQueryWorkItemRefs tolerates runtime null relations and null target/id fields without throwing', async () => {
     const noisyRelationArb = fc.oneof(
       relationArb,
       fc.constant(null as unknown as WorkItemLink),
@@ -96,7 +96,7 @@ void describe('list-work-items query-result properties', () => {
       fc.constant({ target: { id: Number.NaN } }),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(noisyRelationArb, { minLength: 0, maxLength: 40 }),
         (relations) => {
@@ -114,8 +114,8 @@ void describe('list-work-items query-result properties', () => {
     );
   });
 
-  void it('getQueryWorkItemRefs prefers non-empty flat workItems and falls back to workItemRelations when workItems is empty or missing', () => {
-    fc.assert(
+  void it('getQueryWorkItemRefs prefers non-empty flat workItems and falls back to workItemRelations when workItems is empty or missing', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           positiveIdArb.map((id) => ({ id })),
@@ -146,8 +146,8 @@ void describe('list-work-items query-result properties', () => {
     );
   });
 
-  void it('paginateWorkItemIds obeys exact slice bounds', () => {
-    fc.assert(
+  void it('paginateWorkItemIds obeys exact slice bounds', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.integer({ min: 1, max: 10000 }).map((id) => ({ id })),
@@ -171,8 +171,8 @@ void describe('list-work-items query-result properties', () => {
     );
   });
 
-  void it('constructDefaultWiql and escapeWiqlString round-trip arbitrary project names losslessly', () => {
-    fc.assert(
+  void it('constructDefaultWiql and escapeWiqlString round-trip arbitrary project names losslessly', async () => {
+    await fc.assert(
       fc.property(fc.string({ minLength: 0, maxLength: 80 }), (projectId) => {
         const wiql = constructDefaultWiql(projectId);
         const prefix =
@@ -190,13 +190,13 @@ void describe('list-work-items query-result properties', () => {
     );
   });
 
-  void it('mergeWorkItemFields keeps all default fields first, includes every requested field, and removes duplicates', () => {
+  void it('mergeWorkItemFields keeps all default fields first, includes every requested field, and removes duplicates', async () => {
     const fieldNameArb = fc.oneof(
       fc.constantFrom(...DEFAULT_WORK_ITEM_FIELDS),
       fc.stringMatching(/^[A-Za-z][A-Za-z0-9.]{1,30}$/),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.option(fc.array(fieldNameArb, { minLength: 0, maxLength: 20 }), {
           nil: undefined,
@@ -217,8 +217,8 @@ void describe('list-work-items query-result properties', () => {
     );
   });
 
-  void it('computeServerQueryTop returns undefined or an integer in [1, MAX_WIQL_TOP] matching min(skip + effectiveTop, 20000)', () => {
-    fc.assert(
+  void it('computeServerQueryTop returns undefined or an integer in [1, MAX_WIQL_TOP] matching min(skip + effectiveTop, 20000)', async () => {
+    await fc.assert(
       fc.property(
         fc.option(
           fc.oneof(
@@ -271,8 +271,8 @@ void describe('list-work-items query-result properties', () => {
     );
   });
 
-  void it('isLinkWiqlQuery detects FROM WorkItemLinks case-insensitively and ignores FROM WorkItems', () => {
-    fc.assert(
+  void it('isLinkWiqlQuery detects FROM WorkItemLinks case-insensitively and ignores FROM WorkItems', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom('FROM', 'from', 'From'),
         fc.constantFrom(' ', '  ', '\n\t'),
@@ -297,8 +297,8 @@ void describe('list-work-items query-result properties', () => {
     );
   });
 
-  void it('shouldFallbackLinkQueryById triggers iff workItemRelations hit serverTop and deduplicated below serverTop', () => {
-    fc.assert(
+  void it('shouldFallbackLinkQueryById triggers iff workItemRelations hit serverTop and deduplicated below serverTop', async () => {
+    await fc.assert(
       fc.property(
         fc.array(relationArb, { minLength: 0, maxLength: 40 }),
         fc.integer({ min: 1, max: 30 }),

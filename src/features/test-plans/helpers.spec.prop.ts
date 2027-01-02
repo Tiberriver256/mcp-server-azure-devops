@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   deduplicateIds,
   extractContinuationToken,
@@ -17,8 +17,8 @@ const stepArb = fc.record({
 });
 
 void describe('test-plans helpers properties', () => {
-  void it('formatTestStepsXml produces sequential IDs 2..n+1, exact last=n+1, balanced tags, and escapes raw special chars inside inner content', () => {
-    fc.assert(
+  void it('formatTestStepsXml produces sequential IDs 2..n+1, exact last=n+1, balanced tags, and escapes raw special chars inside inner content', async () => {
+    await fc.assert(
       fc.property(
         fc.array(stepArb, { minLength: 0, maxLength: 15 }),
         (steps) => {
@@ -63,7 +63,7 @@ void describe('test-plans helpers properties', () => {
     );
   });
 
-  void it('parseStrictIsoDate accepts every valid Gregorian calendar date and rejects every impossible day (including non-leap Feb 29)', () => {
+  void it('parseStrictIsoDate accepts every valid Gregorian calendar date and rejects every impossible day (including non-leap Feb 29)', async () => {
     const isLeap = (y: number) =>
       (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
     const daysInMonth = (y: number, m: number) => {
@@ -73,7 +73,7 @@ void describe('test-plans helpers properties', () => {
       return [4, 6, 9, 11].includes(m) ? 30 : 31;
     };
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1900, max: 2200 }),
         fc.integer({ min: 1, max: 12 }),
@@ -99,8 +99,8 @@ void describe('test-plans helpers properties', () => {
     );
   });
 
-  void it('deduplicateIds is idempotent, preserves first-appearance order, and contains no duplicates', () => {
-    fc.assert(
+  void it('deduplicateIds is idempotent, preserves first-appearance order, and contains no duplicates', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 1, max: 50 }), { maxLength: 40 }),
         (ids) => {
@@ -117,9 +117,9 @@ void describe('test-plans helpers properties', () => {
     );
   });
 
-  void it('extractContinuationToken is header-name case-insensitive and trims whitespace', () => {
+  void it('extractContinuationToken is header-name case-insensitive and trims whitespace', async () => {
     const baseName = 'x-ms-continuationtoken';
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.boolean(), {
           minLength: baseName.length,

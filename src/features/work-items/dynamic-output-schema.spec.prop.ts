@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   applyDynamicWorkItemOutputSchemas,
   buildProjectWorkItemFieldCatalog,
@@ -24,8 +24,8 @@ const internalFieldNameArb = fc.constantFrom(
 );
 
 void describe('dynamic-output-schema property tests', () => {
-  void it('never emits internal hidden fields, enforces maxFields bound, and is deterministic across input permutations', () => {
-    fc.assert(
+  void it('never emits internal hidden fields, enforces maxFields bound, and is deterministic across input permutations', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({
@@ -100,7 +100,7 @@ void describe('dynamic-output-schema property tests', () => {
     );
   });
 
-  void it('never mutates input tool definitions during applyDynamicWorkItemOutputSchemas', () => {
+  void it('never mutates input tool definitions during applyDynamicWorkItemOutputSchemas', async () => {
     const staticTools = workItemsFeature.tools.map((tool) => {
       const def = tool.toDefinition();
       return {
@@ -112,7 +112,7 @@ void describe('dynamic-output-schema property tests', () => {
     });
     const baseline = JSON.stringify(staticTools);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(safeFieldNameArb, { minLength: 1, maxLength: 12 }),
         (fields) => {

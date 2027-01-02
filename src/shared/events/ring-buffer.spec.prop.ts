@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { MAX_EVENT_TEXT_LENGTH, truncateEventText } from './catalog.ts';
 import {
   BoundedRingBuffer,
@@ -10,7 +10,7 @@ import {
 } from './ring-buffer.ts';
 
 void describe('BoundedRingBuffer & text truncation property invariants', () => {
-  void it('formatCursor and parseCursor round-trip for any valid 8-hex epoch and safe seq', () => {
+  void it('formatCursor and parseCursor round-trip for any valid 8-hex epoch and safe seq', async () => {
     const hexEpochArb = fc
       .array(fc.constantFrom(...'0123456789abcdef'.split('')), {
         minLength: 8,
@@ -18,7 +18,7 @@ void describe('BoundedRingBuffer & text truncation property invariants', () => {
       })
       .map((chars) => chars.join(''));
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         hexEpochArb,
         fc.integer({ min: 0, max: 1_000_000 }),
@@ -32,8 +32,8 @@ void describe('BoundedRingBuffer & text truncation property invariants', () => {
     );
   });
 
-  void it('ring buffer never exceeds capacity and preserves FIFO order of newest entries', () => {
-    fc.assert(
+  void it('ring buffer never exceeds capacity and preserves FIFO order of newest entries', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 50 }),
         fc.array(fc.integer({ min: -1000, max: 1000 }), {
@@ -65,8 +65,8 @@ void describe('BoundedRingBuffer & text truncation property invariants', () => {
     );
   });
 
-  void it('paginated reads without eviction reconstruct the exact sequence with zero drops or duplicates', () => {
-    fc.assert(
+  void it('paginated reads without eviction reconstruct the exact sequence with zero drops or duplicates', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.string({ maxLength: 16 }), { minLength: 0, maxLength: 60 }),
         fc.integer({ min: 1, max: 10 }),
@@ -99,8 +99,8 @@ void describe('BoundedRingBuffer & text truncation property invariants', () => {
     );
   });
 
-  void it('truncateEventText always bounds length to <= maxLength and preserves leading prefix', () => {
-    fc.assert(
+  void it('truncateEventText always bounds length to <= maxLength and preserves leading prefix', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ minLength: 0, maxLength: 600 }),
         fc.integer({ min: 2, max: MAX_EVENT_TEXT_LENGTH }),

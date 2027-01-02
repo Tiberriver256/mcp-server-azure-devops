@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { CANONICAL_EVENT_NAMES } from './catalog.ts';
 import type { CanonicalEventName, EventOccurrence } from './catalog.ts';
 import { EventsErrorCode, isEventsProtocolError } from './errors.ts';
@@ -107,14 +107,14 @@ function makeRingBufferEntry(
 }
 
 void describe('event-engine-core property invariants', () => {
-  void it('resolveEventEngineConfig is idempotent and enforces poll floor >= 10_000ms and positive integer quotas', () => {
+  void it('resolveEventEngineConfig is idempotent and enforces poll floor >= 10_000ms and positive integer quotas', async () => {
     const maybeNumberArb = fc.oneof(
       fc.constant(undefined),
       fc.double({ noDefaultInfinity: false, noNaN: false }),
       fc.integer({ min: -50, max: 100_000 }),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         maybeNumberArb,
         maybeNumberArb,
@@ -186,8 +186,8 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('recordRateLimitBackoffState and computeNextPollMs always return finite >= DEFAULT_NEXT_POLL_MS, expire at backoffUntilMs, and survive non-finite state', () => {
-    fc.assert(
+  void it('recordRateLimitBackoffState and computeNextPollMs always return finite >= DEFAULT_NEXT_POLL_MS, expire at backoffUntilMs, and survive non-finite state', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.double({
@@ -240,7 +240,7 @@ void describe('event-engine-core property invariants', () => {
       fc.constant(Number.NEGATIVE_INFINITY),
       fc.double({ noNaN: false, noDefaultInfinity: false }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         nonFiniteOrNumberArb,
         nonFiniteOrNumberArb,
@@ -261,8 +261,8 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('parsePollEventsRequest clamps maxEvents into [1, MAX_POLL_EVENTS] and rejects invalid bounds or unknown events with exact codes', () => {
-    fc.assert(
+  void it('parsePollEventsRequest clamps maxEvents into [1, MAX_POLL_EVENTS] and rejects invalid bounds or unknown events with exact codes', async () => {
+    await fc.assert(
       fc.property(
         canonicalEventNameArb,
         fc.option(fc.integer({ min: 1, max: 10_000 }), { nil: undefined }),
@@ -286,7 +286,7 @@ void describe('event-engine-core property invariants', () => {
       ),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         canonicalEventNameArb,
         fc.oneof(
@@ -306,7 +306,7 @@ void describe('event-engine-core property invariants', () => {
       ),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .string({ minLength: 1, maxLength: 40 })
@@ -325,8 +325,8 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('parseOpenStreamRequest clamps heartbeatMs to [MIN_HEARTBEAT_MS, MAX_HEARTBEAT_MS] and validates error codes', () => {
-    fc.assert(
+  void it('parseOpenStreamRequest clamps heartbeatMs to [MIN_HEARTBEAT_MS, MAX_HEARTBEAT_MS] and validates error codes', async () => {
+    await fc.assert(
       fc.property(
         canonicalEventNameArb,
         fc.option(
@@ -373,7 +373,7 @@ void describe('event-engine-core property invariants', () => {
       ),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         canonicalEventNameArb,
         fc.oneof(
@@ -395,7 +395,7 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('parsePollEventsRequest and parseOpenStreamRequest reject non-objects, bad/unknown names, invalid cursors, and invalid filterArgs', () => {
+  void it('parsePollEventsRequest and parseOpenStreamRequest reject non-objects, bad/unknown names, invalid cursors, and invalid filterArgs', async () => {
     const nonObjectArb = fc.oneof(
       fc.constant(null),
       fc.constant(undefined),
@@ -404,7 +404,7 @@ void describe('event-engine-core property invariants', () => {
       fc.boolean(),
       fc.array(fc.string()),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(nonObjectArb, (badParams) => {
         for (const fn of [parsePollEventsRequest, parseOpenStreamRequest]) {
           assert.throws(
@@ -426,7 +426,7 @@ void describe('event-engine-core property invariants', () => {
       fc.boolean(),
       fc.constant({}),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(badNameArb, (badName) => {
         for (const fn of [parsePollEventsRequest, parseOpenStreamRequest]) {
           assert.throws(
@@ -440,7 +440,7 @@ void describe('event-engine-core property invariants', () => {
       { numRuns: 80 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .string({ minLength: 1, maxLength: 40 })
@@ -468,7 +468,7 @@ void describe('event-engine-core property invariants', () => {
       fc.integer(),
       fc.constant({}),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         canonicalEventNameArb,
         invalidCursorArb,
@@ -493,7 +493,7 @@ void describe('event-engine-core property invariants', () => {
       fc.constant({ projectId: '' }),
       fc.constant({ projectId: 123 }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         canonicalEventNameArb,
         invalidFilterArgsArb,
@@ -512,7 +512,7 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('preserves error-code asymmetry between parseReadEventResourceRequest (NotFound) and planResourceSubscription (InvalidParams)', () => {
+  void it('preserves error-code asymmetry between parseReadEventResourceRequest (NotFound) and planResourceSubscription (InvalidParams)', async () => {
     const invalidUriArb = fc.oneof(
       fc.constant('https://dev.azure.com/org/project'),
       fc.constant('ado://org/project/not-events/feed'),
@@ -523,7 +523,7 @@ void describe('event-engine-core property invariants', () => {
         .filter((s) => parseEventResourceUri(s) === null),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(invalidUriArb, (badUri) => {
         assert.throws(
           () => parseReadEventResourceRequest(badUri),
@@ -547,7 +547,7 @@ void describe('event-engine-core property invariants', () => {
       }),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         anyValidResourceUriArb,
         fc.option(
@@ -579,8 +579,8 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('planResourceSubscription guarantees idempotent re-subscribe, watcherless feeds, session-isolated keys, and exact quota errors', () => {
-    fc.assert(
+  void it('planResourceSubscription guarantees idempotent re-subscribe, watcherless feeds, session-isolated keys, and exact quota errors', async () => {
+    await fc.assert(
       fc.property(
         safeSlugArb,
         safeSlugArb,
@@ -642,7 +642,7 @@ void describe('event-engine-core property invariants', () => {
     );
 
     // Feed URI never needs a watcher and succeeds even when global watchers are saturated
-    fc.assert(
+    await fc.assert(
       fc.property(
         safeSlugArb,
         feedResourceUriArb,
@@ -663,7 +663,7 @@ void describe('event-engine-core property invariants', () => {
     );
 
     // Watchable URI rejects with exact { limit, current } when global watchers are saturated
-    fc.assert(
+    await fc.assert(
       fc.property(
         safeSlugArb,
         watchableResourceUriArb,
@@ -696,7 +696,7 @@ void describe('event-engine-core property invariants', () => {
     );
 
     // closed: true always throws Internal regardless of URI validity or quota state
-    fc.assert(
+    await fc.assert(
       fc.property(
         safeSlugArb,
         fc.oneof(anyValidResourceUriArb, fc.constant('invalid-uri')),
@@ -722,7 +722,7 @@ void describe('event-engine-core property invariants', () => {
 
     // Per-session subscription quota exhaustion rejects BOTH feed and watchable URIs
     // AND takes precedence over global watcher limits when both are saturated
-    fc.assert(
+    await fc.assert(
       fc.property(
         safeSlugArb,
         anyValidResourceUriArb,
@@ -770,8 +770,8 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('assertStreamQuota enforces per-session and global limits with exact ResourceExhausted data', () => {
-    fc.assert(
+  void it('assertStreamQuota enforces per-session and global limits with exact ResourceExhausted data', async () => {
+    await fc.assert(
       fc.property(
         fc.option(safeSlugArb, { nil: undefined }),
         fc.integer({ min: 0, max: 50 }),
@@ -834,8 +834,8 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('planStreamReplay against real BoundedRingBuffer preserves monotonic cursors, zero gaps/duplicates, and truncation semantics', () => {
-    fc.assert(
+  void it('planStreamReplay against real BoundedRingBuffer preserves monotonic cursors, zero gaps/duplicates, and truncation semantics', async () => {
+    await fc.assert(
       fc.property(
         hexEpochArb,
         fc.integer({ min: 5, max: 60 }),
@@ -950,8 +950,8 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('planStreamReplay spans multiple MAX_POLL_EVENTS pages across capacities and evicted cursors, preserving first-page truncation and v1:<epoch>:0 initialCursor', () => {
-    fc.assert(
+  void it('planStreamReplay spans multiple MAX_POLL_EVENTS pages across capacities and evicted cursors, preserving first-page truncation and v1:<epoch>:0 initialCursor', async () => {
+    await fc.assert(
       fc.property(
         hexEpochArb,
         fc.integer({
@@ -1012,8 +1012,8 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('drainOrderedStreamEntries is strictly increasing, idempotent on re-drain, and permutation-invariant', () => {
-    fc.assert(
+  void it('drainOrderedStreamEntries is strictly increasing, idempotent on re-drain, and permutation-invariant', async () => {
+    await fc.assert(
       fc.property(
         hexEpochArb,
         fc.array(fc.integer({ min: 1, max: 200 }), {
@@ -1085,8 +1085,8 @@ void describe('event-engine-core property invariants', () => {
     );
   });
 
-  void it('buildStreamNotification produces exact protocol envelopes', () => {
-    fc.assert(
+  void it('buildStreamNotification produces exact protocol envelopes', async () => {
+    await fc.assert(
       fc.property(
         validCursorArb,
         fc.boolean(),

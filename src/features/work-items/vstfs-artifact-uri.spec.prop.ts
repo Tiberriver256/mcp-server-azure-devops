@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   MAX_ARTIFACT_URIS,
   buildBranchArtifactUri,
@@ -46,8 +46,8 @@ const uriArb = fc
   .map((s) => `vstfs:///${s.trim() || 'x'}`);
 
 void describe('vstfs-artifact-uri property tests', () => {
-  void it('normalizeGuid lowercases valid GUIDs and is idempotent', () => {
-    fc.assert(
+  void it('normalizeGuid lowercases valid GUIDs and is idempotent', async () => {
+    await fc.assert(
       fc.property(guidArb, (guid) => {
         assert.strictEqual(isGuid(guid), true);
         const once = normalizeGuid('g', guid);
@@ -58,8 +58,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('isGuid rejects any string that is not exactly 36 characters long', () => {
-    fc.assert(
+  void it('isGuid rejects any string that is not exactly 36 characters long', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 60 }).filter((s) => s.length !== 36),
         (value) => {
@@ -70,8 +70,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('canonicalizeArtifactUri is idempotent and ignores case and %2f casing', () => {
-    fc.assert(
+  void it('canonicalizeArtifactUri is idempotent and ignores case and %2f casing', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 40 }), (value) => {
         const once = canonicalizeArtifactUri(value);
         assert.strictEqual(canonicalizeArtifactUri(once), once);
@@ -84,8 +84,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('pull request URIs always decode to project/repo/id', () => {
-    fc.assert(
+  void it('pull request URIs always decode to project/repo/id', async () => {
+    await fc.assert(
       fc.property(
         idsArb,
         fc.integer({ min: 1, max: 2 ** 31 - 1 }),
@@ -101,8 +101,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('pull request ids that are not positive integers always throw', () => {
-    fc.assert(
+  void it('pull request ids that are not positive integers always throw', async () => {
+    await fc.assert(
       fc.property(
         idsArb,
         fc.oneof(
@@ -118,8 +118,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('commit URIs lowercase the hash and accept only 40 or 64 hex digits', () => {
-    fc.assert(
+  void it('commit URIs lowercase the hash and accept only 40 or 64 hex digits', async () => {
+    await fc.assert(
       fc.property(
         idsArb,
         fc.constantFrom(40, 64).chain((n) => hexArb(n)),
@@ -130,7 +130,7 @@ void describe('vstfs-artifact-uri property tests', () => {
       ),
       RUNS,
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         idsArb,
         fc
@@ -145,8 +145,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('branch URIs encode the name so decoding restores it and slashes never leak', () => {
-    fc.assert(
+  void it('branch URIs encode the name so decoding restores it and slashes never leak', async () => {
+    await fc.assert(
       fc.property(idsArb, branchArb, fc.boolean(), (ids, branch, prefixed) => {
         const input = prefixed ? `refs/heads/${branch}` : branch;
         const uri = buildBranchArtifactUri(ids, input);
@@ -163,8 +163,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('normalizeBranchName is idempotent for names that do not start with refs/heads/', () => {
-    fc.assert(
+  void it('normalizeBranchName is idempotent for names that do not start with refs/heads/', async () => {
+    await fc.assert(
       fc.property(branchArb, (branch) => {
         const once = normalizeBranchName(branch);
         assert.strictEqual(normalizeBranchName(once), once);
@@ -173,8 +173,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('normalizeRawArtifactUris is idempotent, ordered, and free of case-insensitive duplicates', () => {
-    fc.assert(
+  void it('normalizeRawArtifactUris is idempotent, ordered, and free of case-insensitive duplicates', async () => {
+    await fc.assert(
       fc.property(fc.array(uriArb, { maxLength: 12 }), (uris) => {
         const once = normalizeRawArtifactUris(uris);
         assert.deepStrictEqual(normalizeRawArtifactUris(once), once);
@@ -194,8 +194,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('collectRepositoryIds returns distinct trimmed ids in first-seen order', () => {
-    fc.assert(
+  void it('collectRepositoryIds returns distinct trimmed ids in first-seen order', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc
@@ -220,8 +220,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('combineArtifactUris enforces 1..100 distinct entries', () => {
-    fc.assert(
+  void it('combineArtifactUris enforces 1..100 distinct entries', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(fc.nat({ max: 1000 }), { minLength: 0, maxLength: 130 }),
         fc.nat({ max: 130 }),
@@ -241,8 +241,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('mapArtifactQueryResult preserves request order and returns unique positive integer ids', () => {
-    fc.assert(
+  void it('mapArtifactQueryResult preserves request order and returns unique positive integer ids', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.nat({ max: 5 }), { maxLength: 6 }),
         fc.array(fc.oneof(fc.integer({ min: -3, max: 6 }), fc.constant(null)), {
@@ -273,8 +273,8 @@ void describe('vstfs-artifact-uri property tests', () => {
     );
   });
 
-  void it('collectUniqueWorkItemIds returns the distinct ids of all matches', () => {
-    fc.assert(
+  void it('collectUniqueWorkItemIds returns the distinct ids of all matches', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.array(fc.nat({ max: 20 }), { maxLength: 8 }), {
           maxLength: 6,

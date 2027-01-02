@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   normalizeAdoFolderPath,
   normalizeGitBranchName,
@@ -21,8 +21,8 @@ const bareBranchArb = fc
   .map((parts) => parts.join('/'));
 
 void describe('ado-identifiers property tests', () => {
-  void it('normalizeGitRepoPath and normalizeWikiPagePath are idempotent and always produce canonical slash form', () => {
-    fc.assert(
+  void it('normalizeGitRepoPath and normalizeWikiPagePath are idempotent and always produce canonical slash form', async () => {
+    await fc.assert(
       fc.property(fc.option(dirtyPathArb, { nil: undefined }), (raw) => {
         const repoPath = normalizeGitRepoPath(raw);
         assert.strictEqual(repoPath.startsWith('/'), true);
@@ -38,8 +38,8 @@ void describe('ado-identifiers property tests', () => {
     );
   });
 
-  void it('parseGitRepoPath matches normalizeGitRepoPath and reports trailing slash accurately', () => {
-    fc.assert(
+  void it('parseGitRepoPath matches normalizeGitRepoPath and reports trailing slash accurately', async () => {
+    await fc.assert(
       fc.property(fc.option(dirtyPathArb, { nil: undefined }), (raw) => {
         const parsed = parseGitRepoPath(raw);
         assert.strictEqual(parsed.path, normalizeGitRepoPath(raw));
@@ -56,8 +56,8 @@ void describe('ado-identifiers property tests', () => {
     );
   });
 
-  void it('normalizeGitBranchName strips refs/heads/ and heads/ prefixes and is idempotent on bare branch names', () => {
-    fc.assert(
+  void it('normalizeGitBranchName strips refs/heads/ and heads/ prefixes and is idempotent on bare branch names', async () => {
+    await fc.assert(
       fc.property(
         bareBranchArb,
         fc.constantFrom(
@@ -78,8 +78,8 @@ void describe('ado-identifiers property tests', () => {
     );
   });
 
-  void it('normalizeGitFullRef and normalizeOptionalGitFullRef are idempotent and produce refs/* for all non-whitespace inputs', () => {
-    fc.assert(
+  void it('normalizeGitFullRef and normalizeOptionalGitFullRef are idempotent and produce refs/* for all non-whitespace inputs', async () => {
+    await fc.assert(
       fc.property(dirtyPathArb, (raw) => {
         const once = normalizeGitFullRef(raw);
         const opt = normalizeOptionalGitFullRef(raw);
@@ -98,8 +98,8 @@ void describe('ado-identifiers property tests', () => {
     );
   });
 
-  void it('normalizeGitBranchPrefix is idempotent and never produces heads/heads/ or heads/refs/', () => {
-    fc.assert(
+  void it('normalizeGitBranchPrefix is idempotent and never produces heads/heads/ or heads/refs/', async () => {
+    await fc.assert(
       fc.property(fc.option(dirtyPathArb, { nil: undefined }), (raw) => {
         const once = normalizeGitBranchPrefix(raw);
         assert.strictEqual(once.startsWith('heads/'), true);
@@ -113,8 +113,8 @@ void describe('ado-identifiers property tests', () => {
     );
   });
 
-  void it('normalizeAdoFolderPath is idempotent and always produces canonical backslash-rooted form', () => {
-    fc.assert(
+  void it('normalizeAdoFolderPath is idempotent and always produces canonical backslash-rooted form', async () => {
+    await fc.assert(
       fc.property(fc.option(dirtyPathArb, { nil: undefined }), (raw) => {
         const once = normalizeAdoFolderPath(raw);
         assert.strictEqual(once.startsWith('\\'), true);

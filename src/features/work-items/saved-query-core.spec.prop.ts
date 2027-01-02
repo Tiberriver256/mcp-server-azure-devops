@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 import {
   SAVED_QUERY_EXPAND_VALUES,
@@ -111,8 +111,8 @@ function countNodes(item: { children?: readonly unknown[] | null }): number {
 }
 
 void describe('saved-query-core property tests', () => {
-  void it('planSavedQuery accepts every in-range input and echoes it', () => {
-    fc.assert(
+  void it('planSavedQuery accepts every in-range input and echoes it', async () => {
+    await fc.assert(
       fc.property(
         fc.option(nonBlankArb, { nil: undefined }),
         paddingArb,
@@ -149,7 +149,7 @@ void describe('saved-query-core property tests', () => {
     );
   });
 
-  void it('planSavedQuery rejects out-of-range or fractional depth and top', () => {
+  void it('planSavedQuery rejects out-of-range or fractional depth and top', async () => {
     const badNumberArb = fc.oneof(
       fc.integer({ min: -1000, max: -1 }),
       fc.integer({ min: 201, max: 100000 }),
@@ -158,7 +158,7 @@ void describe('saved-query-core property tests', () => {
         .filter((n) => !Number.isInteger(n)),
       fc.constant(Number.NaN),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(badNumberArb, (value) => {
         assert.throws(() => planSavedQuery({ top: value }), /top must be/);
         if (!Number.isInteger(value) || value < 0 || value > 2) {
@@ -172,8 +172,8 @@ void describe('saved-query-core property tests', () => {
     );
   });
 
-  void it('planSavedQuery is idempotent on its own output', () => {
-    fc.assert(
+  void it('planSavedQuery is idempotent on its own output', async () => {
+    await fc.assert(
       fc.property(
         fc.option(nonBlankArb, { nil: undefined }),
         expandArb,
@@ -189,8 +189,8 @@ void describe('saved-query-core property tests', () => {
     );
   });
 
-  void it('normalizeQueryItem output is JSON-safe, undefined-free, and keeps the tree shape', () => {
-    fc.assert(
+  void it('normalizeQueryItem output is JSON-safe, undefined-free, and keeps the tree shape', async () => {
+    await fc.assert(
       fc.property(queryItemArb, (item) => {
         const normalized = normalizeQueryItem(item);
         assert.equal(typeof normalized.isFolder, 'boolean');
@@ -209,8 +209,8 @@ void describe('saved-query-core property tests', () => {
     );
   });
 
-  void it('normalizeQueryItem is deterministic and does not mutate input', () => {
-    fc.assert(
+  void it('normalizeQueryItem is deterministic and does not mutate input', async () => {
+    await fc.assert(
       fc.property(queryItemArb, (item) => {
         const before = JSON.stringify(item);
         const first = normalizeQueryItem(item);
@@ -222,8 +222,8 @@ void describe('saved-query-core property tests', () => {
     );
   });
 
-  void it('planQueryExecution agrees with the shape of the item', () => {
-    fc.assert(
+  void it('planQueryExecution agrees with the shape of the item', async () => {
+    await fc.assert(
       fc.property(
         fc.option(fc.boolean(), { nil: undefined }),
         fc.option(fc.string({ maxLength: 12 }), { nil: undefined }),

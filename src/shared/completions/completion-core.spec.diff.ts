@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { CompleteResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import {
   MCP_MAX_COMPLETION_VALUES,
@@ -66,8 +66,8 @@ function oracleFilterAndBoundCompletions(
 }
 
 void describe('completion-core differential tests vs reference oracle and CompleteResultSchema', () => {
-  void it('matches the independent reference oracle and official MCP CompleteResultSchema across fuzzed candidate lists', () => {
-    fc.assert(
+  void it('matches the independent reference oracle and official MCP CompleteResultSchema across fuzzed candidate lists', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.string({ minLength: 0, maxLength: 20 }), {
           minLength: 0,

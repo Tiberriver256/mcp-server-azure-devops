@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { WebApi } from 'azure-devops-node-api';
 import { AuthenticationMethod } from '../../../shared/auth/index.ts';
@@ -58,7 +58,7 @@ function oracleBuildWiql(params: {
 }
 
 void describe('my-work-items-query differential tests and AJV outputSchema validation', () => {
-  void it('matches independent WIQL builder oracle across randomized filter combinations', () => {
+  void it('matches independent WIQL builder oracle across randomized filter combinations', async () => {
     const hasControlChars = (value: string) => {
       for (let i = 0; i < value.length; i += 1) {
         const code = value.charCodeAt(i);
@@ -73,7 +73,7 @@ void describe('my-work-items-query differential tests and AJV outputSchema valid
       .string({ minLength: 1, maxLength: 20 })
       .filter((s) => s.trim().length > 0 && !hasControlChars(s));
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom<'assigned' | 'created'>('assigned', 'created'),
         fc.option(tokenArb, { nil: undefined }),

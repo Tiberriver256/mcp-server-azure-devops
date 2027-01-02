@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   normalizePipelineFolder,
   validatePipelineName,
@@ -11,8 +11,8 @@ const safeSegmentArb = fc
   .filter((s) => s.trim().length > 0 && s.trim() !== '.' && s.trim() !== '..');
 
 void describe('pipeline-mutation-core property tests', () => {
-  void it('normalizePipelineFolder is idempotent and always begins with backslash', () => {
-    fc.assert(
+  void it('normalizePipelineFolder is idempotent and always begins with backslash', async () => {
+    await fc.assert(
       fc.property(
         fc.array(safeSegmentArb, { minLength: 0, maxLength: 5 }),
         fc.constantFrom('/', '\\'),
@@ -28,8 +28,8 @@ void describe('pipeline-mutation-core property tests', () => {
     );
   });
 
-  void it('validatePipelineName is idempotent for all valid names', () => {
-    fc.assert(
+  void it('validatePipelineName is idempotent for all valid names', async () => {
+    await fc.assert(
       fc.property(safeSegmentArb, (name) => {
         const once = validatePipelineName(name);
         const twice = validatePipelineName(once);

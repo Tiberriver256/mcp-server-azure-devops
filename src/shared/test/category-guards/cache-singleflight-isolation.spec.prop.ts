@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { CompleteResultSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -105,7 +105,7 @@ async function connectPair(server: ReturnType<typeof createAzureDevOpsServer>) {
 void describe('Category 2 Guard 2: Multi-tenant & multi-org isolation property suite', () => {
   void it('distinct Entra OBO credentials and distinct PATs never share cached values or in-flight promises', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         uuidLikeArb,
         uuidLikeArb,
         uuidLikeArb,
@@ -201,7 +201,7 @@ void describe('Category 2 Guard 2: Multi-tenant & multi-org isolation property s
 
   void it('same credential partition with different default organizations never collides on identity, analytics, work-item-type, or completion caches', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         orgSlugArb,
         orgSlugArb,
         projectNameArb,
@@ -432,7 +432,7 @@ void describe('Category 2 Guard 2: Multi-tenant & multi-org isolation property s
 
   void it('caller 1 per-session fallback candidates never leak into caller 2 coalesced completion result', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         orgSlugArb,
         projectNameArb,
         projectNameArb,

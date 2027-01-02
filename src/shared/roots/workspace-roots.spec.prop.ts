@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { parseFileRootUri, parseFileRootUris } from './workspace-roots.ts';
 
 const segmentArb = fc
@@ -12,8 +12,8 @@ const driveLetterArb = fc.constantFrom(
 );
 
 void describe('workspace-roots property tests', () => {
-  void it('round-trips arbitrary POSIX file:// URIs with spaces and special segments safely', () => {
-    fc.assert(
+  void it('round-trips arbitrary POSIX file:// URIs with spaces and special segments safely', async () => {
+    await fc.assert(
       fc.property(
         fc.array(segmentArb, { minLength: 1, maxLength: 5 }),
         fc.constantFrom('', 'localhost'),
@@ -30,8 +30,8 @@ void describe('workspace-roots property tests', () => {
     );
   });
 
-  void it('round-trips arbitrary Windows drive file:// URIs safely', () => {
-    fc.assert(
+  void it('round-trips arbitrary Windows drive file:// URIs safely', async () => {
+    await fc.assert(
       fc.property(
         driveLetterArb,
         fc.array(segmentArb, { minLength: 1, maxLength: 4 }),
@@ -49,7 +49,7 @@ void describe('workspace-roots property tests', () => {
     );
   });
 
-  void it('always rejects non-file schemes, remote hosts, query/hash suffixes, and control bytes', () => {
+  void it('always rejects non-file schemes, remote hosts, query/hash suffixes, and control bytes', async () => {
     const nonFileSchemeArb = fc.constantFrom(
       'http',
       'https',
@@ -68,7 +68,7 @@ void describe('workspace-roots property tests', () => {
       )
       .map((code) => String.fromCharCode(code));
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         nonFileSchemeArb,
         remoteHostArb,
@@ -105,8 +105,8 @@ void describe('workspace-roots property tests', () => {
     );
   });
 
-  void it('parseFileRootUris never emits duplicate paths across arbitrary root lists', () => {
-    fc.assert(
+  void it('parseFileRootUris never emits duplicate paths across arbitrary root lists', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.oneof(

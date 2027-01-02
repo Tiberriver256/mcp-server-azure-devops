@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AzureDevOpsValidationError } from '../../shared/errors/azure-devops-errors.ts';
 import {
   COMMENTS_API_VERSION_V3,
@@ -22,8 +22,8 @@ const nonBlankArb = fc
   .filter((s) => s.trim().length > 0);
 
 void describe('comment-update-core property tests', () => {
-  void it('validateCommentUpdateInput trims text and preserves ids and format', () => {
-    fc.assert(
+  void it('validateCommentUpdateInput trims text and preserves ids and format', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 2_000_000_000 }),
         fc.integer({ min: 1, max: 2_000_000_000 }),
@@ -50,7 +50,7 @@ void describe('comment-update-core property tests', () => {
     );
   });
 
-  void it('validateCommentUpdateInput rejects any non-positive or fractional id', () => {
+  void it('validateCommentUpdateInput rejects any non-positive or fractional id', async () => {
     const badIdArb = fc.oneof(
       fc.integer({ min: -100000, max: 0 }),
       fc
@@ -59,7 +59,7 @@ void describe('comment-update-core property tests', () => {
       fc.constant(Number.NaN),
       fc.constant(Number.POSITIVE_INFINITY),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(badIdArb, (bad) => {
         assert.throws(
           () =>
@@ -84,8 +84,8 @@ void describe('comment-update-core property tests', () => {
     );
   });
 
-  void it('validateCommentUpdateInput rejects any whitespace-only text', () => {
-    fc.assert(
+  void it('validateCommentUpdateInput rejects any whitespace-only text', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom(' ', '\t', '\n', '\r', '\u00a0'), {
           maxLength: 10,
@@ -106,8 +106,8 @@ void describe('comment-update-core property tests', () => {
     );
   });
 
-  void it('planCommentUpdate with versions >= 4 forwards format verbatim', () => {
-    fc.assert(
+  void it('planCommentUpdate with versions >= 4 forwards format verbatim', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 4, max: 1000 }),
         formatArb,
@@ -122,8 +122,8 @@ void describe('comment-update-core property tests', () => {
     );
   });
 
-  void it('planCommentUpdate for versions below 3 always rejects', () => {
-    fc.assert(
+  void it('planCommentUpdate for versions below 3 always rejects', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ noNaN: true, min: -1000, max: 2.999 }),
         formatArb,
@@ -138,8 +138,8 @@ void describe('comment-update-core property tests', () => {
     );
   });
 
-  void it('planCommentUpdate treats numeric strings like numbers', () => {
-    fc.assert(
+  void it('planCommentUpdate treats numeric strings like numbers', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 8 }),
         formatArb,
@@ -158,8 +158,8 @@ void describe('comment-update-core property tests', () => {
     );
   });
 
-  void it('planCommentUpdate for version 3 never returns queryParams', () => {
-    fc.assert(
+  void it('planCommentUpdate for version 3 never returns queryParams', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom<CommentTextFormat | undefined>('html', undefined),
         (format) => {

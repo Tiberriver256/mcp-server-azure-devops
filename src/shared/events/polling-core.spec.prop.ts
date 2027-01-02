@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   DEFAULT_POLL_INTERVAL_MS,
   MAX_BACKOFF_MS,
@@ -164,7 +164,7 @@ const pullRequestCoreRawArb = fc.record({
 });
 
 void describe('polling-core properties', () => {
-  void it('clampPollIntervalMs obeys algebraic invariants: floor, idempotence, monotonicity, and non-finite default', () => {
+  void it('clampPollIntervalMs obeys algebraic invariants: floor, idempotence, monotonicity, and non-finite default', async () => {
     const anyIntervalArb = fc.option(
       fc.oneof(
         fc.double({ noDefaultInfinity: false, noNaN: false }),
@@ -176,7 +176,7 @@ void describe('polling-core properties', () => {
       { nil: undefined },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(anyIntervalArb, (raw) => {
         const clamped = clampPollIntervalMs(raw);
         assert.ok(Number.isFinite(clamped));
@@ -193,7 +193,7 @@ void describe('polling-core properties', () => {
     );
 
     // Monotonicity on finite inputs: a <= b => clamp(a) <= clamp(b)
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.double({
           min: -1_000_000,
@@ -231,7 +231,7 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('computeRateLimitBackoffMs is always finite, bounded by MAX_BACKOFF_MS, and monotone in resetAtMs', () => {
+  void it('computeRateLimitBackoffMs is always finite, bounded by MAX_BACKOFF_MS, and monotone in resetAtMs', async () => {
     const anyNumberArb = fc.oneof(
       fc.double({ noDefaultInfinity: false, noNaN: false }),
       fc.constant(Number.NaN),
@@ -239,7 +239,7 @@ void describe('polling-core properties', () => {
       fc.constant(Number.NEGATIVE_INFINITY),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         anyNumberArb,
         anyNumberArb,
@@ -259,7 +259,7 @@ void describe('polling-core properties', () => {
       { numRuns: 300 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         epochMsArb,
         fc.integer({ min: MIN_POLL_INTERVAL_MS, max: MAX_BACKOFF_MS }),
@@ -289,7 +289,7 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('clampScheduledDelayMs handles finite and non-finite delayMs/baseIntervalMs without returning NaN/Infinity', () => {
+  void it('clampScheduledDelayMs handles finite and non-finite delayMs/baseIntervalMs without returning NaN/Infinity', async () => {
     const anyNumberArb = fc.oneof(
       fc.double({ noDefaultInfinity: false, noNaN: false }),
       fc.constant(Number.NaN),
@@ -297,7 +297,7 @@ void describe('polling-core properties', () => {
       fc.constant(Number.NEGATIVE_INFINITY),
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         anyNumberArb,
         fc.oneof(
@@ -322,7 +322,7 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('planPrimaryPollRequest & planSubresourcePollRequests encode segments and omit PR subresources without repository.id', () => {
+  void it('planPrimaryPollRequest & planSubresourcePollRequests encode segments and omit PR subresources without repository.id', async () => {
     const coreBaseUrl = 'https://dev.azure.com/contoso';
     const trickyNameArb = fc.string({
       unit: fc.constantFrom('a', 'B', '1', ' ', '/', '?', '#', '%', '-', '_'),
@@ -330,7 +330,7 @@ void describe('polling-core properties', () => {
       maxLength: 20,
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(watchableUriArb, trickyNameArb, (uri, trickyProject) => {
         const scopedUri: WatchableEventResourceUri = {
           ...uri,
@@ -354,7 +354,7 @@ void describe('polling-core properties', () => {
     );
 
     // PR with missing or empty repository.id omits both /threads and /statuses
-    fc.assert(
+    await fc.assert(
       fc.property(
         prUriArb,
         fc.constantFrom(undefined, null, {}, { id: '' }, { id: 123 }),
@@ -374,7 +374,7 @@ void describe('polling-core properties', () => {
     );
 
     // PR with valid repository.id encodes repoId and respects inline threads/statuses arrays
-    fc.assert(
+    await fc.assert(
       fc.property(
         prUriArb,
         trickyNameArb,
@@ -402,7 +402,7 @@ void describe('polling-core properties', () => {
     );
 
     // Pipeline plans /timeline iff stages is neither array nor object record
-    fc.assert(
+    await fc.assert(
       fc.property(
         pipelineUriArb,
         fc.constantFrom('absent', 'array', 'record'),
@@ -432,8 +432,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('advancePollingState emits 0 events on baseline capture and 0 events on identical snapshots', () => {
-    fc.assert(
+  void it('advancePollingState emits 0 events on baseline capture and 0 events on identical snapshots', async () => {
+    await fc.assert(
       fc.property(
         wiUriArb,
         workItemRawArb,
@@ -474,7 +474,7 @@ void describe('polling-core properties', () => {
       { numRuns: 150 },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         prUriArb,
         pullRequestCoreRawArb,
@@ -525,9 +525,9 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('transient subresource failure on tick 1 + recovery on tick 2 emits 0 spurious events for PR and pipeline', () => {
+  void it('transient subresource failure on tick 1 + recovery on tick 2 emits 0 spurious events for PR and pipeline', async () => {
     // PR: /threads and /statuses fail on tick 1, recover with arbitrary data on tick 2
-    fc.assert(
+    await fc.assert(
       fc.property(
         prUriArb,
         pullRequestCoreRawArb,
@@ -585,7 +585,7 @@ void describe('polling-core properties', () => {
     );
 
     // Pipeline: /timeline fails on tick 1, recovers with arbitrary stages on tick 2
-    fc.assert(
+    await fc.assert(
       fc.property(
         pipelineUriArb,
         fc.array(stageRecordArb, { minLength: 1, maxLength: 5 }),
@@ -642,8 +642,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('transient mid-stream subresource failure carries forward baseline values and emits 0 false events on outage and recovery', () => {
-    fc.assert(
+  void it('transient mid-stream subresource failure carries forward baseline values and emits 0 false events on outage and recovery', async () => {
+    await fc.assert(
       fc.property(
         prUriArb,
         pullRequestCoreRawArb,
@@ -710,8 +710,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('deterministic event IDs match across identical diffs regardless of timestamp', () => {
-    fc.assert(
+  void it('deterministic event IDs match across identical diffs regardless of timestamp', async () => {
+    await fc.assert(
       fc.property(
         wiUriArb,
         workItemRawArb,
@@ -772,7 +772,7 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('PR action is "commented" iff only comments changed, and "updated" whenever any core PR field changed', () => {
+  void it('PR action is "commented" iff only comments changed, and "updated" whenever any core PR field changed', async () => {
     const corePrFieldArb = fc.constantFrom(
       'title',
       'status',
@@ -782,7 +782,7 @@ void describe('polling-core properties', () => {
       'reviewerVote',
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         prUriArb,
         pullRequestCoreRawArb,
@@ -909,8 +909,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('PR check precedence obeys failed|error > pending > succeeded > none', () => {
-    fc.assert(
+  void it('PR check precedence obeys failed|error > pending > succeeded > none', async () => {
+    await fc.assert(
       fc.property(
         prUriArb,
         fc.array(statusEntryArb, { maxLength: 12 }),
@@ -951,8 +951,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('work item previousState is omitted when state is unchanged and populated when state changes', () => {
-    fc.assert(
+  void it('work item previousState is omitted when state is unchanged and populated when state changes', async () => {
+    await fc.assert(
       fc.property(
         wiUriArb,
         workItemRawArb,
@@ -1014,8 +1014,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('pipeline stage transitions populate stageName and fallback result while ignoring non-stage timeline records', () => {
-    fc.assert(
+  void it('pipeline stage transitions populate stageName and fallback result while ignoring non-stage timeline records', async () => {
+    await fc.assert(
       fc.property(
         pipelineUriArb,
         fc.string({ minLength: 1, maxLength: 20 }),
@@ -1142,8 +1142,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('PR checks_changed respects prStatusesHydrated gating, formats poll-pr-checks- IDs, and supports dual-event ticks', () => {
-    fc.assert(
+  void it('PR checks_changed respects prStatusesHydrated gating, formats poll-pr-checks- IDs, and supports dual-event ticks', async () => {
+    await fc.assert(
       fc.property(
         prUriArb,
         pullRequestCoreRawArb,
@@ -1249,7 +1249,7 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('permuting reviewers, statuses, and stages arrays emits 0 spurious events', () => {
+  void it('permuting reviewers, statuses, and stages arrays emits 0 spurious events', async () => {
     const permute = <T>(items: readonly T[], seed: number): T[] => {
       const copy = [...items];
       let state = seed >>> 0 || 1;
@@ -1263,7 +1263,7 @@ void describe('polling-core properties', () => {
       return copy;
     };
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         prUriArb,
         pullRequestCoreRawArb,
@@ -1364,8 +1364,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('mid-stream /timeline and PR /threads+/statuses outage and recovery during concurrent core changes preserves subresource baseline', () => {
-    fc.assert(
+  void it('mid-stream /timeline and PR /threads+/statuses outage and recovery during concurrent core changes preserves subresource baseline', async () => {
+    await fc.assert(
       fc.property(
         prUriArb,
         pullRequestCoreRawArb,
@@ -1506,8 +1506,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('advancePollingState handles non-finite and out-of-range nowMs timestamps safely', () => {
-    fc.assert(
+  void it('advancePollingState handles non-finite and out-of-range nowMs timestamps safely', async () => {
+    await fc.assert(
       fc.property(
         wiUriArb,
         workItemRawArb,
@@ -1555,8 +1555,8 @@ void describe('polling-core properties', () => {
     );
   });
 
-  void it('inline threads, statuses, and stages (array and record) hydrate immediately and emit transitions cleanly', () => {
-    fc.assert(
+  void it('inline threads, statuses, and stages (array and record) hydrate immediately and emit transitions cleanly', async () => {
+    await fc.assert(
       fc.property(
         prUriArb,
         pullRequestCoreRawArb,

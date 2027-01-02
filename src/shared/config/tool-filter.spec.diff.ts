@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseArgs } from 'util';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   parseCliToolFilterArgs,
   resolveEnabledTools,
@@ -174,7 +174,7 @@ function oracleParseCliWithUtilParseArgs(argv: string[]): ToolFilterOptions {
 }
 
 void describe('tool-filter differential tests vs set-algebra & util.parseArgs oracles', () => {
-  void it('resolveEnabledTools agrees with independent brute-force set-algebra oracle on all filter combinations', () => {
+  void it('resolveEnabledTools agrees with independent brute-force set-algebra oracle on all filter combinations', async () => {
     const aliasOrNameArb = fc.constantFrom(
       ...TOOLSET_NAMES,
       'all',
@@ -184,7 +184,7 @@ void describe('tool-filter differential tests vs set-algebra & util.parseArgs or
       'testplans',
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.option(fc.array(aliasOrNameArb, { minLength: 1, maxLength: 4 }), {
           nil: undefined,
@@ -210,7 +210,7 @@ void describe('tool-filter differential tests vs set-algebra & util.parseArgs or
     );
   });
 
-  void it('parseCliToolFilterArgs agrees with Node util.parseArgs oracle across randomized flag orderings and formats', () => {
+  void it('parseCliToolFilterArgs agrees with Node util.parseArgs oracle across randomized flag orderings and formats', async () => {
     const flagSpecArb = fc.record({
       toolsets: fc.option(
         fc.array(fc.constantFrom(...TOOLSET_NAMES), {
@@ -234,7 +234,7 @@ void describe('tool-filter differential tests vs set-algebra & util.parseArgs or
       useEquals: fc.boolean(),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(flagSpecArb, (spec) => {
         const argv: string[] = [];
         const pushFlag = (name: string, val: string) => {
